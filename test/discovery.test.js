@@ -259,6 +259,101 @@ test("Object.defineProperty and Reflect.set on an input argument are ineligible"
   assert.equal(local.functions[0].eligible, true);
 });
 
+test("destructured, assignment-form and optional-chain aliases are screened on every target", () => {
+  const shapes = [
+    // Parameters: destructured (object and array), bound by a later
+    // assignment, and member aliases through optional chaining.
+    "function f(obj) { const { a } = obj; a.b = 1; return obj; }\nmodule.exports = { f };\n",
+    "function f(arr) { const [x] = arr; x.b = 1; return arr; }\nmodule.exports = { f };\n",
+    "function f(obj) { let y; y = obj; y.x = 1; return obj; }\nmodule.exports = { f };\n",
+    "function f(obj) { const y = obj?.a; y.b = 1; return obj; }\nmodule.exports = { f };\n",
+    // Module bindings through the same alias forms.
+    "const cache = { a: {} };\nfunction f(v) { const { a } = cache; a.b = 1; return v; }\nmodule.exports = { f };\n",
+    "const cache = {};\nfunction f(v) { let c; c = cache; c.a = 1; return v; }\nmodule.exports = { f };\n",
+    // The receiver through the same alias forms.
+    "class C { m() { let s; s = this; s.x = 1; } }\n",
+    "class C { m() { const { a } = this; a.b = 1; } }\n",
+  ];
+  for (const source of shapes) {
+    const { functions } = discoverInSource("src/x.js", source);
+    assert.equal(functions[0].eligible, false, source);
+  }
+  // Pure reads through the same alias forms stay eligible.
+  const reads = [
+    "function f(obj) { const { a } = obj; return a.b + 1; }\nmodule.exports = { f };\n",
+    "function f(obj) { let y; y = obj; return y.x + 1; }\nmodule.exports = { f };\n",
+    "function f(obj) { const y = obj?.a; return (y ? y.b : 0) + 1; }\nmodule.exports = { f };\n",
+  ];
+  for (const source of reads) {
+    const { functions } = discoverInSource("src/x.js", source);
+    assert.equal(functions[0].eligible, true, source);
+  }
+});
+
+test("a binding exported under a different name or statement still counts as exported by reference", () => {
+  const shapes = [
+    "const table = Object.freeze({ inner: { a: 1 } });\nfunction get() { return table.inner.a; }\nexports.tbl = table;\nmodule.exports = { get };\n",
+    "const table = Object.freeze({ inner: { a: 1 } });\nfunction get() { return table.inner.a; }\nmodule.exports.tbl = table;\nmodule.exports.get = get;\n",
+    "const table = Object.freeze({ inner: { a: 1 } });\nfunction get() { return table.inner.a; }\nmodule.exports = [get, table];\n",
+    "const table = Object.freeze({ inner: { a: 1 } });\nfunction get() { return table.inner.a; }\nexport const api = { table };\n",
+    "const table = Object.freeze({ inner: { a: 1 } });\nfunction get() { return table.inner.a; }\nexport default { table };\n",
+  ];
+  for (const source of shapes) {
+    const { functions } = discoverInSource("src/x.js", source);
+    assert.equal(functions[0].eligible, false, source);
+    assert.match(functions[0].reason, /exported by reference/);
+  }
+  // A flat frozen table stays eligible through the same routes.
+  const flat = discoverInSource("src/x.js",
+    "const table = Object.freeze({ a: 1 });\nfunction get() { return table.a; }\nexports.tbl = table;\nmodule.exports = { get };\n");
+  assert.equal(flat.functions[0].eligible, true);
+});
+
+test("Object.freeze, Object.seal and Object.preventExtensions on an input argument are ineligible", () => {
+  const shapes = [
+    "function f(obj) { Object.freeze(obj); return 1; }\nmodule.exports = { f };\n",
+    "function f(obj) { Object.seal(obj); return 1; }\nmodule.exports = { f };\n",
+    "function f(obj) { Object.preventExtensions(obj); return 1; }\nmodule.exports = { f };\n",
+  ];
+  for (const source of shapes) {
+    const { functions } = discoverInSource("src/x.js", source);
+    assert.equal(functions[0].eligible, false, source);
+    assert.match(functions[0].reason, /Mutates its input argument/);
+  }
+  // Freezing a purely local object stays eligible.
+  const local = discoverInSource("src/x.js",
+    "function f(x) { const o = { a: x }; Object.freeze(o); return o.a; }\nmodule.exports = { f };\n");
+  assert.equal(local.functions[0].eligible, true);
+});
+
+test("a getter on an exported object that returns a binding exposes it by reference", () => {
+  const exposed = discoverInSource("src/x.js",
+    "const t = Object.freeze({ inner: { a: 1 } });\nfunction read() { return t.inner.a; }\nconst api = { get t() { return t; } };\nmodule.exports = api;\nmodule.exports.read = read;\n");
+  assert.equal(exposed.functions.find((f) => f.name === "read").eligible, false);
+  const flat = discoverInSource("src/x.js",
+    "const t = Object.freeze({ a: 1 });\nfunction read() { return t.a; }\nconst api = { get t() { return t; } };\nmodule.exports = api;\nmodule.exports.read = read;\n");
+  assert.equal(flat.functions.find((f) => f.name === "read").eligible, true);
+});
+
+test("writes inside a with block on a target, and through a locally defined mutating function, are ineligible", () => {
+  const withShape = discoverInSource("src/x.js",
+    "function f(obj) { with (obj) { x = 1; } return obj; }\nmodule.exports = { f };\n");
+  assert.equal(withShape.functions[0].eligible, false);
+  assert.match(withShape.functions[0].reason, /Mutates its input argument/);
+  const interproc = discoverInSource("src/x.js",
+    "function f(obj) { const g = (y) => { y.x = 1; }; g(obj); return obj; }\nmodule.exports = { f };\n");
+  assert.equal(interproc.functions[0].eligible, false);
+  assert.match(interproc.functions[0].reason, /Mutates its input argument/);
+  // Controls: a with block over a local object, and a locally
+  // defined function that only reads its parameter, stay eligible.
+  const localWith = discoverInSource("src/x.js",
+    "function f(x) { const o = { a: x }; with (o) { a = 2; } return o.a; }\nmodule.exports = { f };\n");
+  assert.equal(localWith.functions[0].eligible, true);
+  const readOnlyCallee = discoverInSource("src/x.js",
+    "function f(obj) { const g = (y) => { return y.x + 1; }; return g(obj); }\nmodule.exports = { f };\n");
+  assert.equal(readOnlyCallee.functions[0].eligible, true);
+});
+
 test("entries carry the source line so same-named functions are distinguishable", () => {
   const { functions } = discoverInSource("src/x.js",
     "function a(x) { return x; }\nfunction b(x) { return x; }\nmodule.exports = { a, b };\n");

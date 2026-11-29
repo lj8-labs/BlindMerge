@@ -238,6 +238,14 @@ function exposedIdentifiers(valueText) {
         for (const id of exposedIdentifiers(entry)) found.add(id);
         continue;
       }
+      // A getter is invoked by mere property access, so a getter
+      // that returns a binding (or a member of one) hands that
+      // reference to whoever holds the exported object.
+      if (/^get\s+/.test(entry)) {
+        const returned = entry.match(new RegExp(`\\breturn\\s+(${IDENT})\\b`));
+        if (returned) found.add(returned[1]);
+        continue;
+      }
       if (new RegExp(`^(?:get\\s+|set\\s+|async\\s+)*${IDENT}\\s*\\(`).test(entry)) continue;
       let colon = -1;
       let depth = 0;
@@ -258,6 +266,31 @@ function exposedIdentifiers(valueText) {
     }
   }
   return found;
+}
+
+// The literal text of an exported value starting at valueStart in
+// the view: a balanced object/array literal, or the text up to the
+// end of the statement.
+function exportValueText(view, valueStart) {
+  let i = valueStart;
+  while (i < view.length && /\s/.test(view[i])) i += 1;
+  if (view[i] === "{") {
+    const close = matchBrace(view, i);
+    return close === -1 ? view.slice(i) : view.slice(i, close + 1);
+  }
+  if (view[i] === "[") {
+    let depth = 0;
+    for (let k = i; k < view.length; k += 1) {
+      if (view[k] === "[") depth += 1;
+      else if (view[k] === "]") {
+        depth -= 1;
+        if (depth === 0) return view.slice(i, k + 1);
+      }
+    }
+    return view.slice(i);
+  }
+  const end = view.slice(i).search(/[;\n]/);
+  return end === -1 ? view.slice(i) : view.slice(i, i + end);
 }
 
 // The literal text of a binding's initialiser value in the view,
@@ -617,35 +650,205 @@ function classifyFunction(source, view, candidate, bindings) {
   // arguments, module bindings, the receiver). A target is mutated
   // by a member-path write, a mutating method call, delete, or a
   // call that writes through its first argument: Object.assign,
-  // Object.defineProperty, Reflect.set / Reflect.defineProperty.
+  // Object.defineProperty, Reflect.set / Reflect.defineProperty,
+  // and Object.freeze / Object.seal / Object.preventExtensions
+  // (they change the target's property state just the same).
   // Indirect routes count the same as direct ones: a local alias
-  // of the target (const y = obj; y.x = 1 — including alias-of-alias
-  // chains and member-path aliases) and, for module bindings, a
-  // module-level alias of the binding.
-  const STEP = `(?:\\s*(?:\\.\\s*${IDENT}|\\[[^\\]]*\\]))`;
-  const mutatesTarget = (esc) => new RegExp(
+  // of the target — however it is bound: a direct declaration
+  // (const y = obj, including member-path and optional-chain
+  // aliases like const y = obj?.a), a destructuring declaration
+  // (const { a } = obj; const [x] = arr), a later assignment
+  // (let y; y = obj), or an alias-of-alias chain — a `with (target)`
+  // block whose bare names resolve against the target, a target
+  // passed to a locally defined function that mutates its own
+  // parameter, and, for module bindings, a module-level alias of
+  // the binding.
+  const STEP = `(?:\\s*(?:\\?\\.\\s*(?:${IDENT}|\\[[^\\]]*\\])|\\.\\s*${IDENT}|\\[[^\\]]*\\]))`;
+  const mutatesTargetIn = (text, esc) => new RegExp(
     `\\b${esc}${STEP}+\\s*(?:\\+\\+|--|\\+=|-=|\\*=|/=|%=|=(?!=))|` +
     `\\b${esc}\\s*(?:\\+\\+|--)|delete\\s+${esc}\\s*[.\\[]|` +
     `\\b${esc}${STEP}*\\.\\s*(?:${MUTATING_METHODS.join("|")})\\s*\\(|` +
     `\\bObject\\s*\\.\\s*assign\\s*\\(\\s*${esc}\\b|` +
+    `\\bObject\\s*\\.\\s*(?:freeze|seal|preventExtensions)\\s*\\(\\s*${esc}\\b|` +
     `\\bObject\\s*\\.\\s*defineProperty\\s*\\(\\s*${esc}\\b|` +
-    `\\bReflect\\s*\\.\\s*(?:set|defineProperty)\\s*\\(\\s*${esc}\\b`).test(viewSlice);
-  const collectLocalAliases = (seeds) => {
+    `\\bReflect\\s*\\.\\s*(?:set|defineProperty)\\s*\\(\\s*${esc}\\b`).test(text);
+  const mutatesTarget = (esc) => mutatesTargetIn(viewSlice, esc);
+  // Identifiers bound by a destructuring pattern (the inside of a
+  // "{ ... }" or "[ ... ]" pattern): for an object entry the binding
+  // is the name after ":" when renamed, otherwise the name itself;
+  // array elements bind directly. Defaults are stripped and nested
+  // patterns contribute their inner bindings.
+  const patternBindings = (pattern) => {
+    const names = [];
+    for (const rawPart of splitTopLevel(pattern)) {
+      let part = rawPart.trim();
+      if (part === "") continue;
+      part = part.replace(/^\.\.\.\s*/, "");
+      const colon = part.indexOf(":");
+      if (colon !== -1 && !part.startsWith("{") && !part.startsWith("[")) {
+        part = part.slice(colon + 1).trim();
+      }
+      part = part.split("=")[0].trim();
+      if (part.startsWith("{") || part.startsWith("[")) {
+        const closer = part.startsWith("{") ? "}" : "]";
+        names.push(...patternBindings(part.slice(1, part.lastIndexOf(closer))));
+      } else {
+        const found = part.match(new RegExp(`^(${IDENT})$`));
+        if (found) names.push(found[1]);
+      }
+    }
+    return names;
+  };
+  const PATTERN = `(\\{(?:[^{}]|\\{[^{}]*\\})*\\}|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\])`;
+  const collectLocalAliases = (text, seeds) => {
     const aliases = new Set();
     let grew = true;
     while (grew) {
       grew = false;
       const sources = [...seeds, ...aliases];
-      for (const decl of viewSlice.matchAll(new RegExp(
-        `(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(${sources.map(escapeRegExp).join("|")})${STEP}*\\s*(?:;|,|\\n|$)`, "g"))) {
-        if (!aliases.has(decl[1]) && !seeds.includes(decl[1])) { aliases.add(decl[1]); grew = true; }
+      const srcAlt = sources.map(escapeRegExp).join("|");
+      const add = (name) => {
+        if (name && !aliases.has(name) && !seeds.includes(name)) {
+          aliases.add(name); grew = true;
+        }
+      };
+      // Direct declaration: (const|let|var) name = seed<member steps>
+      // — the steps may use optional chaining (seed?.a).
+      for (const decl of text.matchAll(new RegExp(
+        `(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(?:${srcAlt})${STEP}*\\s*(?:;|,|\\n|$)`, "g"))) {
+        add(decl[1]);
+      }
+      // Destructured declaration: (const|let|var) { ... } / [ ... ]
+      // = seed<member steps> binds each pattern name to a member of
+      // the target, so writing through it writes the target.
+      for (const decl of text.matchAll(new RegExp(
+        `(?:const|let|var)\\s*${PATTERN}\\s*=\\s*(?:${srcAlt})${STEP}*\\s*(?:;|,|\\n|$)`, "g"))) {
+        for (const name of patternBindings(decl[1].slice(1, -1))) add(name);
+      }
+      // Assignment form: a name bound by a later assignment
+      // (let y; y = seed) aliases the target just the same.
+      for (const decl of text.matchAll(new RegExp(
+        `(?<![\\w$.])(${IDENT})\\s*=\\s*(?:${srcAlt})${STEP}*\\s*(?:;|\\n|$)`, "g"))) {
+        add(decl[1]);
+      }
+      // Destructuring assignment: ({ ... } = seed) / [ ... ] = seed.
+      for (const decl of text.matchAll(new RegExp(
+        `\\(?\\s*${PATTERN}\\s*=\\s*(?:${srcAlt})${STEP}*\\s*(?:;|\\)|\\n|$)`, "g"))) {
+        for (const name of patternBindings(decl[1].slice(1, -1))) add(name);
       }
     }
     return aliases;
   };
   const mutatesViaAliases = (seeds) => {
-    for (const alias of collectLocalAliases(seeds)) {
+    for (const alias of collectLocalAliases(viewSlice, seeds)) {
       if (mutatesTarget(escapeRegExp(alias))) return true;
+    }
+    return false;
+  };
+  // A `with (target) { ... }` block resolves bare names against the
+  // target object, so a bare assignment, delete or mutating-method
+  // call inside the block writes the target invisibly to the
+  // member-path patterns above.
+  const mutatesViaWith = (seeds) => {
+    const srcAlt = seeds.map(escapeRegExp).join("|");
+    const withRe = new RegExp(`\\bwith\\s*\\(\\s*(?:${srcAlt})\\b`, "g");
+    let wm;
+    while ((wm = withRe.exec(viewSlice)) !== null) {
+      const parenIdx = viewSlice.indexOf("(", wm.index);
+      const parenEnd = matchParen(viewSlice, parenIdx);
+      if (parenEnd === -1) continue;
+      let j = parenEnd + 1;
+      while (j < viewSlice.length && /\s/.test(viewSlice[j])) j += 1;
+      let block;
+      if (viewSlice[j] === "{") {
+        const close = matchBrace(viewSlice, j);
+        block = viewSlice.slice(j, close === -1 ? viewSlice.length : close + 1);
+      } else {
+        const end = viewSlice.indexOf(";", j);
+        block = viewSlice.slice(j, end === -1 ? viewSlice.length : end + 1);
+      }
+      if (new RegExp(
+        `(?:^|[;{\\n])\\s*(?:${IDENT}\\s*(?:=(?!=|>)|\\+=|-=|\\*=|/=|%=|\\+\\+|--)|` +
+        `(?:\\+\\+|--)\\s*${IDENT}|delete\\s+${IDENT}|` +
+        `(?:${MUTATING_METHODS.join("|")})\\s*\\()`).test(block)) return true;
+    }
+    return false;
+  };
+  // One-level interprocedural route: a target passed as an argument
+  // to a function defined in this same body that mutates its own
+  // corresponding parameter. Only member-level mutation of the
+  // callee's parameter counts (member-path writes, mutating methods,
+  // delete, first-argument library calls, or the same through an
+  // alias inside the callee) — a bare reassignment or ++ of the
+  // callee's parameter only rebinds its local copy.
+  const calleeParamMutated = (bodyText, param) => {
+    const memberPatternFor = (esc) => new RegExp(
+      `\\b${esc}${STEP}+\\s*(?:\\+\\+|--|\\+=|-=|\\*=|/=|%=|=(?!=))|` +
+      `delete\\s+${esc}\\s*[.\\[]|` +
+      `\\b${esc}${STEP}*\\.\\s*(?:${MUTATING_METHODS.join("|")})\\s*\\(|` +
+      `\\bObject\\s*\\.\\s*assign\\s*\\(\\s*${esc}\\b|` +
+      `\\bObject\\s*\\.\\s*(?:freeze|seal|preventExtensions)\\s*\\(\\s*${esc}\\b|` +
+      `\\bObject\\s*\\.\\s*defineProperty\\s*\\(\\s*${esc}\\b|` +
+      `\\bReflect\\s*\\.\\s*(?:set|defineProperty)\\s*\\(\\s*${esc}\\b`);
+    if (memberPatternFor(escapeRegExp(param)).test(bodyText)) return true;
+    for (const alias of collectLocalAliases(bodyText, [param])) {
+      if (memberPatternFor(escapeRegExp(alias)).test(bodyText)) return true;
+    }
+    return false;
+  };
+  let cachedLocalFunctions = null;
+  const localFunctions = () => {
+    if (cachedLocalFunctions) return cachedLocalFunctions;
+    const fns = [];
+    let fm;
+    const boundFn = new RegExp(
+      `(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(?:async\\s+)?(?:function\\s*(?:${IDENT}\\s*)?\\(([^)]*)\\)|\\(([^)]*)\\)\\s*=>|(${IDENT})\\s*=>)`, "g");
+    while ((fm = boundFn.exec(viewSlice)) !== null) {
+      let j = fm.index + fm[0].length;
+      while (j < viewSlice.length && /\s/.test(viewSlice[j])) j += 1;
+      let bodyText = "";
+      if (viewSlice[j] === "{") {
+        const close = matchBrace(viewSlice, j);
+        bodyText = viewSlice.slice(j, close === -1 ? viewSlice.length : close + 1);
+      } else {
+        bodyText = viewSlice.slice(j, arrowBodyEnd(viewSlice, j));
+      }
+      fns.push({ name: fm[1], params: paramNames(fm[2] ?? fm[3] ?? fm[4] ?? ""), bodyText });
+    }
+    const declFn = new RegExp(`function\\s+(${IDENT})\\s*\\(([^)]*)\\)\\s*\\{`, "g");
+    while ((fm = declFn.exec(viewSlice)) !== null) {
+      const braceIdx = fm.index + fm[0].length - 1;
+      const close = matchBrace(viewSlice, braceIdx);
+      fns.push({
+        name: fm[1], params: paramNames(fm[2]),
+        bodyText: viewSlice.slice(braceIdx, close === -1 ? viewSlice.length : close + 1),
+      });
+    }
+    cachedLocalFunctions = fns;
+    return fns;
+  };
+  const mutatesViaLocalCall = (seeds) => {
+    const seedSet = new Set(seeds);
+    for (const fn of localFunctions()) {
+      if (seedSet.has(fn.name)) continue;
+      const callRe = new RegExp(`\\b${escapeRegExp(fn.name)}\\s*\\(`, "g");
+      let cm;
+      while ((cm = callRe.exec(viewSlice)) !== null) {
+        const parenIdx = cm.index + cm[0].length - 1;
+        const parenEnd = matchParen(viewSlice, parenIdx);
+        if (parenEnd === -1) continue;
+        let after = parenEnd + 1;
+        while (after < viewSlice.length && /\s/.test(viewSlice[after])) after += 1;
+        // A definition's parameter list is followed by its body
+        // brace; a call never is. Skip definition occurrences.
+        if (viewSlice[after] === "{") continue;
+        const args = splitTopLevel(viewSlice.slice(parenIdx + 1, parenEnd));
+        for (let ai = 0; ai < args.length && ai < fn.params.length; ai += 1) {
+          const argRoot = args[ai].trim().match(new RegExp(`^(${IDENT})\\b`));
+          if (!argRoot || !seedSet.has(argRoot[1])) continue;
+          if (calleeParamMutated(fn.bodyText, fn.params[ai])) return true;
+        }
+      }
     }
     return false;
   };
@@ -658,16 +861,18 @@ function classifyFunction(source, view, candidate, bindings) {
     const moduleAliasNames = [...(binding.moduleAliases ?? [])]
       .filter((a) => a !== candidate.name && !locals.has(a));
     const seeds = [name, ...moduleAliasNames];
-    const localAliases = collectLocalAliases(seeds);
+    const localAliases = collectLocalAliases(viewSlice, seeds);
     const referenced = localAliases.size > 0 ||
       seeds.some((n) => new RegExp(`\\b${escapeRegExp(n)}\\b`).test(viewSlice));
     if (!referenced) continue;
     const esc = escapeRegExp(name);
     const mutatesBinding = new RegExp(
       `\\b${esc}\\s*(?:\\+\\+|--|\\+=|-=|\\*=|/=|%=|=(?!=|>|\\s*=>))`).test(viewSlice);
+    const allSeeds = [...seeds, ...localAliases];
     const mutatesContents = binding.objectLike && (mutatesTarget(esc) ||
       moduleAliasNames.some((a) => mutatesTarget(escapeRegExp(a))) ||
-      [...localAliases].some((a) => mutatesTarget(escapeRegExp(a))));
+      [...localAliases].some((a) => mutatesTarget(escapeRegExp(a))) ||
+      mutatesViaWith(allSeeds) || mutatesViaLocalCall(allSeeds));
     if (mutatesBinding) {
       return { eligible: false,
         reason: `Reads and mutates module-level state (${name})` };
@@ -695,7 +900,9 @@ function classifyFunction(source, view, candidate, bindings) {
   // depend on, and change, state that is not one of its arguments.
   // Direct writes, Object.assign(this, ...), and writes through a
   // local alias of this (const s = this; s.x = 1) all count.
-  if (mutatesTarget("this") || mutatesViaAliases(["this"])) {
+  const thisSeeds = ["this", ...collectLocalAliases(viewSlice, ["this"])];
+  if (mutatesTarget("this") || mutatesViaAliases(["this"]) ||
+    mutatesViaWith(thisSeeds) || mutatesViaLocalCall(thisSeeds)) {
     return { eligible: false,
       reason: "Mutates the object it is called on (this), which is not one of its arguments" };
   }
@@ -708,7 +915,9 @@ function classifyFunction(source, view, candidate, bindings) {
   // mutate the caller's value just the same.
   for (const param of candidate.params) {
     const esc = escapeRegExp(param);
-    if (mutatesTarget(esc) || mutatesViaAliases([param])) {
+    const paramSeeds = [param, ...collectLocalAliases(viewSlice, [param])];
+    if (mutatesTarget(esc) || mutatesViaAliases([param]) ||
+      mutatesViaWith(paramSeeds) || mutatesViaLocalCall(paramSeeds)) {
       return { eligible: false,
         reason: `Mutates its input argument (${param})` };
     }
@@ -747,8 +956,34 @@ export function discoverInSource(path, source) {
   // (module.exports = { wrapper: { table } }) expose their nested
   // data-property values too.
   const reachable = new Set(exported);
-  for (const match of view.matchAll(/\bmodule\s*\.\s*exports\s*=\s*(\{[\s\S]*?\})\s*[;\n]/g)) {
-    for (const id of exposedIdentifiers(match[1])) reachable.add(id);
+  const seedExportValue = (valueStart) => {
+    for (const id of exposedIdentifiers(exportValueText(view, valueStart))) {
+      reachable.add(id);
+    }
+  };
+  // module.exports = <value>: an object or array literal, a bare
+  // name, or a member path — whatever it exposes is reachable.
+  for (const match of view.matchAll(/\bmodule\s*\.\s*exports\s*=\s*/g)) {
+    seedExportValue(match.index + match[0].length);
+  }
+  // exports.<name> = <value> / module.exports.<name> = <value>: the
+  // assigned value is what importers reach, whatever the property
+  // is called — seeding only the property name misses a binding
+  // exported under a different name (exports.tbl = table).
+  for (const match of view.matchAll(
+    new RegExp(`\\b(?:module\\s*\\.\\s*)?exports\\s*\\.\\s*${IDENT}\\s*=\\s*`, "g"))) {
+    seedExportValue(match.index + match[0].length);
+  }
+  // export const/let/var <name> = <value>: the binding itself is
+  // exported, and the references its value exposes with it.
+  for (const match of view.matchAll(
+    new RegExp(`\\bexport\\s+(?:const|let|var)\\s+(${IDENT})\\s*=\\s*`, "g"))) {
+    reachable.add(match[1]);
+    seedExportValue(match.index + match[0].length);
+  }
+  // export default <value>
+  for (const match of view.matchAll(/\bexport\s+default\s+/g)) {
+    seedExportValue(match.index + match[0].length);
   }
   let grewReachable = true;
   while (grewReachable) {
