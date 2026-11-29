@@ -106,8 +106,8 @@ function withoutPureMathDestructuring(source) {
 // screen can only err towards rejection, which is its stated policy.
 // A slash is therefore read as a regex in every position where a regex
 // could start, and as division only where a value has unambiguously
-// just ended: after an identifier, a number, a string, a template or a
-// regex literal, after a `]`, after a grouping or call `)`, and after
+// just ended: after an identifier, a number, a string or a template,
+// after a `]`, after a grouping or call `)`, and after
 // the `}` of an object literal. What a `}` or `)` closed is tracked
 // bracket by bracket below: a `}` that closed a block and a `)` that
 // closed a control-flow head (if, for, while, switch, catch, with) are
