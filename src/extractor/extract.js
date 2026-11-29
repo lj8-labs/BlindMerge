@@ -450,6 +450,85 @@ function lengthGuardPolarity(cond, arrayExpr) {
   return null;
 }
 
+// Does a condition contain a ternary `?` operator, as opposed to an
+// optional chain (`?.`) or a nullish coalescing (`??`)?
+function hasTernaryOperator(cond) {
+  return cond.replace(/\?\./g, " ").replace(/\?\?/g, " ").includes("?");
+}
+
+// Split a statement list on top-level semicolons and on closing
+// braces that end a block at the top level.
+function splitTopLevelStatements(text) {
+  const statements = [];
+  let depth = 0;
+  let start = 0;
+  for (let k = 0; k < text.length; k += 1) {
+    const ch = text[k];
+    if ("([{".includes(ch)) depth += 1;
+    if (")]}".includes(ch)) {
+      depth -= 1;
+      if (depth === 0 && ch === "}") {
+        statements.push(text.slice(start, k + 1));
+        start = k + 1;
+      }
+    }
+    if (depth === 0 && ch === ";") {
+      statements.push(text.slice(start, k + 1));
+      start = k + 1;
+    }
+  }
+  if (start < text.length) statements.push(text.slice(start));
+  return statements;
+}
+
+// Does the statement list run a return or throw unconditionally —
+// a statement that is itself a return/throw, or a bare block whose
+// own statements do? A return nested inside an inner if, loop or
+// callback does not count: the branch can fall through past it.
+function statementsExitUnconditionally(statements) {
+  for (const stmt of statements) {
+    const text = stmt.trim();
+    if (text === "" || text === ";") continue;
+    if (/^(?:return|throw)\b/.test(text)) return true;
+    if (text.startsWith("{") && text.endsWith("}")) {
+      if (statementsExitUnconditionally(splitTopLevelStatements(text.slice(1, -1)))) return true;
+    }
+  }
+  return false;
+}
+
+// Does a guard clause's branch, spanning [cursor, branchEnd] in the
+// body, exit unconditionally whenever the branch is entered?
+function branchExitsUnconditionally(body, cursor, branchEnd) {
+  const branch = body.slice(cursor, branchEnd + 1);
+  const inner = branch.trim().startsWith("{")
+    ? branch.slice(branch.indexOf("{") + 1, branch.lastIndexOf("}"))
+    : branch;
+  return statementsExitUnconditionally(splitTopLevelStatements(inner));
+}
+
+// The end of the expression that starts at `from`: the first comma,
+// semicolon or ternary colon at the same nesting level, a closing
+// bracket that closes an enclosing construct, or (when `stopAtOrOr`)
+// a `||` — an && chain's right-hand side does not extend past a
+// `||`, because the construct after it runs when the chain was
+// false. A construct only counts as guarded by a chain or ternary
+// branch when it sits before this boundary: anything past it is a
+// separate argument, declarator or branch, evaluated on its own.
+function expressionBoundary(body, from, stopAtOrOr) {
+  let depth = 0;
+  for (let k = from; k < body.length; k += 1) {
+    const ch = body[k];
+    if ("([{".includes(ch)) depth += 1;
+    else if (")]}".includes(ch)) {
+      if (depth === 0) return k;
+      depth -= 1;
+    } else if (depth === 0 && (ch === "," || ch === ";" || ch === ":")) return k;
+    else if (depth === 0 && stopAtOrOr && ch === "|" && body[k + 1] === "|") return k;
+  }
+  return body.length;
+}
+
 // Does a guard for the target actually control the construct at
 // `constructIndex`? Presence is not enough: a check that sits after
 // the construct, assigns its result to a variable, or branches
@@ -457,8 +536,11 @@ function lengthGuardPolarity(cond, arrayExpr) {
 // in a controlling form:
 //   - a guard clause before the construct whose branch returns or
 //     throws (`if (b === 0) return null; ... a / b`), where falling
-//     past the clause means the guard condition was false — sound
-//     for ||-compounds of the atom, not for &&-compounds;
+//     past the clause means the guard condition was false — so the
+//     atom must have unsafe polarity (the condition being true
+//     means danger), sound for ||-compounds of the atom, not for
+//     &&-compounds, and the exit must be unconditional in the
+//     branch, not nested inside an inner if;
 //   - a ternary whose condition holds the atom, with the construct
 //     in the branch the atom's polarity makes safe;
 //   - a short-circuit chain (`atom && construct` when the atom is
@@ -485,18 +567,23 @@ function guardControls(body, constructIndex, polarityOf) {
       const semi = body.indexOf(";", cursor);
       branchEnd = semi === -1 ? body.length - 1 : semi;
     }
-    const branch = body.slice(cursor, branchEnd + 1);
     const isWhile = body.slice(km.index, km.index + 5) === "while";
-    if (!isWhile && /\b(?:return|throw)\b/.test(branch) && constructIndex > branchEnd) {
-      // Guard clause: falling past it means the condition was false.
-      // Sound when the atom is the whole condition or part of an
-      // ||-compound of it; an &&-compound can fall through with the
-      // atom true, so it is not judged here.
-      if (!cond.includes("&&")) return true;
-      continue;
+    if (!isWhile && constructIndex > branchEnd &&
+        branchExitsUnconditionally(body, cursor, branchEnd)) {
+      // Guard clause: falling past it means the condition was false,
+      // so it only guards when the condition being true means danger
+      // (unsafe polarity) — the polarity dual, such as
+      // `if (b !== 0) return 0;`, falls through exactly when the
+      // divisor is zero and guards nothing. Sound when the atom is
+      // the whole condition or part of an ||-compound of it; an
+      // &&-compound can fall through with the atom true, and a
+      // ternary condition is decided by its branches, not the atom.
+      if (polarity === "unsafe" && !cond.includes("&&") &&
+          !hasTernaryOperator(cond)) return true;
     }
     const wholeAtom = polarityOf(cond) !== null &&
-      !cond.includes("&&") && !cond.includes("||");
+      !cond.includes("&&") && !cond.includes("||") &&
+      !hasTernaryOperator(cond);
     if (constructIndex > cursor && constructIndex <= branchEnd) {
       if (wholeAtom && polarity === "safe") return true;
       continue;
@@ -527,6 +614,13 @@ function guardControls(body, constructIndex, polarityOf) {
     let after = am.index + am[0].length;
     while (after < body.length && /\s/.test(body[after])) after += 1;
     const op = body.slice(after, after + 2);
+    // The connective immediately before the atom, if any: an atom
+    // that is the last operand of an ||-compound does not decide a
+    // ternary's then branch, and one in an &&-compound does not
+    // decide its else branch or an || chain that follows it.
+    let before = am.index - 1;
+    while (before >= 0 && /\s/.test(body[before])) before -= 1;
+    const prevOp = before >= 1 ? body.slice(before - 1, before + 1) : "";
     if (op.startsWith("?") && body[after + 1] !== "?" && body[after + 1] !== ".") {
       // Ternary: the atom is (part of) the condition. Find the colon
       // at the same nesting level and the end of the statement.
@@ -546,30 +640,29 @@ function guardControls(body, constructIndex, polarityOf) {
         if (depth === 0 && ch === ";") { stmtEnd = k; break; }
       }
       if (colon === -1) continue;
-      if (constructIndex > after && constructIndex < colon && polarity === "safe") return true;
-      if (constructIndex > colon && polarity === "unsafe") {
-        // Construct in the else branch, before the end of the
-        // statement the ternary sits in.
-        let end = body.length - 1;
-        let d2 = 0;
-        for (let k = colon + 1; k < body.length; k += 1) {
-          const ch = body[k];
-          if ("([{".includes(ch)) d2 += 1;
-          if (")]}".includes(ch)) { if (d2 === 0) { end = k; break; } d2 -= 1; }
-          if (d2 === 0 && ch === ";") { end = k; break; }
-          end = k;
-        }
-        if (constructIndex <= end) return true;
+      if (constructIndex > after && constructIndex < colon &&
+          polarity === "safe" && prevOp !== "||") return true;
+      if (constructIndex > colon && polarity === "unsafe" && prevOp !== "&&") {
+        // Construct in the else branch, but only within the ternary
+        // expression itself: a comma at the same level starts a
+        // separate argument or declarator the ternary does not
+        // control, and a closing bracket ends the expression.
+        const end = expressionBoundary(body, colon + 1, false);
+        if (constructIndex < end) return true;
       }
       continue;
     }
     if (op === "&&" && polarity === "safe" && constructIndex > after) {
-      const semi = body.indexOf(";", after);
-      if (semi === -1 || constructIndex < semi) return true;
+      // The construct must sit inside the chain's own expression,
+      // not merely later in the statement: a separate call argument
+      // after a comma, or anything past a `||` or a ternary colon,
+      // is evaluated without the atom holding.
+      const end = expressionBoundary(body, after, true);
+      if (constructIndex < end) return true;
     }
-    if (op === "||" && polarity === "unsafe" && constructIndex > after) {
-      const semi = body.indexOf(";", after);
-      if (semi === -1 || constructIndex < semi) return true;
+    if (op === "||" && polarity === "unsafe" && prevOp !== "&&" && constructIndex > after) {
+      const end = expressionBoundary(body, after, false);
+      if (constructIndex < end) return true;
     }
   }
   return false;

@@ -322,6 +322,40 @@ function f(a, b) { return b !== 0 && a / b; }`);
   assert.deepEqual(chained.assumptions, []);
 });
 
+test("a guard clause with safe polarity, a nested exit, or a construct past the guarded expression still lists", () => {
+  // The polarity dual of a guard clause guards nothing: falling
+  // past `if (b !== 0) return 0;` means b is zero.
+  const dual = extractAssumptions(`/** Returns a divided by b, or null when b is 0. */
+function f(a, b) { if (b !== 0) return 0; return a / b; }`);
+  assert.deepEqual(classes(dual), ["zero-divisor"]);
+  const lengthDual = extractAssumptions(`/** Returns the average of a list, or 0 for an empty list. */
+function f(xs) { if (xs.length > 0) return 0; const total = xs.reduce((s, n) => s + n, 0); return total / xs.length; }`);
+  assert.deepEqual(classes(lengthDual), ["empty-array", "sum-overflow"]);
+  // A return nested in an inner if is not an unconditional exit.
+  const nested = extractAssumptions(`/** Returns a divided by b, or null when b is 0. */
+function f(a, b, flag) { if (b === 0) { if (flag) return null; } return a / b; }`);
+  assert.deepEqual(classes(nested), ["zero-divisor"]);
+  // A condition that is a ternary containing the atom is not the
+  // atom, so its branch earns no in-branch credit.
+  const ternaryCond = extractAssumptions(`/** Returns a divided by b, or null when b is 0. */
+function f(a, b, x, y) { if (b !== 0 ? x : y) { return a / b; } return null; }`);
+  assert.deepEqual(classes(ternaryCond), ["zero-divisor"]);
+  // A division passed as a separate argument after an && chain is
+  // evaluated unconditionally, not as the chain's right-hand side.
+  const separateArg = extractAssumptions(`/** Returns a divided by b, or null when b is 0. */
+function f(a, b, ready) { return report(b !== 0 && ready, a / b); }`);
+  assert.deepEqual(classes(separateArg), ["zero-divisor"]);
+  // A comma declarator after a ternary is not inside its else
+  // branch.
+  const declarator = extractAssumptions(`/** Returns a divided by b, or null when b is 0. */
+function f(a, b) { const x = b === 0 ? 1 : 2, y = a / b; return y; }`);
+  assert.deepEqual(classes(declarator), ["zero-divisor"]);
+  // True guard clauses stay silent.
+  const clause = extractAssumptions(`/** Returns a divided by b, or null when b is 0. */
+function f(a, b) { if (b === 0) { return null; } return a / b; }`);
+  assert.deepEqual(clause.assumptions, []);
+});
+
 test("partial optional chaining still lists the unguarded link", () => {
   const partial = extractAssumptions("function f(user) { return user?.address.postcode; }");
   assert.deepEqual(classes(partial), ["missing-address"]);
