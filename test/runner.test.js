@@ -386,6 +386,9 @@ const ASYNC_FORMS = [
   ["var, parenthesised async arrow", "var f = (async (x) => x);"],
   ["var, double-parenthesised async arrow", "var f = ((async (x) => x));"],
   ["bare double-parenthesised async arrow", "((async (x) => x))"],
+  ["const, comment inside the wrapping parens before async", "const f = (/*c*/ async (x) => x);"],
+  ["const, comment inside the wrapping parens before an async function", "const f = (/*c*/ async function (x) { return x; });"],
+  ["bare, comment inside the wrapping parens before async", "(/*c*/ async (x) => x)"],
 ];
 
 for (const [label, source] of ASYNC_FORMS) {
@@ -416,6 +419,11 @@ const GENERATOR_FORMS = [
   ["bound generator function", "const f = function* () { yield 1; };"],
   ["parenthesised bound generator function", "const f = (function* () { yield 1; });"],
   ["generator called inside the body", "function f() { function* g() { yield 1; } return g(); }"],
+  ["bound generator, block comment between function and *", "const f = function /*c*/ *() { yield 1; };"],
+  ["parenthesised generator, block comment between function and *", "(function /*c*/ *() { yield 1; })"],
+  ["generator inside the body, block comment between function and *", "function f() { const g = function /*c*/ *() { yield 1; }; return g(); }"],
+  ["generator, line comment between function and *", "function //c\n*() { yield 1; }"],
+  ["bound generator, line comment between function and *", "const f = function //c\n*() { yield 1; };"],
 ];
 
 for (const [label, source] of GENERATOR_FORMS) {
@@ -428,6 +436,78 @@ for (const [label, source] of GENERATOR_FORMS) {
     assert.deepEqual(result.rows, []);
   });
 }
+
+const COMMENT_HIDDEN_FORMS = [
+  ["randomness, comment between Math and the member", "function f() { return Math /*c*/ . random(); }", "uses-randomness"],
+  ["randomness, comment before a bracket key", "function f() { return Math /*c*/ ['random'](); }", "uses-randomness"],
+  ["loading code, comment inside module.exports", "function f() { return module /*c*/ . exports; }", "loads-code"],
+  ["dynamic code, comment between eval and its argument", "function f() { return eval /*c*/ ('1'); }", "dynamic-code"],
+  ["shared state, comment between the global object and a bracket key", "function f() { return globalThis /*c*/ ['x']; }", "touches-shared-state"],
+];
+
+for (const [label, source, code] of COMMENT_HIDDEN_FORMS) {
+  test(`a comment cannot hide a screened construct: ${label}`, async () => {
+    const screen = checkPurity(source);
+    assert.equal(screen.ok, false, `${label} passed the screen`);
+    assert.equal(screen.code, code);
+    const result = await runCases(source, [{ id: "x", args: [] }]);
+    assert.equal(result.rejected, true);
+    assert.deepEqual(result.rows, []);
+  });
+}
+
+test("a destructuring source that is a longer Math member expression is judged in full", () => {
+  // The pure-destructuring removal must not consume the Math prefix of
+  // Math.random and leave the rest unjudged: both the value form and
+  // the call form are turned away under the randomness rule.
+  for (const source of [
+    "function f() { const { floor } = Math.random; return typeof floor; }",
+    "function f() { const { floor } = Math.random(); return typeof floor; }",
+    "function f() { const { floor } = Math['random']; return typeof floor; }",
+  ]) {
+    const screen = checkPurity(source);
+    assert.equal(screen.ok, false, `${source} passed the screen`);
+    assert.equal(screen.code, "uses-randomness");
+  }
+});
+
+test("comment-like text inside a string literal does not start a comment", () => {
+  // If the // or /* inside these strings started a comment, the clock
+  // read after it on the same line would be swallowed from the
+  // screening view and the function would pass the screen.
+  for (const source of [
+    'function f() { const s = "//"; return Date.now(); }',
+    'function f() { const s = "/*"; return Date.now(); }',
+    "function f() { const s = `//`; return Date.now(); }",
+  ]) {
+    const screen = checkPurity(source);
+    assert.equal(screen.ok, false, `${source} passed the screen`);
+    assert.equal(screen.code, "reads-the-clock");
+  }
+});
+
+test("a string holding comment markers is returned exactly as written", async () => {
+  const block = await runSingle("function f() { return '/* not a comment */'; }", []);
+  assert.equal(block.status, "held");
+  assert.equal(block.value, "/* not a comment */");
+
+  const line = await runSingle('function f() { return "// not a comment"; }', []);
+  assert.equal(line.status, "held");
+  assert.equal(line.value, "// not a comment");
+
+  const templated = await runSingle("function f(x) { return `/* ${x} */`; }", ["hi"]);
+  assert.equal(templated.status, "held");
+  assert.equal(templated.value, "/* hi */");
+});
+
+test("ordinary comments in a pure function change nothing", async () => {
+  const row = await runSingle(
+    "function add(a, /* first */ b) { // sum\n return a + b; }",
+    [2, 3],
+  );
+  assert.equal(row.status, "held");
+  assert.equal(row.value, 5);
+});
 
 test("a registered symbol keeps its identity across the boundary", async () => {
   const returned = await runSingle("function f() { return Symbol.for('k'); }", []);

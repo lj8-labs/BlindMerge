@@ -29,6 +29,22 @@
 // worker also removes these capabilities inside the sandbox realm
 // itself: a spelling this screen cannot see still cannot take effect
 // if the function runs.
+//
+// Comments are whitespace in JavaScript, so a comment can sit anywhere
+// whitespace can — including between the tokens of a screened construct
+// (between `function` and the `*` of a generator, or inside the wrapping
+// parentheses of an async value). Screening the raw text would let a
+// comment hide any construct whose pattern expects only whitespace
+// between its tokens. The screen therefore never matches against the
+// raw source: every check below runs against a comment-normalised view
+// produced by stripComments, in which each comment is replaced by a
+// single space. The normalisation is string-aware — it tracks string
+// literals (single, double and template, including template
+// interpolations) and regex literals, so comment-like text inside a
+// string is left exactly as written and can neither start a comment
+// that swallows the code after it nor be mangled into a new construct.
+// Only the screening view is normalised; a function that passes is
+// executed from its original source, untouched.
 
 // Pure Math members and constants: the only forms in which Math may
 // appear. The pure forms are a pure member reached by dot or by a
@@ -46,10 +62,15 @@ const PURE_MATH =
 // A destructuring of Math that names only pure members, each with an
 // optional local alias: { floor }, { floor, max: biggest }, and so on.
 // A destructuring naming anything else does not match this pattern at
-// all, so its Math stays in the text the randomness rule tests.
+// all, so its Math stays in the text the randomness rule tests. The
+// pattern must end at the Math object itself: the trailing lookaheads
+// refuse a following word character, dot or bracket, so the Math of a
+// longer member expression (const { floor } = Math.random) is not
+// consumed as a destructuring source and the randomness rule still
+// judges that Math in full.
 const PURE_MATH_DESTRUCTURING = new RegExp(
   `\\{\\s*(?:${PURE_MATH})(?:\\s*:\\s*[A-Za-z_$][\\w$]*)?` +
-    `(?:\\s*,\\s*(?:${PURE_MATH})(?:\\s*:\\s*[A-Za-z_$][\\w$]*)?)*\\s*,?\\s*\\}\\s*=\\s*Math\\b`,
+    `(?:\\s*,\\s*(?:${PURE_MATH})(?:\\s*:\\s*[A-Za-z_$][\\w$]*)?)*\\s*,?\\s*\\}\\s*=\\s*Math(?![\\w$])(?!\\s*[.\\[])`,
   "g",
 );
 
@@ -57,6 +78,187 @@ const PURE_MATH_DESTRUCTURING = new RegExp(
 // the randomness rule only judges the Math uses that remain.
 function withoutPureMathDestructuring(source) {
   return source.replace(PURE_MATH_DESTRUCTURING, "0");
+}
+
+// The comment-normalised view of a source: every comment replaced by a
+// single space (a line comment keeps its ending newline), everything
+// else copied exactly as written. The scanner is a small state machine
+// over the lexical forms that can contain comment-like text: string
+// literals are copied verbatim (escapes honoured), a template literal's
+// interpolations are scanned as code (a comment in one is a real
+// comment), and a regex literal is copied verbatim (a slash inside a
+// character class does not end it). Telling a regex literal from a
+// division sign needs the previous token: a slash opens a regex where
+// a value cannot just have ended (after an operator, an opening
+// bracket, a comma, or a keyword such as return), and divides where
+// one could. That is the same heuristic a reader applies; a slash the
+// heuristic reads as division in a place where a regex was meant could
+// leave a comment-like sequence inside that regex unstripped, which
+// can only leave more text for the rules to judge, never less.
+const REGEX_PREFIX_KEYWORDS = new Set([
+  "return", "typeof", "instanceof", "in", "of", "new", "delete",
+  "void", "case", "do", "else", "yield", "await", "throw",
+]);
+
+function stripComments(source) {
+  let out = "";
+  let i = 0;
+  const n = source.length;
+  let mode = "code"; // code | single | double | template | regex | line | block
+  let regexInClass = false;
+  const interpDepths = []; // brace depth of each open template interpolation
+  let lastChar = ""; // last significant character emitted in code
+  let lastWord = ""; // last identifier or keyword emitted in code
+
+  const noteCode = (ch) => {
+    out += ch;
+    if (/[A-Za-z_$]/.test(ch)) {
+      lastWord += ch;
+      lastChar = ch;
+    } else if (/[\w$]/.test(ch)) {
+      lastWord = "";
+      lastChar = ch;
+    } else if (!/\s/.test(ch)) {
+      lastWord = "";
+      lastChar = ch;
+    }
+  };
+
+  while (i < n) {
+    const ch = source[i];
+    const next = i + 1 < n ? source[i + 1] : "";
+
+    if (mode === "line") {
+      if (ch === "\n") {
+        mode = "code";
+        out += ch;
+      }
+      i += 1;
+      continue;
+    }
+    if (mode === "block") {
+      if (ch === "*" && next === "/") {
+        mode = "code";
+        i += 2;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+    if (mode === "single" || mode === "double") {
+      const quote = mode === "single" ? "'" : '"';
+      out += ch;
+      if (ch === "\\" && i + 1 < n) {
+        out += source[i + 1];
+        i += 2;
+        continue;
+      }
+      if (ch === quote || ch === "\n") mode = "code";
+      i += 1;
+      continue;
+    }
+    if (mode === "template") {
+      out += ch;
+      if (ch === "\\" && i + 1 < n) {
+        out += source[i + 1];
+        i += 2;
+        continue;
+      }
+      if (ch === "`") {
+        mode = "code";
+        lastChar = "`";
+        lastWord = "";
+        i += 1;
+        continue;
+      }
+      if (ch === "$" && next === "{") {
+        out += next;
+        interpDepths.push(1);
+        mode = "code";
+        lastChar = "{";
+        lastWord = "";
+        i += 2;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+    if (mode === "regex") {
+      out += ch;
+      if (ch === "\\" && i + 1 < n) {
+        out += source[i + 1];
+        i += 2;
+        continue;
+      }
+      if (ch === "[") regexInClass = true;
+      else if (ch === "]") regexInClass = false;
+      else if (ch === "/" && !regexInClass) {
+        mode = "code";
+        lastChar = "/";
+        lastWord = "";
+      } else if (ch === "\n") {
+        mode = "code"; // an unterminated regex; hand the rest back as code
+      }
+      i += 1;
+      continue;
+    }
+
+    // mode === "code"
+    if (ch === "/" && next === "/") {
+      out += " ";
+      mode = "line";
+      i += 2;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      out += " ";
+      mode = "block";
+      i += 2;
+      continue;
+    }
+    if (ch === "'") { mode = "single"; out += ch; lastChar = "'"; lastWord = ""; i += 1; continue; }
+    if (ch === '"') { mode = "double"; out += ch; lastChar = '"'; lastWord = ""; i += 1; continue; }
+    if (ch === "`") { mode = "template"; out += ch; i += 1; continue; }
+    if (ch === "/") {
+      const afterValue =
+        /[\w$]/.test(lastChar) || lastChar === ")" || lastChar === "]" ||
+        lastChar === "}" || lastChar === "'" || lastChar === '"' || lastChar === "`";
+      const regexHere = !afterValue || REGEX_PREFIX_KEYWORDS.has(lastWord);
+      if (regexHere) {
+        mode = "regex";
+        regexInClass = false;
+        out += ch;
+        lastChar = "/";
+        lastWord = "";
+        i += 1;
+        continue;
+      }
+      noteCode(ch);
+      i += 1;
+      continue;
+    }
+    if (ch === "{" && interpDepths.length > 0) {
+      interpDepths[interpDepths.length - 1] += 1;
+      noteCode(ch);
+      i += 1;
+      continue;
+    }
+    if (ch === "}" && interpDepths.length > 0) {
+      interpDepths[interpDepths.length - 1] -= 1;
+      out += ch;
+      lastChar = "}";
+      lastWord = "";
+      i += 1;
+      if (interpDepths[interpDepths.length - 1] === 0) {
+        interpDepths.pop();
+        mode = "template";
+      }
+      continue;
+    }
+    noteCode(ch);
+    i += 1;
+  }
+  return out;
 }
 
 const RULES = [
@@ -196,7 +398,11 @@ const ASYNC_SHAPE =
 // not a value the runner can judge, and a row for one would report a
 // call as tested when nothing in the body ran. Generators are turned
 // away before execution, wherever the generator syntax appears, in
-// line with this screen erring towards rejection.
+// line with this screen erring towards rejection. This shape is only
+// ever tested against the comment-normalised view (see checkPurity),
+// so the \s* between function and * also covers a comment sitting
+// there — function /* note */ *gen, or a line comment in the same
+// gap, is the same generator.
 const GENERATOR_SHAPE = /\bfunction\s*\*/;
 
 // Returns { ok: true, name } or { ok: false, code, reason }.
@@ -204,25 +410,31 @@ const GENERATOR_SHAPE = /\bfunction\s*\*/;
 // synchronously by the runner, and timers/microtasks sit outside the
 // hard limits the sandbox enforces.
 export function checkPurity(source) {
-  const shape = analyseSource(source);
+  // Every check runs against the comment-normalised view, never the
+  // raw source: a comment is whitespace, so it must not be able to
+  // hide any screened construct from any rule. The shape is read from
+  // the same view, so a comment between a binding and its value (or in
+  // any other whitespace position) cannot change the shape either.
+  const screened = typeof source === "string" ? stripComments(source) : source;
+  const shape = analyseSource(screened);
   if (!shape.ok) return shape;
-  if (ASYNC_SHAPE.test(source.trim())) {
+  if (ASYNC_SHAPE.test(screened.trim())) {
     return {
       ok: false,
       code: "async-function",
       reason: "It runs asynchronously, so its result cannot be tested on inputs alone yet.",
     };
   }
-  if (GENERATOR_SHAPE.test(source)) {
+  if (GENERATOR_SHAPE.test(screened)) {
     return {
       ok: false,
       code: "generator-function",
       reason: "It is a generator, which hands back a list of values over time instead of returning one result, so it cannot be tested on inputs alone yet.",
     };
   }
-  const mathText = withoutPureMathDestructuring(source);
+  const mathText = withoutPureMathDestructuring(screened);
   for (const rule of RULES) {
-    if (rule.pattern.test(rule.code === "uses-randomness" ? mathText : source)) {
+    if (rule.pattern.test(rule.code === "uses-randomness" ? mathText : screened)) {
       return { ok: false, code: rule.code, reason: rule.reason };
     }
   }
