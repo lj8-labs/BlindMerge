@@ -204,6 +204,61 @@ test("a method that mutates its receiver through this is ineligible", () => {
   assert.match(functions[0].reason, /this/);
 });
 
+test("indirect receiver mutation through Object.assign or a this alias is ineligible", () => {
+  const shapes = [
+    "class C { m() { Object.assign(this, { a: 1 }); } }\n",
+    "class C { m() { const s = this; s.x = 1; } }\n",
+    "class C { m() { const s = this; Object.assign(s, { a: 1 }); } }\n",
+  ];
+  for (const source of shapes) {
+    const { functions } = discoverInSource("src/x.js", source);
+    assert.equal(functions[0].eligible, false, source);
+    assert.match(functions[0].reason, /this/);
+  }
+  const readOnly = discoverInSource("src/x.js",
+    "class C { m() { const s = this; return s.n + 1; } }\n");
+  assert.equal(readOnly.functions[0].eligible, true);
+});
+
+test("indirect module-state mutation through Object.assign or an alias is ineligible", () => {
+  const shapes = [
+    "const cache = {};\nfunction f(v) { Object.assign(cache, v); return 1; }\nmodule.exports = { f };\n",
+    "const cache = {};\nconst c = cache;\nfunction f(v) { c.a = v; return v; }\nmodule.exports = { f };\n",
+    "const cache = {};\nfunction f(v) { const c = cache; c.a = v; return v; }\nmodule.exports = { f };\n",
+    "const cache = {};\nconst c = cache;\nfunction f(v) { Object.assign(c, v); return 1; }\nmodule.exports = { f };\n",
+  ];
+  for (const source of shapes) {
+    const { functions } = discoverInSource("src/x.js", source);
+    assert.equal(functions[0].eligible, false, source);
+    assert.match(functions[0].reason, /module-level state/);
+  }
+});
+
+test("a shallow-frozen table reachable through an exported object is not treated as immutable", () => {
+  const viaApi = discoverInSource("src/x.js",
+    "const table = Object.freeze({ inner: { a: 1 } });\nconst api = { table, get() { return table.inner.a; } };\nmodule.exports = api;\n");
+  assert.equal(viaApi.functions[0].eligible, false);
+  const flatViaApi = discoverInSource("src/x.js",
+    "const table = Object.freeze({ a: 1 });\nconst api = { table, get() { return table.a; } };\nmodule.exports = api;\n");
+  assert.equal(flatViaApi.functions[0].eligible, true);
+});
+
+test("Object.defineProperty and Reflect.set on an input argument are ineligible", () => {
+  const shapes = [
+    "function f(obj) { Object.defineProperty(obj, 'x', { value: 1 }); return 1; }\nmodule.exports = { f };\n",
+    "function f(obj) { Reflect.set(obj, 'x', 1); return 1; }\nmodule.exports = { f };\n",
+  ];
+  for (const source of shapes) {
+    const { functions } = discoverInSource("src/x.js", source);
+    assert.equal(functions[0].eligible, false, source);
+    assert.match(functions[0].reason, /Mutates its input argument/);
+  }
+  // The same calls on a purely local object stay eligible.
+  const local = discoverInSource("src/x.js",
+    "function f(x) { const o = {}; Object.defineProperty(o, 'x', { value: x }); return o.x; }\nmodule.exports = { f };\n");
+  assert.equal(local.functions[0].eligible, true);
+});
+
 test("entries carry the source line so same-named functions are distinguishable", () => {
   const { functions } = discoverInSource("src/x.js",
     "function a(x) { return x; }\nfunction b(x) { return x; }\nmodule.exports = { a, b };\n");
