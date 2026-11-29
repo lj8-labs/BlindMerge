@@ -1,0 +1,1 @@
+{"description":"Prove It — paste AI-generated code and watch its hidden assumptions tested live.","engines":{"node":">=18"},"license":"UNLICENSED","name":"prove-it","private":true,"scripts":{"start":"node --version"},"type":"module","version":"0.1.0"}
