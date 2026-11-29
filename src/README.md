@@ -34,6 +34,43 @@ and the wall renders what comes back.
   cannot carry (undefined, NaN, infinities, bigint), plus the display
   formatting the wall uses.
 
+## Extractor — `src/extractor/`
+
+- `extract.js` — the deterministic assumption extractor (card 34).
+  - `extractAssumptions(source)` reads one function (the same source
+    shapes the runner accepts) and returns either a list of
+    assumptions or an explicit "can't test this yet" result carrying
+    the purity screen's reason.
+  - `extractAll(source)` does the same for every top-level function
+    in a module source, in source order.
+  - `toHarnessClaims(results)` flattens results into the claim shape
+    the precision harness scores.
+  - Each assumption entry carries: `id`, `function`, `ruleId`,
+    `inputClass` (the class of input that would break it),
+    `assumption` (plain language), `construct` (the code construct
+    that implies it), `breakingInput` (that input class in words),
+    and `caseTemplate` — the runner-case shape the input battery
+    (card 35) starts from, keeping the entry's `id` and `assumption`
+    text and adding concrete `args`.
+  - Rules fire on constructs, never on function names, and each rule
+    is guard-aware: a construct with a guard that neutralises it (a
+    zero check before a division, optional chaining on a deep read,
+    a comparator on a sort, a copy before an in-place operation)
+    lists no assumption. Some families are contract-driven: they
+    fire only when the function's doc comment describes the
+    behaviour the construct falls short of (a numeric contract for
+    a comparator-less `.sort()`, a stated range for a partial
+    clamp), so an undocumented function only ever gets the
+    code-only rules — coverage is not construct-only for those
+    families. Statements that can never run, and text
+    inside string literals, template text, regex literals and
+    comments, are never read as constructs.
+  - Scope is the runner's purity screen, reused unchanged: a
+    function the screen turns away is out of scope here too.
+  - `tools/score-extractor.js <functions.js> [claims-out.json]` runs
+    the extractor over a module and writes harness claims, for the
+    precision measurement (card 46).
+
 ## Wall — `src/wall/`
 
 - `render.js` — turns runner results into wall HTML. No Node and no
@@ -50,7 +87,9 @@ and the wall renders what comes back.
 
 ## Tests
 
-`npm test` covers: sandbox execution, realm isolation (no host reach,
+`npm test` covers: extractor output shape, determinism, guard
+awareness, dead-code and literal handling, and the out-of-scope
+result; plus sandbox execution, realm isolation (no host reach,
 no argument mutation, no state between runs), the time limit, the
 memory limit, a never-settling promise, every purity rejection, wall
 rendering and escaping, the summary phrasing, and a scan of every file
