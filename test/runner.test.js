@@ -456,6 +456,117 @@ for (const [label, source, code] of COMMENT_HIDDEN_FORMS) {
   });
 }
 
+const LINE_TERMINATORS = [
+  ["carriage return", "\r"],
+  ["line separator", "\u2028"],
+  ["paragraph separator", "\u2029"],
+];
+
+for (const [label, terminator] of LINE_TERMINATORS) {
+  test(`a line comment ends at a ${label}: a generator behind it is turned away`, async () => {
+    // A line comment ends at every JavaScript line terminator, not
+    // just \n. If the scanner stayed in the comment past the
+    // terminator, the generator marker after it would leave the
+    // screening view and the function would land held with {} while
+    // its body never ran.
+    for (const source of [
+      `const f = function //c${terminator} *() { yield 1; };`,
+      `function //c${terminator} *gen() { yield 1; }`,
+    ]) {
+      const screen = checkPurity(source);
+      assert.equal(screen.ok, false, `${source} passed the screen`);
+      assert.equal(screen.code, "generator-function");
+      const result = await runCases(source, [{ id: "x", args: [] }]);
+      assert.equal(result.rejected, true);
+      assert.deepEqual(result.rows, []);
+    }
+  });
+
+  test(`a line comment ends at a ${label}: a barred name behind it is turned away`, () => {
+    const hidden = [
+      [`function f() { //c${terminator} return Date.now(); }`, "reads-the-clock"],
+      [`function f() { //c${terminator} return fetch('/x'); }`, "uses-network"],
+    ];
+    for (const [source, code] of hidden) {
+      const screen = checkPurity(source);
+      assert.equal(screen.ok, false, `${source} passed the screen`);
+      assert.equal(screen.code, code);
+    }
+  });
+}
+
+test("a generator behind a carriage-return line comment in a CRLF pair is turned away", () => {
+  const screen = checkPurity("const f = function //c\r\n *() { yield 1; };");
+  assert.equal(screen.ok, false);
+  assert.equal(screen.code, "generator-function");
+});
+
+const REGEX_AFTER_BRACE_FORMS = [
+  ["the reported repro: generator after a regex holding /* following an if block",
+    "function f() { if (true) {} /[/*]/.test('/'); const g = function* () { yield 1; }; return g(); }",
+    "generator-function"],
+  ["clock read after a regex holding /* following an if block",
+    "function f() { if (true) {} /[/*]/.test('/'); return Date.now(); }",
+    "reads-the-clock"],
+  ["randomness after a regex holding /* following an if block",
+    "function f() { if (true) {} /[/*]/.test('/'); return Math.random(); }",
+    "uses-randomness"],
+  ["clock read after a regex holding /* following a function body",
+    "function f() { function h() {} /[/*]/.test('/'); return Date.now(); }",
+    "reads-the-clock"],
+  ["generator after a regex holding /* following a while block",
+    "function f() { while (false) {} /[/*]/.test('x'); const g = function* () { yield 1; }; return 1; }",
+    "generator-function"],
+  ["network after a regex holding /* following a bare block",
+    "function f() { { } /[/*]/.test('/'); return fetch('/x'); }",
+    "uses-network"],
+  ["clock read after a regex holding /* following a control parenthesis",
+    "function f() { if (true) /[/*]/.test('/'); return Date.now(); }",
+    "reads-the-clock"],
+];
+
+for (const [label, source, code] of REGEX_AFTER_BRACE_FORMS) {
+  test(`a regex literal after a closing brace cannot hide a screened construct: ${label}`, async () => {
+    // A regex can open a statement right after a block's closing
+    // brace. If its opening slash is read as division, the scanner
+    // stays in code mode, the /* inside the regex starts a phantom
+    // block comment, and the code after it leaves the screening view.
+    const screen = checkPurity(source);
+    assert.equal(screen.ok, false, `${label} passed the screen`);
+    assert.equal(screen.code, code);
+    const result = await runCases(source, [{ id: "x", args: [] }]);
+    assert.equal(result.rejected, true);
+    assert.deepEqual(result.rows, []);
+  });
+}
+
+test("a genuine division followed by a real block comment still has the comment stripped", async () => {
+  // The other direction must keep working: where a slash really is
+  // division, a block comment after it is a real comment, and a barred
+  // construct inside that comment must not turn the function away.
+  const cases = [
+    ["function f() { const o = { v: 8 }; const x = o.v / 2; /* Date.now() */ return x; }", [], 4],
+    ["function f() { const x = {} / 1; /* Date.now() fetch */ return 5; }", [], 5],
+    ["function f(a, b) { const x = (a + b) / 2; /* eval('1') */ return x; }", [2, 4], 3],
+  ];
+  for (const [source, args, expected] of cases) {
+    const screen = checkPurity(source);
+    assert.equal(screen.ok, true, `${source} was turned away`);
+    const row = await runSingle(source, args);
+    assert.equal(row.status, "held");
+    assert.equal(row.value, expected);
+  }
+});
+
+test("a statement-initial regex after a block in a pure function still runs", async () => {
+  const row = await runSingle(
+    "function f(s) { if (true) {} /[/*]/.test(s); return 7; }",
+    ["/"],
+  );
+  assert.equal(row.status, "held");
+  assert.equal(row.value, 7);
+});
+
 test("a destructuring source that is a longer Math member expression is judged in full", () => {
   // The pure-destructuring removal must not consume the Math prefix of
   // Math.random and leave the rest unjudged: both the value form and
