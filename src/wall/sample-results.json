@@ -1,0 +1,83 @@
+[
+  {
+    "functionName": "calculateTotal",
+    "rejected": false,
+    "rejectionCode": null,
+    "rejectionReason": null,
+    "rows": [
+      {
+        "caseId": "empty",
+        "assumption": "Assumes the list can be empty",
+        "input": "calculateTotal([], 10)",
+        "status": "held",
+        "outcome": "returned",
+        "output": "0"
+      },
+      {
+        "caseId": "qty",
+        "assumption": "Assumes quantity multiplies the price",
+        "input": "calculateTotal([{\"price\":10,\"quantity\":3}], 0)",
+        "status": "held",
+        "outcome": "returned",
+        "output": "30"
+      },
+      {
+        "caseId": "round",
+        "assumption": "Assumes decimal prices round to the nearest penny",
+        "input": "calculateTotal([{\"price\":19.99,\"quantity\":3}], 0)",
+        "status": "held",
+        "outcome": "returned",
+        "output": "59.97"
+      },
+      {
+        "caseId": "full-discount",
+        "assumption": "Assumes a 100% discount totals 0",
+        "input": "calculateTotal([{\"price\":45,\"quantity\":2}], 100)",
+        "status": "held",
+        "outcome": "returned",
+        "output": "0"
+      },
+      {
+        "caseId": "null-items",
+        "assumption": "Assumes items is always a list, never null",
+        "input": "calculateTotal(null, 10)",
+        "status": "broke",
+        "outcome": "threw",
+        "output": "threw TypeError: items is not iterable"
+      },
+      {
+        "caseId": "neg-qty",
+        "assumption": "Assumes quantities are never negative",
+        "input": "calculateTotal([{\"price\":25,\"quantity\":-2}], 0)",
+        "status": "broke",
+        "outcome": "unexpected-output",
+        "output": "-50"
+      },
+      {
+        "caseId": "over-discount",
+        "assumption": "Assumes the discount never exceeds 100%",
+        "input": "calculateTotal([{\"price\":80,\"quantity\":1}], 150)",
+        "status": "broke",
+        "outcome": "unexpected-output",
+        "output": "-40"
+      }
+    ],
+    "summary": {
+      "inputs": 7,
+      "assumptionsTested": 7,
+      "assumptionsHeld": 4
+    }
+  },
+  {
+    "functionName": null,
+    "rejected": true,
+    "rejectionCode": "reads-the-clock",
+    "rejectionReason": "It reads the current time, so its result would change between runs.",
+    "rows": [],
+    "summary": {
+      "inputs": 0,
+      "assumptionsTested": 0,
+      "assumptionsHeld": 0
+    }
+  }
+]
