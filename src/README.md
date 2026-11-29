@@ -56,7 +56,13 @@ and the wall renders what comes back.
     is guard-aware: a construct with a guard that neutralises it (a
     zero check before a division, optional chaining on a deep read,
     a comparator on a sort, a copy before an in-place operation)
-    lists no assumption. Statements that can never run, and text
+    lists no assumption. Some families are contract-driven: they
+    fire only when the function's doc comment describes the
+    behaviour the construct falls short of (a numeric contract for
+    a comparator-less `.sort()`, a stated range for a partial
+    clamp), so an undocumented function only ever gets the
+    code-only rules — coverage is not construct-only for those
+    families. Statements that can never run, and text
     inside string literals, template text, regex literals and
     comments, are never read as constructs.
   - Scope is the runner's purity screen, reused unchanged: a

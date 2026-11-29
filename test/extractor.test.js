@@ -294,6 +294,56 @@ function stamp() { return Date.now(); }
   ]);
 });
 
+test("a zero or length check that does not control the division is not a guard", () => {
+  // The check is present but never exits or branches around the
+  // division, so the zero/empty case still divides.
+  const noExit = extractAssumptions(`/** Returns a divided by b, or null when b is 0. */
+function f(a, b) { if (b === 0) { a = a + 1; } return a / b; }`);
+  assert.deepEqual(classes(noExit), ["zero-divisor"]);
+  // The guard clause sits after the division it claims to guard.
+  const after = extractAssumptions(`/** Returns a divided by b, or null when b is 0. */
+function f(a, b) { const r = a / b; if (b === 0) return null; return r; }`);
+  assert.deepEqual(classes(after), ["zero-divisor"]);
+  // An unrelated comparison stored in a variable is not a guard.
+  const assigned = extractAssumptions(`/** Returns a divided by b, or null when b is 0. */
+function f(a, b) { const positive = b > 0; return a / b; }`);
+  assert.deepEqual(classes(assigned), ["zero-divisor"]);
+  // A length check after a division by that length is not a guard.
+  const lengthAfter = extractAssumptions(`/** Returns the average of a list, or 0 for an empty list. */
+function f(numbers) { const total = numbers.reduce((s, n) => s + n, 0); const avg = total / numbers.length; if (numbers.length === 0) return 0; return avg; }`);
+  assert.deepEqual(classes(lengthAfter), ["empty-array", "sum-overflow"]);
+  // Controlling guards still silence the claim: division inside the
+  // safe branch of an if, and behind a short-circuit chain.
+  const inBranch = extractAssumptions(`/** Returns a divided by b, or null when b is 0. */
+function f(a, b) { if (b !== 0) { return a / b; } return null; }`);
+  assert.deepEqual(inBranch.assumptions, []);
+  const chained = extractAssumptions(`/** Returns a divided by b, or null when b is 0. */
+function f(a, b) { return b !== 0 && a / b; }`);
+  assert.deepEqual(chained.assumptions, []);
+});
+
+test("partial optional chaining still lists the unguarded link", () => {
+  const partial = extractAssumptions("function f(user) { return user?.address.postcode; }");
+  assert.deepEqual(classes(partial), ["missing-address"]);
+  assert.match(partial.assumptions[0].assumption, /user\.address is always present/);
+  const tail = extractAssumptions("function f(user) { return user.address?.postcode; }");
+  assert.deepEqual(classes(tail), ["missing-address"]);
+  assert.match(tail.assumptions[0].assumption, /user is always present/);
+});
+
+test("a lower-clamp-only shape lists the above-range assumption", () => {
+  const result = extractAssumptions(`/** Clamps a value into the range 0 to 100. */
+function clampLow(v) { return Math.max(v, 0); }`);
+  assert.deepEqual(classes(result), ["above-range-value"]);
+});
+
+test("extractAll finds single-parameter bound arrows", () => {
+  const results = extractAll(`const isOdd = n => n % 2 === 1;
+function isEven(n) { return n % 2 === 0; }`);
+  assert.deepEqual(results.map((r) => r.functionName), ["isOdd", "isEven"]);
+  assert.deepEqual(classes(results[0]), ["negative-modulo"]);
+});
+
 test("bound and arrow sources extract too", () => {
   const bound = extractAssumptions("const shout = (word) => word.split(' ')[1][0];");
   assert.equal(bound.functionName, "shout");

@@ -19,7 +19,16 @@
 // the same source always produces identical output, entry for entry,
 // in a fixed order (catalogue order, then source position).
 //
-// A rule fires on a construct, never on a function's name. Every rule
+// A rule fires on a construct, never on a function's name. Some
+// families are contract-driven: they fire only when the function's
+// doc comment describes the behaviour the construct falls short of
+// (a numeric contract for a comparator-less sort, a stated range for
+// a partial clamp, and so on). That is deliberate — the contract is
+// the specification, and it is what keeps those families precise —
+// but it means an undocumented function only ever gets the
+// code-only rules (division, indexOf, modulo, deep reads, ...).
+// Coverage descriptions must not imply construct-only coverage for
+// the contract-driven families. Every rule
 // is guard-aware: the same construct with a guard that neutralises it
 // (a zero check before a division, optional chaining on a deep read, a
 // comparator on a sort, a copy before an in-place operation, and so on)
@@ -412,11 +421,166 @@ function finishContext(source, view, start, name, params, afterParams) {
 // the code view.
 // ---------------------------------------------------------------------------
 
-function hasZeroGuard(body, divisor) {
+// A zero-guard atom for `divisor` inside a condition: returns its
+// polarity — "safe" when the atom being true means the divisor is
+// non-zero, "unsafe" when the atom being true means it is zero —
+// or null when the condition holds no zero-guard atom for it.
+function zeroGuardPolarity(cond, divisor) {
   const d = escapeRegExp(divisor.trim());
-  return new RegExp(
-    `(?:${d}\\s*(?:===|==)\\s*0|0\\s*(?:===|==)\\s*${d}|${d}\\s*!==\\s*0|${d}\\s*!=\\s*0|!\\s*${d}\\b|${d}\\s*>\\s*0)`,
-  ).test(body);
+  if (new RegExp(`(?:${d}\\s*(?:===|==)\\s*0|0\\s*(?:===|==)\\s*${d}|!\\s*${d}\\b)`).test(cond)) return "unsafe";
+  if (new RegExp(`(?:${d}\\s*(?:!==|!=)\\s*0|${d}\\s*>\\s*0)`).test(cond)) return "safe";
+  return null;
+}
+
+function lengthGuardPolarity(cond, arrayExpr) {
+  const a = escapeRegExp(arrayExpr.trim());
+  const m = cond.match(new RegExp(`${a}\\s*\\.\\s*length\\s*(===|==|!==|!=|>=|<=|>|<)\\s*(\\d+)`));
+  if (m) {
+    const rhs = Number(m[2]);
+    if ((m[1] === "===" || m[1] === "==") && rhs === 0) return "unsafe";
+    if ((m[1] === "===" || m[1] === "==") && rhs > 0) return "safe";
+    if ((m[1] === "!==" || m[1] === "!=") && rhs === 0) return "safe";
+    if (m[1] === ">" && rhs === 0) return "safe";
+    if (m[1] === ">=" && rhs >= 1) return "safe";
+    if (m[1] === "<" && rhs <= 1) return "unsafe";
+    if (m[1] === "<=" && rhs === 0) return "unsafe";
+    return null;
+  }
+  if (new RegExp(`!\\s*${a}\\s*\\.\\s*length\\b`).test(cond)) return "unsafe";
+  return null;
+}
+
+// Does a guard for the target actually control the construct at
+// `constructIndex`? Presence is not enough: a check that sits after
+// the construct, assigns its result to a variable, or branches
+// without exiting does not neutralise anything. A guard counts only
+// in a controlling form:
+//   - a guard clause before the construct whose branch returns or
+//     throws (`if (b === 0) return null; ... a / b`), where falling
+//     past the clause means the guard condition was false — sound
+//     for ||-compounds of the atom, not for &&-compounds;
+//   - a ternary whose condition holds the atom, with the construct
+//     in the branch the atom's polarity makes safe;
+//   - a short-circuit chain (`atom && construct` when the atom is
+//     safe-true, `atom || construct` when it is unsafe-true);
+//   - the construct inside the branch of an `if`/`while` whose whole
+//     condition is the atom with safe polarity, or inside the `else`
+//     of an `if` whose whole condition is the atom with unsafe
+//     polarity.
+function guardControls(body, constructIndex, polarityOf) {
+  // Keyword conditions: if / while with a parenthesised condition.
+  const kwPattern = /\b(?:if|while)\s*\(/g;
+  let km;
+  while ((km = kwPattern.exec(body)) !== null) {
+    const open = km.index + km[0].length - 1;
+    const close = matchBracket(body, open);
+    const cond = body.slice(open + 1, close);
+    const polarity = polarityOf(cond);
+    if (!polarity) continue;
+    let cursor = close + 1;
+    while (cursor < body.length && /\s/.test(body[cursor])) cursor += 1;
+    let branchEnd;
+    if (body[cursor] === "{") branchEnd = matchBracket(body, cursor);
+    else {
+      const semi = body.indexOf(";", cursor);
+      branchEnd = semi === -1 ? body.length - 1 : semi;
+    }
+    const branch = body.slice(cursor, branchEnd + 1);
+    const isWhile = body.slice(km.index, km.index + 5) === "while";
+    if (!isWhile && /\b(?:return|throw)\b/.test(branch) && constructIndex > branchEnd) {
+      // Guard clause: falling past it means the condition was false.
+      // Sound when the atom is the whole condition or part of an
+      // ||-compound of it; an &&-compound can fall through with the
+      // atom true, so it is not judged here.
+      if (!cond.includes("&&")) return true;
+      continue;
+    }
+    const wholeAtom = polarityOf(cond) !== null &&
+      !cond.includes("&&") && !cond.includes("||");
+    if (constructIndex > cursor && constructIndex <= branchEnd) {
+      if (wholeAtom && polarity === "safe") return true;
+      continue;
+    }
+    // else branch
+    let elseAt = branchEnd + 1;
+    while (elseAt < body.length && /\s/.test(body[elseAt])) elseAt += 1;
+    if (!isWhile && body.startsWith("else", elseAt) && !/[\w$]/.test(body[elseAt + 4] || "")) {
+      let eCursor = elseAt + 4;
+      while (eCursor < body.length && /\s/.test(body[eCursor])) eCursor += 1;
+      let eEnd;
+      if (body[eCursor] === "{") eEnd = matchBracket(body, eCursor);
+      else {
+        const semi = body.indexOf(";", eCursor);
+        eEnd = semi === -1 ? body.length - 1 : semi;
+      }
+      if (wholeAtom && polarity === "unsafe" &&
+          constructIndex > eCursor && constructIndex <= eEnd) return true;
+    }
+  }
+  // Ternaries and short-circuit chains: find guard atoms and read
+  // the operator that follows each one.
+  const atomPattern = /(?:[A-Za-z_$][\w$]*(?:\s*\.\s*length)?\s*(?:===|==|!==|!=|>=|<=|>|<)\s*\d+|0\s*(?:===|==)\s*[A-Za-z_$][\w$]*|!\s*[A-Za-z_$][\w$]*(?:\s*\.\s*length)?\b)/g;
+  let am;
+  while ((am = atomPattern.exec(body)) !== null) {
+    const polarity = polarityOf(am[0]);
+    if (!polarity) continue;
+    let after = am.index + am[0].length;
+    while (after < body.length && /\s/.test(body[after])) after += 1;
+    const op = body.slice(after, after + 2);
+    if (op.startsWith("?") && body[after + 1] !== "?" && body[after + 1] !== ".") {
+      // Ternary: the atom is (part of) the condition. Find the colon
+      // at the same nesting level and the end of the statement.
+      let depth = 0;
+      let qDepth = 0;
+      let colon = -1;
+      let stmtEnd = body.length;
+      for (let k = after + 1; k < body.length; k += 1) {
+        const ch = body[k];
+        if ("([{".includes(ch)) depth += 1;
+        if (")]}".includes(ch)) { if (depth === 0) { stmtEnd = k; break; } depth -= 1; }
+        if (depth === 0 && ch === "?") qDepth += 1;
+        if (depth === 0 && ch === ":") {
+          if (qDepth === 0) { colon = k; break; }
+          qDepth -= 1;
+        }
+        if (depth === 0 && ch === ";") { stmtEnd = k; break; }
+      }
+      if (colon === -1) continue;
+      if (constructIndex > after && constructIndex < colon && polarity === "safe") return true;
+      if (constructIndex > colon && polarity === "unsafe") {
+        // Construct in the else branch, before the end of the
+        // statement the ternary sits in.
+        let end = body.length - 1;
+        let d2 = 0;
+        for (let k = colon + 1; k < body.length; k += 1) {
+          const ch = body[k];
+          if ("([{".includes(ch)) d2 += 1;
+          if (")]}".includes(ch)) { if (d2 === 0) { end = k; break; } d2 -= 1; }
+          if (d2 === 0 && ch === ";") { end = k; break; }
+          end = k;
+        }
+        if (constructIndex <= end) return true;
+      }
+      continue;
+    }
+    if (op === "&&" && polarity === "safe" && constructIndex > after) {
+      const semi = body.indexOf(";", after);
+      if (semi === -1 || constructIndex < semi) return true;
+    }
+    if (op === "||" && polarity === "unsafe" && constructIndex > after) {
+      const semi = body.indexOf(";", after);
+      if (semi === -1 || constructIndex < semi) return true;
+    }
+  }
+  return false;
+}
+
+function hasZeroGuardBefore(body, constructIndex, divisor) {
+  return guardControls(body, constructIndex, (cond) => zeroGuardPolarity(cond, divisor));
+}
+
+function hasLengthGuardBefore(body, constructIndex, arrayExpr) {
+  return guardControls(body, constructIndex, (cond) => lengthGuardPolarity(cond, arrayExpr));
 }
 
 function hasLengthGuard(body, arrayExpr) {
@@ -610,28 +774,34 @@ const RULES = [
     ruleId: "deep-dereference-without-guard",
     detect(ctx) {
       const out = [];
-      const chainPattern = /([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*){2,})/g;
+      // A chain of at least two links; each link's separator is a
+      // plain dot or an optional-chain `?.`. A `?.` link guards
+      // exactly the read it introduces; a plain link does not, so a
+      // chain like user?.address.postcode still throws when address
+      // is missing, and user.address?.postcode still throws when
+      // user itself is missing.
+      const chainPattern = /([A-Za-z_$][\w$]*(?:\s*(?:\?\.|\.)\s*[A-Za-z_$][\w$]*){2,})/g;
       let m;
       while ((m = chainPattern.exec(ctx.body)) !== null) {
         const chain = m[1].replace(/\s+/g, "");
-        const parts = chain.split(".");
+        const tokens = chain.split(/(\?\.|\.)/);
+        const parts = tokens.filter((_, i) => i % 2 === 0);
+        const seps = tokens.filter((_, i) => i % 2 === 1);
         const root = parts[0];
         if (!ctx.params.includes(root)) continue;
         if (["Math", "JSON", "Object", "Array", "String", "Number"].includes(root)) continue;
         const after = ctx.body.slice(m.index + m[0].length).trimStart();
         if (after.startsWith("(")) continue; // a method call, not a plain read
         if (parts[parts.length - 1] === "length") continue;
-        const prefix = parts.slice(0, -1).join(".");
+        // The last plain-dot link is the deepest read that can throw
+        // on a missing prefix; a fully optional chain cannot throw.
+        let lastPlain = -1;
+        seps.forEach((sep, i) => { if (sep === ".") lastPlain = i; });
+        if (lastPlain === -1) continue;
+        const prefix = parts.slice(0, lastPlain + 1).join(".");
+        // A null guard on that prefix neutralises the read; a guard
+        // on the root alone does not cover a deeper prefix.
         if (hasNullGuard(ctx.body.slice(0, m.index), prefix)) continue;
-        if (hasNullGuard(ctx.body.slice(0, m.index), root)) {
-          // A guard on the root alone does not cover the middle link
-          // unless it names the prefix as well.
-          if (!hasNullGuard(ctx.body.slice(0, m.index), prefix)) {
-            // fall through: still unguarded at the middle link
-          } else {
-            continue;
-          }
-        }
         out.push({
           inputClass: "missing-address",
           construct: chain,
@@ -655,7 +825,7 @@ const RULES = [
       };
       // Division by a length: the empty case.
       const lengthDiv = ctx.body.match(/\/\s*([A-Za-z_$][\w$]*)\s*\.\s*length\b/);
-      if (lengthDiv && !hasLengthGuard(ctx.body, lengthDiv[1]) && !hasZeroGuard(ctx.body, `${lengthDiv[1]}.length`)) {
+      if (lengthDiv && !hasLengthGuardBefore(ctx.body, lengthDiv.index, lengthDiv[1]) && !hasZeroGuardBefore(ctx.body, lengthDiv.index, `${lengthDiv[1]}.length`)) {
         push({ inputClass: "empty-array", construct: `division by ${lengthDiv[1]}.length`, assumption: `Assumes ${lengthDiv[1]} is never empty, so dividing by its length never divides by zero`, breakingInput: "An empty list" });
         // A summed total divided by the length can overflow on the
         // way: the reduce-sum shape is the covered form.
@@ -669,7 +839,7 @@ const RULES = [
       if (paramDiv && ctx.params.includes(paramDiv[1])) {
         const divisor = paramDiv[1];
         const docPromisesZeroCase = /when[^.]*\bis 0\b|when[^.]*equals 0|if[^.]*\bis 0\b/.test(ctx.docLower);
-        if (docPromisesZeroCase && !hasZeroGuard(ctx.body, divisor)) {
+        if (docPromisesZeroCase && !hasZeroGuardBefore(ctx.body, paramDiv.index, divisor)) {
           push({
             inputClass: divisor === "total" ? "zero-total" : "zero-divisor",
             construct: `division by the parameter ${divisor}`,
@@ -1028,12 +1198,21 @@ const RULES = [
   {
     ruleId: "partial-clamp",
     detect(ctx) {
-      if (!/Math\s*\.\s*min\s*\(/.test(ctx.body)) return [];
-      if (/Math\s*\.\s*max\s*\(/.test(ctx.body)) return [];
-      if (!/range 0|from 0|minimum|at least 0|no less than 0/.test(ctx.docLower)) return [];
-      return [
-        { inputClass: "negative-value", construct: "Math.min applying an upper clamp with no lower clamp", assumption: "Assumes values never go below the bottom of the range the contract describes, so only the upper clamp is needed", breakingInput: "A negative value" },
-      ];
+      const hasMin = /Math\s*\.\s*min\s*\(/.test(ctx.body);
+      const hasMax = /Math\s*\.\s*max\s*\(/.test(ctx.body);
+      if (hasMin && !hasMax && /range 0|from 0|minimum|at least 0|no less than 0/.test(ctx.docLower)) {
+        return [
+          { inputClass: "negative-value", construct: "Math.min applying an upper clamp with no lower clamp", assumption: "Assumes values never go below the bottom of the range the contract describes, so only the upper clamp is needed", breakingInput: "A negative value" },
+        ];
+      }
+      // The mirror shape: a lower clamp only, while the contract
+      // describes a range with a top the code never enforces.
+      if (hasMax && !hasMin && /range|up to|at most|maximum|no more than|upper/.test(ctx.docLower)) {
+        return [
+          { inputClass: "above-range-value", construct: "Math.max applying a lower clamp with no upper clamp", assumption: "Assumes values never go above the top of the range the contract describes, so only the lower clamp is needed", breakingInput: "A value above the top of the range the contract describes" },
+        ];
+      }
+      return [];
     },
   },
   {
@@ -1131,7 +1310,7 @@ export function extractAssumptions(source) {
 export function extractAll(source) {
   const view = buildCodeView(source);
   const results = [];
-  const pattern = /(?:^|\n)\s*(function\s+[A-Za-z_$][\w$]*\s*\(|(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?(?:function\b|\())/g;
+  const pattern = /(?:^|\n)\s*(function\s+[A-Za-z_$][\w$]*\s*\(|(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>))/g;
   let m;
   while ((m = pattern.exec(view)) !== null) {
     const start = m.index + m[0].length - m[1].length;
