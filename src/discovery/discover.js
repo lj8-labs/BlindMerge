@@ -734,7 +734,8 @@ function classifyFunction(source, view, candidate, bindings) {
   // (const y = obj, including member-path and optional-chain
   // aliases like const y = obj?.a), a destructuring declaration
   // (const { a } = obj; const [x] = arr), a later assignment
-  // (let y; y = obj, including inside a comma sequence), a
+  // (let y; y = obj, including inside a comma sequence, or a
+  // parenthesised group / sequence value: const y = (0, obj)), a
   // loop-element binding (for (const item of obj)), an inline
   // callback parameter (obj.forEach(item => ...)), a destructured
   // parameter's bound names, or an alias-of-alias chain — a
@@ -787,6 +788,30 @@ function classifyFunction(source, view, candidate, bindings) {
       for (const decl of text.matchAll(new RegExp(
         `(?<![\\w$.])(${IDENT})\\s*=\\s*(?:${srcAlt})${STEP}*\\s*(?:;|,|\\n|$)`, "g"))) {
         add(decl[1]);
+      }
+      // Parenthesised values: a grouped value (const y = (obj))
+      // and a comma-sequence value (const y = (0, obj); let y;
+      // y = (1, obj)) both evaluate to their last operand, so
+      // when that operand (after unwrapping nested groups) is a
+      // source with member steps and the group is the value of a
+      // plain declaration/assignment, the bound name aliases the
+      // target just the same.
+      for (let pIdx = 0; pIdx < text.length; pIdx++) {
+        if (text[pIdx] !== "(") continue;
+        const pEnd = matchParen(text, pIdx);
+        if (pEnd === -1) continue;
+        const parts = splitTopLevel(text.slice(pIdx + 1, pEnd));
+        if (parts.length === 0) continue;
+        let last = parts[parts.length - 1].trim();
+        while (last.startsWith("(") && matchParen(last, 0) === last.length - 1) {
+          const innerParts = splitTopLevel(last.slice(1, -1));
+          if (innerParts.length === 0) break;
+          last = innerParts[innerParts.length - 1].trim();
+        }
+        if (!new RegExp(`^(?:${srcAlt})${STEP}*$`).test(last)) continue;
+        const bind = text.slice(0, pIdx).match(
+          new RegExp(`(?<![\\w$.])(${IDENT})\\s*=\\s*$`));
+        if (bind) add(bind[1]);
       }
       // Destructuring assignment: ({ ... } = seed) / [ ... ] = seed.
       for (const decl of text.matchAll(new RegExp(
