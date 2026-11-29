@@ -186,7 +186,7 @@
           setTile(idx, ok ? "held" : "broke", guarded ? t.after : t.before, t.why);
           if (idx === TESTS.length - 1) {
             summary.textContent = "Prove It — tested against " + TESTS.length +
-              " inputs, " + (guarded ? TESTS.length : 12) + " assumptions held.";
+              " inputs, " + held + " assumptions held.";
             if (!guarded) guardBtn.disabled = false;
             if (done) done();
           }
