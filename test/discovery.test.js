@@ -164,3 +164,49 @@ test("an empty tree reconciles with zero functions", () => {
 test("discovery files stay inside the fixture root the tests use", () => {
   assert.ok(join(fixtureRoot, "src/utils.js").startsWith(fixtureRoot));
 });
+
+test("nested, aliased and Object.assign input mutation is ineligible", () => {
+  const shapes = [
+    "function f(obj) { obj.a.b = 1; return 1; }\nmodule.exports = { f };\n",
+    "function f(obj) { obj.a.count += 1; return 1; }\nmodule.exports = { f };\n",
+    "function f(obj) { obj.list.push(1); return 1; }\nmodule.exports = { f };\n",
+    "function f(obj) { const y = obj; y.x = 1; return 1; }\nmodule.exports = { f };\n",
+    "function f(arr) { const a = arr; a.push(1); return 1; }\nmodule.exports = { f };\n",
+    "function f(obj) { Object.assign(obj, { x: 1 }); return 1; }\nmodule.exports = { f };\n",
+  ];
+  for (const source of shapes) {
+    const { functions } = discoverInSource("src/x.js", source);
+    assert.equal(functions[0].eligible, false, source);
+    assert.match(functions[0].reason, /Mutates its input argument/);
+  }
+});
+
+test("a nested write to module-level state is ineligible", () => {
+  const { functions } = discoverInSource("src/x.js",
+    "const cache = { a: {} };\nfunction f(v) { cache.a.x = v; return v; }\nmodule.exports = { f };\n");
+  assert.equal(functions[0].eligible, false);
+  assert.match(functions[0].reason, /Mutates module-level state/);
+});
+
+test("a frozen table with unfrozen nested contents is not treated as immutable", () => {
+  const nested = discoverInSource("src/x.js",
+    "const table = Object.freeze({ inner: { a: 1 } });\nfunction get() { return table.inner.a; }\nmodule.exports = { get, table };\n");
+  assert.equal(nested.functions[0].eligible, false);
+  const flat = discoverInSource("src/x.js",
+    "const table = Object.freeze({ a: 1 });\nfunction get() { return table.a; }\nmodule.exports = { get, table };\n");
+  assert.equal(flat.functions[0].eligible, true);
+});
+
+test("a method that mutates its receiver through this is ineligible", () => {
+  const { functions } = discoverInSource("src/x.js",
+    "const o = {\n  n: 0,\n  inc() { this.n++; return this.n; }\n};\nmodule.exports = { o };\n");
+  assert.equal(functions[0].eligible, false);
+  assert.match(functions[0].reason, /this/);
+});
+
+test("entries carry the source line so same-named functions are distinguishable", () => {
+  const { functions } = discoverInSource("src/x.js",
+    "function a(x) { return x; }\nfunction b(x) { return x; }\nmodule.exports = { a, b };\n");
+  assert.equal(functions[0].line, 1);
+  assert.equal(functions[1].line, 2);
+});

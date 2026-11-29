@@ -5,7 +5,7 @@
 // a literal or a comment is never read as code — the same policy the
 // extractor (src/extractor/extract.js) and the purity screen use.
 //
-// The regex-versus-division call follows the safe direction used by
+// The regex-versus-division call follows the cautious direction used by
 // the purity screen: a slash is read as a regex wherever a regex could
 // start, so literal text is blanked rather than code.
 

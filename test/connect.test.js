@@ -129,3 +129,20 @@ test("the connected tree reads file contents at the recorded SHA", async () => {
   ]);
   disconnect();
 });
+
+test("a truncated tree response fails plainly instead of scanning a partial tree", async () => {
+  disconnect();
+  const base = fakeFetch();
+  const fetchImpl = async (url, options) => {
+    const res = await base(url, options);
+    if (url.includes("/git/trees/") && url.includes("recursive")) {
+      return { ok: true, status: 200, json: async () => ({ tree: [], truncated: true }) };
+    }
+    return res;
+  };
+  await connectRepo(DEMONSTRATION_REPO, { token: "t", fetchImpl });
+  const tree = await readConnectedTree({ fetchImpl });
+  assert.equal(tree.ok, false);
+  assert.match(tree.reason, /truncated/);
+  disconnect();
+});

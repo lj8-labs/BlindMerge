@@ -166,6 +166,9 @@ export async function readConnectedTree(options = {}) {
     const tree = await getJson(fetchImpl, currentToken,
       `${API_BASE}/repos/${repo}/git/trees/${headSha}?recursive=1`,
       "list the file tree");
+    if (tree.truncated) {
+      return { ok: false, reason: "Could not read the connected repo: GitHub returned a truncated file tree for this repo, so a scan would silently miss files. Nothing was scanned." };
+    }
     const blobs = (tree.tree ?? []).filter((entry) => entry.type === "blob");
     const files = [];
     for (const blob of blobs) {

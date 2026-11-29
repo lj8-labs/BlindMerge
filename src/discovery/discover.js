@@ -126,11 +126,37 @@ function moduleBindings(view, depths, functionRanges) {
     const name = m[2];
     if (bindings.has(name)) continue;
     const rest = view.slice(m.index + m[0].length, m.index + m[0].length + 40);
+    const frozen = /^\s*Object\s*\.\s*freeze\s*\(/.test(rest);
+    // Object.freeze is shallow: a frozen literal holding nested
+    // object/array literals is NOT fully immutable, because the
+    // nested values stay unfrozen and reachable. frozenDeep is true
+    // only when the frozen literal's contents are flat (no nested
+    // object/array literal inside the outer brackets).
+    let frozenDeep = false;
+    if (frozen) {
+      const valueStart = m.index + m[0].length;
+      const openIdx = view.slice(valueStart).search(/[{[]/) + valueStart;
+      if (openIdx >= valueStart) {
+        const openCh = view[openIdx];
+        let depth = 0;
+        let closeIdx = -1;
+        for (let k = openIdx; k < view.length; k += 1) {
+          if (view[k] === openCh) depth += 1;
+          else if (view[k] === (openCh === "{" ? "}" : "]")) {
+            depth -= 1;
+            if (depth === 0) { closeIdx = k; break; }
+          }
+        }
+        const inner = closeIdx === -1 ? "" : view.slice(openIdx + 1, closeIdx);
+        frozenDeep = !/[{[]/.test(inner);
+      }
+    }
     bindings.set(name, {
       kind: m[1],
       mutableBinding: m[1] === "let" || m[1] === "var",
       objectLike: /^\s*(?:\{|\[|new\s+(?:Map|Set|WeakMap|WeakSet)\b|Object\s*\.\s*freeze\s*\(\s*(?:\{|\[))/.test(rest),
-      frozen: /^\s*Object\s*\.\s*freeze\s*\(/.test(rest),
+      frozen,
+      frozenDeep,
       imported: /^\s*require\s*\(/.test(rest),
       exportedByRef: false,
     });
@@ -483,9 +509,10 @@ function classifyFunction(source, view, candidate, bindings) {
     const esc = escapeRegExp(name);
     const mutatesBinding = new RegExp(
       `\\b${esc}\\s*(?:\\+\\+|--|\\+=|-=|\\*=|/=|%=|=(?!=|>|\\s*=>))`).test(viewSlice);
+    const STEP = `(?:\\s*(?:\\.\\s*${IDENT}|\\[[^\\]]*\\]))`;
     const mutatesContents = binding.objectLike && new RegExp(
-      `\\b${esc}\\s*(?:\\[[^\\]]*\\]|\\.\\s*${IDENT})\\s*(?:\\+\\+|--|\\+=|-=|\\*=|/=|%=|=(?!=))|` +
-      `\\b${esc}\\s*\\.\\s*(?:${MUTATING_METHODS.join("|")})\\s*\\(`).test(viewSlice);
+      `\\b${esc}${STEP}+\\s*(?:\\+\\+|--|\\+=|-=|\\*=|/=|%=|=(?!=))|` +
+      `\\b${esc}${STEP}*\\.\\s*(?:${MUTATING_METHODS.join("|")})\\s*\\(`).test(viewSlice);
     if (mutatesBinding) {
       return { eligible: false,
         reason: `Reads and mutates module-level state (${name})` };
@@ -498,7 +525,7 @@ function classifyFunction(source, view, candidate, bindings) {
       return { eligible: false,
         reason: `Reads module-level state (${name}) that can change between calls` };
     }
-    if (binding.objectLike && binding.exportedByRef && !binding.frozen) {
+    if (binding.objectLike && binding.exportedByRef && !binding.frozenDeep) {
       // A const object exported by reference can be mutated by any
       // importer after load, so a result read from it is not
       // determined by the function's inputs alone.
@@ -509,16 +536,55 @@ function classifyFunction(source, view, candidate, bindings) {
     // definition (a frozen table behaves the same way) — eligible.
   }
 
+  // 2b. Mutating the receiver through `this`: a method's result can
+  // depend on, and change, state that is not one of its arguments.
+  const THIS_STEP = `(?:\\s*(?:\\.\\s*${IDENT}|\\[[^\\]]*\\]))`;
+  if (new RegExp(
+    `\\bthis${THIS_STEP}+\\s*(?:\\+\\+|--|\\+=|-=|\\*=|/=|%=|=(?!=))|` +
+    `\\bthis${THIS_STEP}*\\.\\s*(?:${MUTATING_METHODS.join("|")})\\s*\\(|` +
+    `delete\\s+this\\s*[.\\[]`).test(viewSlice)) {
+    return { eligible: false,
+      reason: "Mutates the object it is called on (this), which is not one of its arguments" };
+  }
+
   // 3. Mutating an input argument (extension (b) in the header).
+  // The member path may have any number of steps (obj.a.b = 1,
+  // obj.list.push(1)); a local alias of the argument
+  // (const y = obj; y.x = 1) and Object.assign(arg, ...) mutate the
+  // caller's value just the same.
+  const STEP = `(?:\\s*(?:\\.\\s*${IDENT}|\\[[^\\]]*\\]))`;
+  const mutatesTarget = (esc) => new RegExp(
+    `\\b${esc}${STEP}+\\s*(?:\\+\\+|--|\\+=|-=|\\*=|/=|%=|=(?!=))|` +
+    `\\b${esc}\\s*(?:\\+\\+|--)|delete\\s+${esc}\\s*[.\\[]|` +
+    `\\b${esc}${STEP}*\\.\\s*(?:${MUTATING_METHODS.join("|")})\\s*\\(`).test(viewSlice);
   for (const param of candidate.params) {
     const esc = escapeRegExp(param);
-    const mutates = new RegExp(
-      `\\b${esc}\\s*(?:\\[[^\\]]*\\]|\\.\\s*${IDENT})\\s*(?:\\+\\+|--|\\+=|-=|\\*=|/=|%=|=(?!=))|` +
-      `\\b${esc}\\s*(?:\\+\\+|--)|delete\\s+${esc}\\s*[.\\[]|` +
-      `\\b${esc}\\s*\\.\\s*(?:${MUTATING_METHODS.join("|")})\\s*\\(`).test(viewSlice);
-    if (mutates) {
+    if (mutatesTarget(esc)) {
       return { eligible: false,
         reason: `Mutates its input argument (${param})` };
+    }
+    if (new RegExp(`\\bObject\\s*\\.\\s*assign\\s*\\(\\s*${esc}\\b`).test(viewSlice)) {
+      return { eligible: false,
+        reason: `Mutates its input argument (${param})` };
+    }
+    // Aliases of the argument (including alias-of-alias chains).
+    const aliases = new Set();
+    let grew = true;
+    while (grew) {
+      grew = false;
+      const sources = [param, ...aliases];
+      for (const decl of viewSlice.matchAll(new RegExp(
+        `(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(${sources.map(escapeRegExp).join("|")})${STEP}*\\s*(?:;|,|\\n|$)`, "g"))) {
+        if (!aliases.has(decl[1]) && decl[1] !== param) { aliases.add(decl[1]); grew = true; }
+      }
+    }
+    for (const alias of aliases) {
+      const aEsc = escapeRegExp(alias);
+      if (mutatesTarget(aEsc) ||
+          new RegExp(`\\bObject\\s*\\.\\s*assign\\s*\\(\\s*${aEsc}\\b`).test(viewSlice)) {
+        return { eligible: false,
+          reason: `Mutates its input argument (${param})` };
+      }
     }
   }
 
@@ -533,8 +599,11 @@ function classifyFunction(source, view, candidate, bindings) {
 
 // Discover the named functions in one in-scope file's source.
 // Returns { functions: [...], anonymousCallbacks: n } with functions
-// in source order. Each function: { name, file, exported, eligible,
-// reason (ineligible only), kind }.
+// in source order. Each function: { name, file, line, exported,
+// eligible, reason (ineligible only), kind }. The line (1-based, of
+// the function's definition) distinguishes same-named functions in
+// one file — for example the many same-named methods D4 lists per
+// occurrence.
 export function discoverInSource(path, source) {
   const view = buildCodeView(source);
   const depths = braceDepths(view);
@@ -553,6 +622,7 @@ export function discoverInSource(path, source) {
     return {
       name: candidate.name,
       file: path,
+      line: source.slice(0, candidate.start).split("\n").length,
       exported: exported.has(candidate.name),
       eligible: verdict.eligible,
       ...(verdict.eligible ? {} : { reason: verdict.reason }),
