@@ -354,6 +354,74 @@ test("writes inside a with block on a target, and through a locally defined muta
   assert.equal(readOnlyCallee.functions[0].eligible, true);
 });
 
+test("destructured parameters are screened as members of the argument", () => {
+  const shapes = [
+    "function f({ a }) { a.x = 1; return a; }\nmodule.exports = { f };\n",
+    "function f({ a: b }) { b.x = 1; }\nmodule.exports = { f };\n",
+    "function f([first]) { first.x = 1; }\nmodule.exports = { f };\n",
+    "const f = ({ a }) => { a.x = 1; };\nmodule.exports = { f };\n",
+  ];
+  for (const source of shapes) {
+    const { functions } = discoverInSource("src/x.js", source);
+    assert.equal(functions[0].eligible, false, source);
+    assert.match(functions[0].reason, /Mutates its input argument/);
+  }
+  const read = discoverInSource("src/x.js",
+    "function f({ a }) { return a.x + 1; }\nmodule.exports = { f };\n");
+  assert.equal(read.functions[0].eligible, true);
+});
+
+test("loop-element and inline callback parameters are screened as elements of the target", () => {
+  const shapes = [
+    "function f(arr) { for (const item of arr) { item.x = 1; } return arr; }\nmodule.exports = { f };\n",
+    "function f(obj) { for (const v of Object.values(obj)) { v.x = 1; } return obj; }\nmodule.exports = { f };\n",
+    "function f(arr) { arr.forEach((item) => { item.x = 1; }); return arr; }\nmodule.exports = { f };\n",
+    "function f(arr) { arr.map((item) => { item.x = 1; return item; }); return arr; }\nmodule.exports = { f };\n",
+  ];
+  for (const source of shapes) {
+    const { functions } = discoverInSource("src/x.js", source);
+    assert.equal(functions[0].eligible, false, source);
+    assert.match(functions[0].reason, /Mutates its input argument/);
+  }
+  // Read-only loops and callbacks stay eligible, including a
+  // reduce whose second parameter is the element and whose
+  // accumulator is written to (the accumulator is not an element).
+  const reads = [
+    "function f(arr) { return arr.map((item) => item.x + 1); }\nmodule.exports = { f };\n",
+    "function f(items, key) { return items.reduce((sum, item) => sum + item[key], 0); }\nmodule.exports = { f };\n",
+    "function f(arr) { return arr.reduce((acc, item) => { acc[item.k] = item.v; return acc; }, {}); }\nmodule.exports = { f };\n",
+  ];
+  for (const source of reads) {
+    const { functions } = discoverInSource("src/x.js", source);
+    assert.equal(functions[0].eligible, true, source);
+  }
+});
+
+test("a module-level helper that mutates its parameter screens its callers", () => {
+  const shapes = [
+    "function g(y) { y.x = 1; }\nfunction f(obj) { g(obj); return obj; }\nmodule.exports = { f };\n",
+    "function f(obj) { g(obj); return obj; }\nfunction g(y) { y.x = 1; }\nmodule.exports = { f };\n",
+    "const g = (y) => { y.x = 1; };\nfunction f(obj) { g(obj); return obj; }\nmodule.exports = { f };\n",
+    "function g(y) { y.x = 1; }\nfunction f(obj) { g(obj.inner); return obj; }\nmodule.exports = { f };\n",
+  ];
+  for (const source of shapes) {
+    const { functions } = discoverInSource("src/x.js", source);
+    const f = functions.find((fn) => fn.name === "f");
+    assert.equal(f.eligible, false, source);
+    assert.match(f.reason, /Mutates its input argument/);
+  }
+  const readOnly = discoverInSource("src/x.js",
+    "function g(y) { return y.x + 1; }\nfunction f(obj) { return g(obj); }\nmodule.exports = { f };\n");
+  assert.equal(readOnly.functions.find((fn) => fn.name === "f").eligible, true);
+});
+
+test("an alias bound inside a comma sequence is screened", () => {
+  const { functions } = discoverInSource("src/x.js",
+    "function f(obj) { let y; y = obj.a, y.b = 1; return obj; }\nmodule.exports = { f };\n");
+  assert.equal(functions[0].eligible, false);
+  assert.match(functions[0].reason, /Mutates its input argument/);
+});
+
 test("entries carry the source line so same-named functions are distinguishable", () => {
   const { functions } = discoverInSource("src/x.js",
     "function a(x) { return x; }\nfunction b(x) { return x; }\nmodule.exports = { a, b };\n");

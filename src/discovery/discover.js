@@ -334,24 +334,100 @@ function arrowBodyEnd(view, arrowIdx) {
   return view.length;
 }
 
-function paramNames(paramsText) {
+// Identifiers bound by a destructuring pattern's contents (the
+// inside of a "{ ... }" or "[ ... ]" pattern): for an object entry
+// the binding is the name after ":" when renamed, otherwise the
+// name itself; array elements bind directly. Defaults are stripped
+// and nested patterns contribute their inner bindings.
+function patternBindingNames(pattern) {
   const names = [];
-  let depth = 0;
-  let current = "";
-  const parts = [];
-  for (const ch of paramsText) {
-    if (ch === "(" || ch === "[" || ch === "{") depth += 1;
-    if (ch === ")" || ch === "]" || ch === "}") depth -= 1;
-    if (ch === "," && depth === 0) { parts.push(current); current = ""; }
-    else current += ch;
-  }
-  if (current.trim() !== "") parts.push(current);
-  for (const part of parts) {
-    const cleaned = part.replace(/^\s*\.\.\.\s*/, "").split("=")[0].trim();
-    const match = cleaned.match(new RegExp(`^(${IDENT})$`));
-    if (match) names.push(match[1]);
+  for (const rawPart of splitTopLevel(pattern)) {
+    let part = rawPart.trim();
+    if (part === "") continue;
+    part = part.replace(/^\.\.\.\s*/, "");
+    // A top-level ":" renames the binding ({ a: b } binds b, and
+    // { a: { ... } } binds the nested pattern's names).
+    let depth = 0;
+    let colon = -1;
+    for (let k = 0; k < part.length; k += 1) {
+      const ch = part[k];
+      if (ch === "(" || ch === "[" || ch === "{") depth += 1;
+      else if (ch === ")" || ch === "]" || ch === "}") depth -= 1;
+      else if (ch === ":" && depth === 0) { colon = k; break; }
+    }
+    if (colon !== -1) part = part.slice(colon + 1).trim();
+    // Strip a top-level default value.
+    depth = 0;
+    for (let k = 0; k < part.length; k += 1) {
+      const ch = part[k];
+      if (ch === "(" || ch === "[" || ch === "{") depth += 1;
+      else if (ch === ")" || ch === "]" || ch === "}") depth -= 1;
+      else if (ch === "=" && depth === 0 && part[k + 1] !== "=" && part[k + 1] !== ">") {
+        part = part.slice(0, k).trim();
+        break;
+      }
+    }
+    if (part.startsWith("{") || part.startsWith("[")) {
+      const closer = part.startsWith("{") ? "}" : "]";
+      const end = part.lastIndexOf(closer);
+      if (end > 0) names.push(...patternBindingNames(part.slice(1, end)));
+    } else {
+      const found = part.match(new RegExp(`^(${IDENT})$`));
+      if (found) names.push(found[1]);
+    }
   }
   return names;
+}
+
+// Names bound by ONE parameter-list entry: a plain name, or every
+// name a destructured parameter binds ({ a }, { a: b }, [first]).
+// A destructured parameter is a member of the argument, so each
+// name it binds is seeded from that parameter position.
+function paramPartNames(rawPart) {
+  let part = rawPart.trim();
+  if (part === "") return [];
+  part = part.replace(/^\.\.\.\s*/, "");
+  if (part.startsWith("{") || part.startsWith("[")) {
+    const open = part[0];
+    const closeCh = open === "{" ? "}" : "]";
+    let depth = 0;
+    let end = -1;
+    for (let k = 0; k < part.length; k += 1) {
+      if (part[k] === open) depth += 1;
+      else if (part[k] === closeCh) {
+        depth -= 1;
+        if (depth === 0) { end = k; break; }
+      }
+    }
+    if (end !== -1) return patternBindingNames(part.slice(1, end));
+    return [];
+  }
+  let depth = 0;
+  for (let k = 0; k < part.length; k += 1) {
+    const ch = part[k];
+    if (ch === "(" || ch === "[" || ch === "{") depth += 1;
+    else if (ch === ")" || ch === "]" || ch === "}") depth -= 1;
+    else if (ch === "=" && depth === 0 && part[k + 1] !== "=" && part[k + 1] !== ">") {
+      part = part.slice(0, k);
+      break;
+    }
+  }
+  const match = part.trim().match(new RegExp(`^(${IDENT})$`));
+  return match ? [match[1]] : [];
+}
+
+function paramNames(paramsText) {
+  const names = [];
+  for (const part of splitTopLevel(paramsText)) {
+    names.push(...paramPartNames(part));
+  }
+  return names;
+}
+
+// Parameter names grouped by parameter position, so a destructured
+// parameter keeps all of its bound names at its own position.
+function paramGroups(paramsText) {
+  return splitTopLevel(paramsText).map((part) => paramPartNames(part));
 }
 
 // Candidate collection. Each candidate: { name, start, sliceStart,
@@ -658,9 +734,13 @@ function classifyFunction(source, view, candidate, bindings) {
   // (const y = obj, including member-path and optional-chain
   // aliases like const y = obj?.a), a destructuring declaration
   // (const { a } = obj; const [x] = arr), a later assignment
-  // (let y; y = obj), or an alias-of-alias chain — a `with (target)`
-  // block whose bare names resolve against the target, a target
-  // passed to a locally defined function that mutates its own
+  // (let y; y = obj, including inside a comma sequence), a
+  // loop-element binding (for (const item of obj)), an inline
+  // callback parameter (obj.forEach(item => ...)), a destructured
+  // parameter's bound names, or an alias-of-alias chain — a
+  // `with (target)` block whose bare names resolve against the
+  // target, a target passed to a function defined in this body
+  // or at module level in the same file that mutates its own
   // parameter, and, for module bindings, a module-level alias of
   // the binding.
   const STEP = `(?:\\s*(?:\\?\\.\\s*(?:${IDENT}|\\[[^\\]]*\\])|\\.\\s*${IDENT}|\\[[^\\]]*\\]))`;
@@ -673,32 +753,7 @@ function classifyFunction(source, view, candidate, bindings) {
     `\\bObject\\s*\\.\\s*defineProperty\\s*\\(\\s*${esc}\\b|` +
     `\\bReflect\\s*\\.\\s*(?:set|defineProperty)\\s*\\(\\s*${esc}\\b`).test(text);
   const mutatesTarget = (esc) => mutatesTargetIn(viewSlice, esc);
-  // Identifiers bound by a destructuring pattern (the inside of a
-  // "{ ... }" or "[ ... ]" pattern): for an object entry the binding
-  // is the name after ":" when renamed, otherwise the name itself;
-  // array elements bind directly. Defaults are stripped and nested
-  // patterns contribute their inner bindings.
-  const patternBindings = (pattern) => {
-    const names = [];
-    for (const rawPart of splitTopLevel(pattern)) {
-      let part = rawPart.trim();
-      if (part === "") continue;
-      part = part.replace(/^\.\.\.\s*/, "");
-      const colon = part.indexOf(":");
-      if (colon !== -1 && !part.startsWith("{") && !part.startsWith("[")) {
-        part = part.slice(colon + 1).trim();
-      }
-      part = part.split("=")[0].trim();
-      if (part.startsWith("{") || part.startsWith("[")) {
-        const closer = part.startsWith("{") ? "}" : "]";
-        names.push(...patternBindings(part.slice(1, part.lastIndexOf(closer))));
-      } else {
-        const found = part.match(new RegExp(`^(${IDENT})$`));
-        if (found) names.push(found[1]);
-      }
-    }
-    return names;
-  };
+  const patternBindings = patternBindingNames;
   const PATTERN = `(\\{(?:[^{}]|\\{[^{}]*\\})*\\}|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\])`;
   const collectLocalAliases = (text, seeds) => {
     const aliases = new Set();
@@ -726,15 +781,84 @@ function classifyFunction(source, view, candidate, bindings) {
         for (const name of patternBindings(decl[1].slice(1, -1))) add(name);
       }
       // Assignment form: a name bound by a later assignment
-      // (let y; y = seed) aliases the target just the same.
+      // (let y; y = seed) aliases the target just the same. The
+      // statement may continue as a comma sequence (y = obj.a,
+      // y.b = 1), so a comma also terminates the alias value.
       for (const decl of text.matchAll(new RegExp(
-        `(?<![\\w$.])(${IDENT})\\s*=\\s*(?:${srcAlt})${STEP}*\\s*(?:;|\\n|$)`, "g"))) {
+        `(?<![\\w$.])(${IDENT})\\s*=\\s*(?:${srcAlt})${STEP}*\\s*(?:;|,|\\n|$)`, "g"))) {
         add(decl[1]);
       }
       // Destructuring assignment: ({ ... } = seed) / [ ... ] = seed.
       for (const decl of text.matchAll(new RegExp(
-        `\\(?\\s*${PATTERN}\\s*=\\s*(?:${srcAlt})${STEP}*\\s*(?:;|\\)|\\n|$)`, "g"))) {
+        `\\(?\\s*${PATTERN}\\s*=\\s*(?:${srcAlt})${STEP}*\\s*(?:;|,|\\)|\\n|$)`, "g"))) {
         for (const name of patternBindings(decl[1].slice(1, -1))) add(name);
+      }
+      // Loop-element bindings: for (const item of seed) / for
+      // (const [k, v] of Object.entries(seed)) bind each name to
+      // an element/member of the iterated value, which mentions a
+      // source in its expression. Writing through such a name
+      // writes the target's elements.
+      let forMatch;
+      const forRe = /\bfor\s*\(/g;
+      while ((forMatch = forRe.exec(text)) !== null) {
+        const parenIdx = text.indexOf("(", forMatch.index);
+        const parenEnd = matchParen(text, parenIdx);
+        if (parenEnd === -1) continue;
+        const header = text.slice(parenIdx + 1, parenEnd);
+        const mentionsSource = (expr) =>
+          sources.some((s) => new RegExp(`\\b${escapeRegExp(s)}\\b`).test(expr));
+        const patHeader = header.match(new RegExp(
+          `^\\s*(?:const|let|var)?\\s*${PATTERN}\\s+(?:of|in)\\s+([\\s\\S]+)$`));
+        if (patHeader && mentionsSource(patHeader[2])) {
+          for (const name of patternBindings(patHeader[1].slice(1, -1))) add(name);
+          continue;
+        }
+        const idHeader = header.match(new RegExp(
+          `^\\s*(?:const|let|var)?\\s*(${IDENT})\\s+(?:of|in)\\s+([\\s\\S]+)$`));
+        if (idHeader && mentionsSource(idHeader[2])) add(idHeader[1]);
+      }
+      // Inline callback parameters: seed.forEach(item => ...),
+      // seed.map(item => ...), seed.filter/find/some/every/
+      // flatMap (element is the first parameter), seed.sort(a, b)
+      // (both parameters are elements) and seed.reduce((acc,
+      // item) => ..., init) (the element is the second parameter;
+      // the accumulator is not an element of the target). The
+      // callback may be an arrow or a function expression, with a
+      // plain, parenthesised or destructured parameter list.
+      const CALLBACK_PARAMS = {
+        forEach: [0], map: [0], filter: [0], find: [0], findIndex: [0],
+        findLast: [0], findLastIndex: [0], some: [0], every: [0],
+        flatMap: [0], sort: [0, 1], reduce: [1], reduceRight: [1],
+      };
+      const cbRe = new RegExp(
+        `\\b(?:${srcAlt})\\b${STEP}*?\\.\\s*(${Object.keys(CALLBACK_PARAMS).join("|")})\\s*\\(`, "g");
+      let cbMatch;
+      while ((cbMatch = cbRe.exec(text)) !== null) {
+        const parenIdx = cbMatch.index + cbMatch[0].length - 1;
+        const parenEnd = matchParen(text, parenIdx);
+        if (parenEnd === -1) continue;
+        const args = splitTopLevel(text.slice(parenIdx + 1, parenEnd));
+        if (args.length === 0) continue;
+        const cb = args[0].trim();
+        let cbParamsText = null;
+        if (/^(?:async\s+)?function\b/.test(cb)) {
+          const open = cb.indexOf("(");
+          const close = open === -1 ? -1 : matchParen(cb, open);
+          if (close === -1) continue;
+          cbParamsText = cb.slice(open + 1, close);
+        } else if (cb.startsWith("(")) {
+          const close = matchParen(cb, 0);
+          if (close === -1) continue;
+          cbParamsText = cb.slice(1, close);
+        } else {
+          const single = cb.match(new RegExp(`^(${IDENT})\\s*=>`));
+          if (single) cbParamsText = single[1];
+        }
+        if (cbParamsText === null) continue;
+        const groups = paramGroups(cbParamsText);
+        for (const idx of CALLBACK_PARAMS[cbMatch[1]]) {
+          if (groups[idx]) for (const name of groups[idx]) add(name);
+        }
       }
     }
     return aliases;
@@ -775,7 +899,8 @@ function classifyFunction(source, view, candidate, bindings) {
     return false;
   };
   // One-level interprocedural route: a target passed as an argument
-  // to a function defined in this same body that mutates its own
+  // to a function defined in this same body or at module level in
+  // the same file that mutates its own
   // corresponding parameter. Only member-level mutation of the
   // callee's parameter counts (member-path writes, mutating methods,
   // delete, first-argument library calls, or the same through an
@@ -799,31 +924,54 @@ function classifyFunction(source, view, candidate, bindings) {
   let cachedLocalFunctions = null;
   const localFunctions = () => {
     if (cachedLocalFunctions) return cachedLocalFunctions;
+    // Callees are resolved from BOTH the candidate's own body
+    // (nested helpers) and the module scope of the same file
+    // (top-level helpers, defined before or after the candidate,
+    // as declarations or const-arrow bindings) — a helper does
+    // not stop mutating its parameter just because it sits
+    // outside the candidate's slice. Calls are still only looked
+    // for inside the candidate's own slice.
     const fns = [];
-    let fm;
-    const boundFn = new RegExp(
-      `(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(?:async\\s+)?(?:function\\s*(?:${IDENT}\\s*)?\\(([^)]*)\\)|\\(([^)]*)\\)\\s*=>|(${IDENT})\\s*=>)`, "g");
-    while ((fm = boundFn.exec(viewSlice)) !== null) {
-      let j = fm.index + fm[0].length;
-      while (j < viewSlice.length && /\s/.test(viewSlice[j])) j += 1;
-      let bodyText = "";
-      if (viewSlice[j] === "{") {
-        const close = matchBrace(viewSlice, j);
-        bodyText = viewSlice.slice(j, close === -1 ? viewSlice.length : close + 1);
-      } else {
-        bodyText = viewSlice.slice(j, arrowBodyEnd(viewSlice, j));
+    const seenFn = new Set();
+    const scanFunctions = (text) => {
+      let fm;
+      const boundFn = new RegExp(
+        `(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(?:async\\s+)?(?:function\\s*(?:${IDENT}\\s*)?\\(([^)]*)\\)|\\(([^)]*)\\)\\s*=>|(${IDENT})\\s*=>)`, "g");
+      while ((fm = boundFn.exec(text)) !== null) {
+        let j = fm.index + fm[0].length;
+        while (j < text.length && /\s/.test(text[j])) j += 1;
+        let bodyText = "";
+        if (text[j] === "{") {
+          const close = matchBrace(text, j);
+          bodyText = text.slice(j, close === -1 ? text.length : close + 1);
+        } else {
+          bodyText = text.slice(j, arrowBodyEnd(text, j));
+        }
+        const paramsText = fm[2] ?? fm[3] ?? fm[4] ?? "";
+        const key = `${fm[1]}|${paramsText}|${bodyText}`;
+        if (seenFn.has(key)) continue;
+        seenFn.add(key);
+        fns.push({
+          name: fm[1], params: paramNames(paramsText),
+          paramGroups: paramGroups(paramsText), bodyText,
+        });
       }
-      fns.push({ name: fm[1], params: paramNames(fm[2] ?? fm[3] ?? fm[4] ?? ""), bodyText });
-    }
-    const declFn = new RegExp(`function\\s+(${IDENT})\\s*\\(([^)]*)\\)\\s*\\{`, "g");
-    while ((fm = declFn.exec(viewSlice)) !== null) {
-      const braceIdx = fm.index + fm[0].length - 1;
-      const close = matchBrace(viewSlice, braceIdx);
-      fns.push({
-        name: fm[1], params: paramNames(fm[2]),
-        bodyText: viewSlice.slice(braceIdx, close === -1 ? viewSlice.length : close + 1),
-      });
-    }
+      const declFn = new RegExp(`function\\s+(${IDENT})\\s*\\(([^)]*)\\)\\s*\\{`, "g");
+      while ((fm = declFn.exec(text)) !== null) {
+        const braceIdx = fm.index + fm[0].length - 1;
+        const close = matchBrace(text, braceIdx);
+        const bodyText = text.slice(braceIdx, close === -1 ? text.length : close + 1);
+        const key = `${fm[1]}|${fm[2]}|${bodyText}`;
+        if (seenFn.has(key)) continue;
+        seenFn.add(key);
+        fns.push({
+          name: fm[1], params: paramNames(fm[2]),
+          paramGroups: paramGroups(fm[2]), bodyText,
+        });
+      }
+    };
+    scanFunctions(viewSlice);
+    scanFunctions(view);
     cachedLocalFunctions = fns;
     return fns;
   };
@@ -843,10 +991,15 @@ function classifyFunction(source, view, candidate, bindings) {
         // brace; a call never is. Skip definition occurrences.
         if (viewSlice[after] === "{") continue;
         const args = splitTopLevel(viewSlice.slice(parenIdx + 1, parenEnd));
-        for (let ai = 0; ai < args.length && ai < fn.params.length; ai += 1) {
+        const groups = fn.paramGroups ?? fn.params.map((p) => [p]);
+        for (let ai = 0; ai < args.length && ai < groups.length; ai += 1) {
           const argRoot = args[ai].trim().match(new RegExp(`^(${IDENT})\\b`));
           if (!argRoot || !seedSet.has(argRoot[1])) continue;
-          if (calleeParamMutated(fn.bodyText, fn.params[ai])) return true;
+          // A destructured callee parameter binds several names
+          // from this one argument position; check them all.
+          for (const paramName of groups[ai]) {
+            if (calleeParamMutated(fn.bodyText, paramName)) return true;
+          }
         }
       }
     }
