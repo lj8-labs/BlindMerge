@@ -44,6 +44,7 @@ function revive(value) {
       if (value[TAG] === "-Infinity") return -Infinity;
       if (value[TAG] === "bigint") return BigInt(value.value);
       if (value[TAG] === "symbol") return Symbol(value.value);
+      if (value[TAG] === "symbol-for") return Symbol.for(value.value);
     }
     const out = {};
     for (const key of Object.keys(value)) setOwn(out, key, revive(value[key]));
@@ -60,7 +61,11 @@ function encode(value, seen) {
     return value;
   }
   if (typeof value === "bigint") return { [TAG]: "bigint", value: String(value) };
-  if (typeof value === "symbol") return { [TAG]: "symbol", value: value.description ?? "" };
+  if (typeof value === "symbol") {
+    const registeredKey = Symbol.keyFor(value);
+    if (registeredKey !== undefined) return { [TAG]: "symbol-for", value: registeredKey };
+    return { [TAG]: "symbol", value: value.description ?? "" };
+  }
   if (typeof value === "function") return { [TAG]: "function" };
   if (value !== null && typeof value === "object") {
     if (seen.has(value)) return { [TAG]: "circular" };
@@ -105,7 +110,10 @@ JSON.stringify(__outcome);
 // realm itself is stripped of the same capabilities: whatever spelling
 // reaches for them, there is nothing there to reach. WebAssembly goes
 // with them — a pure function over plain values has no need to compile
-// anything, and the context already refuses wasm code generation.
+// anything, and the context already refuses wasm code generation. Intl
+// goes with them too: it lives inside the realm as a language built-in
+// rather than a host global, and its date and time formatting reads
+// the wall clock, so an assembled name must find nothing there either.
 const HARDEN_PROGRAM = `
 "use strict";
 try {
@@ -114,7 +122,7 @@ try {
   };
 } catch {}
 for (const name of [
-  "Date", "console", "WebAssembly",
+  "Date", "Intl", "console", "WebAssembly",
   "setTimeout", "setInterval", "setImmediate", "queueMicrotask",
   "fetch", "XMLHttpRequest", "WebSocket", "EventSource",
   "document", "window", "localStorage", "sessionStorage",

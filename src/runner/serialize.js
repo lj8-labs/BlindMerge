@@ -25,7 +25,14 @@ export function encodeValue(value) {
     return value;
   }
   if (typeof value === "bigint") return { [TAG]: "bigint", value: String(value) };
-  if (typeof value === "symbol") return { [TAG]: "symbol", value: value.description ?? "" };
+  if (typeof value === "symbol") {
+    // A registered symbol (Symbol.for) keeps its identity across the
+    // boundary: it travels under its registry key and is looked up in
+    // the registry on the other side, not rebuilt as a fresh symbol.
+    const registeredKey = Symbol.keyFor(value);
+    if (registeredKey !== undefined) return { [TAG]: "symbol-for", value: registeredKey };
+    return { [TAG]: "symbol", value: value.description ?? "" };
+  }
   if (typeof value === "function") return { [TAG]: "function" };
   if (Array.isArray(value)) return value.map(encodeValue);
   if (value !== null && typeof value === "object") {
@@ -52,6 +59,7 @@ export function decodeValue(value) {
         case "-Infinity": return -Infinity;
         case "bigint": return BigInt(value.value);
         case "symbol": return Symbol(value.value);
+        case "symbol-for": return Symbol.for(value.value);
         case "function": return decodedFunction;
         default: break;
       }

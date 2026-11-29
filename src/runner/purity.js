@@ -31,20 +31,44 @@
 // if the function runs.
 
 // Pure Math members and constants: the only forms in which Math may
-// appear. Anything else — Math.random in any spelling, Math used as a
-// value, an alias of Math, a member this list does not name — is
+// appear. The pure forms are a pure member reached by dot or by a
+// string-literal bracket key (Math.floor, Math['floor']), a pure
+// constant the same way, and a destructuring that names only pure
+// members (const { floor } = Math). Anything else — Math.random in
+// any spelling, Math used as a value, an alias of Math, a member
+// this list does not name, a destructuring that names one — is
 // turned away under the randomness rule below.
 const PURE_MATH =
   "abs|acos|acosh|asin|asinh|atan|atan2|atanh|cbrt|ceil|clz32|cos|cosh|" +
   "exp|expm1|floor|fround|hypot|imul|log|log1p|log2|log10|max|min|pow|" +
   "round|sign|sin|sinh|sqrt|tan|tanh|trunc|PI|E|LN2|LN10|LOG2E|LOG10E|SQRT1_2|SQRT2";
 
+// A destructuring of Math that names only pure members, each with an
+// optional local alias: { floor }, { floor, max: biggest }, and so on.
+// A destructuring naming anything else does not match this pattern at
+// all, so its Math stays in the text the randomness rule tests.
+const PURE_MATH_DESTRUCTURING = new RegExp(
+  `\\{\\s*(?:${PURE_MATH})(?:\\s*:\\s*[A-Za-z_$][\\w$]*)?` +
+    `(?:\\s*,\\s*(?:${PURE_MATH})(?:\\s*:\\s*[A-Za-z_$][\\w$]*)?)*\\s*,?\\s*\\}\\s*=\\s*Math\\b`,
+  "g",
+);
+
+// The source with every pure-member destructuring of Math removed, so
+// the randomness rule only judges the Math uses that remain.
+function withoutPureMathDestructuring(source) {
+  return source.replace(PURE_MATH_DESTRUCTURING, "0");
+}
+
 const RULES = [
   {
     code: "uses-randomness",
-    // Math in any form other than a pure member or constant (see above):
-    // dot spelling, bracket spelling, alias, or the object as a value.
-    pattern: new RegExp(`\\bMath\\b(?!\\s*\\.\\s*(?:${PURE_MATH})\\b)`),
+    // Math in any form other than a pure member or constant (see
+    // above): dot spelling, bracket spelling, alias, or the object
+    // as a value. The negative lookaheads are the pure spellings: a
+    // dot member and a string-literal bracket member.
+    pattern: new RegExp(
+      `\\bMath\\b(?!\\s*\\.\\s*(?:${PURE_MATH})\\b)(?!\\s*\\[\\s*['"\`](?:${PURE_MATH})['"\`]\\s*\\])`,
+    ),
     reason: "It uses randomness, so its result would change between runs.",
   },
   {
@@ -53,6 +77,18 @@ const RULES = [
     // taking Date as a value under another name are all the same reach.
     pattern: /\bDate\b/,
     reason: "It reads the current time, so its result would change between runs.",
+  },
+  {
+    code: "reads-the-clock",
+    // Intl in any form. Some of it formats dates and times from the
+    // wall clock (DateTimeFormat formats the current moment when no
+    // moment is given), and the rest depends on locale data rather
+    // than on the arguments alone. No Intl use is a pure function of
+    // its inputs, so the whole global is turned away, like Date; the
+    // worker strips it from the realm for the same reason, so a name
+    // assembled at run time finds nothing either.
+    pattern: /\bIntl\b/,
+    reason: "It uses Intl, which can read the current time and the locale settings, so its result would change between runs.",
   },
   {
     code: "uses-timers",
@@ -141,12 +177,27 @@ export function analyseSource(source) {
 
 // Async in every shape analyseSource accepts: an async declaration, a
 // binding (const, let or var) of an async function or arrow in any of
-// its forms, and a bare async expression, with or without a wrapping
-// parenthesis. The check is anchored to the start of the source (after
-// the optional binding), so a parameter or a value inside the body that
-// happens to be named async does not trip it.
+// its forms, and a bare async expression, with or without wrapping
+// parentheses. A bound value may itself be wrapped in one or more
+// parentheses — const f = (async (x) => x) and the double-wrapped
+// form are the same async function — so the shape allows opening
+// parentheses before async both at the start of the source and
+// between the binding and the value. The check is anchored to the
+// start of the source (after the optional binding), so a parameter
+// or a value inside the body that happens to be named async does not
+// trip it: in const f = (async) => async + 1 the parenthesised word
+// is a parameter list, and what follows it is a closing parenthesis,
+// not one of the async continuations this shape requires.
 const ASYNC_SHAPE =
-  /^\(?\s*(?:(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*)?async\s*(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/;
+  /^(?:\(\s*)*(?:(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:\(\s*)*)?async\s*(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/;
+
+// A generator in any position. Calling a generator does not run its
+// body at all — it hands back an iterator — so a generator result is
+// not a value the runner can judge, and a row for one would report a
+// call as tested when nothing in the body ran. Generators are turned
+// away before execution, wherever the generator syntax appears, in
+// line with this screen erring towards rejection.
+const GENERATOR_SHAPE = /\bfunction\s*\*/;
 
 // Returns { ok: true, name } or { ok: false, code, reason }.
 // Async functions are turned away: a promise result cannot be judged
@@ -162,8 +213,16 @@ export function checkPurity(source) {
       reason: "It runs asynchronously, so its result cannot be tested on inputs alone yet.",
     };
   }
+  if (GENERATOR_SHAPE.test(source)) {
+    return {
+      ok: false,
+      code: "generator-function",
+      reason: "It is a generator, which hands back a list of values over time instead of returning one result, so it cannot be tested on inputs alone yet.",
+    };
+  }
+  const mathText = withoutPureMathDestructuring(source);
   for (const rule of RULES) {
-    if (rule.pattern.test(source)) {
+    if (rule.pattern.test(rule.code === "uses-randomness" ? mathText : source)) {
       return { ok: false, code: rule.code, reason: rule.reason };
     }
   }

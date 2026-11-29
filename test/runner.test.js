@@ -287,6 +287,84 @@ test("pure Math members and constants still run", async () => {
   assert.equal(row.value, 1 + 2 + Math.PI);
 });
 
+test("pure Math members reached by a string-literal bracket key still run", async () => {
+  const floored = await runSingle("function f(x) { return Math['floor'](x); }", [1.9]);
+  assert.equal(floored.status, "held");
+  assert.equal(floored.value, 1);
+
+  const mixed = await runSingle(
+    'function f(x) { return Math["max"](x, 2) + Math[`PI`]; }',
+    [1],
+  );
+  assert.equal(mixed.status, "held");
+  assert.equal(mixed.value, 2 + Math.PI);
+});
+
+test("destructuring only pure Math members still runs, in plain and aliased forms", async () => {
+  const plain = await runSingle(
+    "function f(x) { const { floor, max } = Math; return floor(x) + max(1, 2); }",
+    [1.5],
+  );
+  assert.equal(plain.status, "held");
+  assert.equal(plain.value, 3);
+
+  const aliased = await runSingle(
+    "function f(x) { const { floor: fl } = Math; return fl(x); }",
+    [1.9],
+  );
+  assert.equal(aliased.status, "held");
+  assert.equal(aliased.value, 1);
+});
+
+test("a destructuring that names a non-pure Math member is still turned away", () => {
+  for (const source of [
+    "function f() { const { floor, random } = Math; return floor(1) + random(); }",
+    "function f() { const { random: roll } = Math; return roll(); }",
+  ]) {
+    const screen = checkPurity(source);
+    assert.equal(screen.ok, false, `${source} passed the screen`);
+    assert.equal(screen.code, "uses-randomness");
+  }
+});
+
+test("Intl clock reads are turned away before execution, at two different times", async () => {
+  // The Reviewer's repro: this source formatted the current moment
+  // and landed held with two different values two seconds apart.
+  const source =
+    "function f() { return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(); }";
+  const screen = checkPurity(source);
+  assert.equal(screen.ok, false);
+  assert.equal(screen.code, "reads-the-clock");
+
+  const first = await runSingle(source, []);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  const second = await runSingle(source, []);
+  assert.equal(first.status, "rejected");
+  assert.equal(second.status, "rejected");
+});
+
+test("other Intl uses are turned away too, and an assembled Intl name finds nothing in the realm", async () => {
+  const numbered = checkPurity("function f(x) { return new Intl.NumberFormat('en-GB').format(x); }");
+  assert.equal(numbered.ok, false);
+  assert.equal(numbered.code, "reads-the-clock");
+
+  // No whole Intl name appears here, so the screen cannot see the
+  // reach; the realm strip is what closes it, and the row must land
+  // broke, never held.
+  const assembled = await runSingle(
+    "function f() { const g = this; return new g['In' + 'tl'].DateTimeFormat('en-GB', { second: '2-digit' }).format(); }",
+    [],
+  );
+  assert.equal(assembled.status, "broke");
+
+  const probe = await runSingle(
+    "function f() { const g = this; return typeof g['In' + 'tl']; }",
+    [],
+  );
+  assert.equal(probe.status, "held");
+  assert.equal(probe.output, '"undefined"');
+});
+
 const ASYNC_FORMS = [
   ["async declaration", "async function f(x) { return x; }"],
   ["const, async function", "const f = async function (x) { return x; };"],
@@ -300,6 +378,14 @@ const ASYNC_FORMS = [
   ["var, async arrow, single parameter", "var f = async x => x;"],
   ["bare async arrow", "async (x) => x"],
   ["parenthesised async arrow", "(async (x) => x)"],
+  ["const, parenthesised async arrow", "const f = (async (x) => x + 1);"],
+  ["const, double-parenthesised async arrow", "const f = ((async (x) => x));"],
+  ["const, double-parenthesised async function", "const f = ((async function (x) { return x; }));"],
+  ["let, parenthesised async function", "let f = (async function (x) { return x; });"],
+  ["let, parenthesised async arrow, single parameter", "let f = (async x => x);"],
+  ["var, parenthesised async arrow", "var f = (async (x) => x);"],
+  ["var, double-parenthesised async arrow", "var f = ((async (x) => x));"],
+  ["bare double-parenthesised async arrow", "((async (x) => x))"],
 ];
 
 for (const [label, source] of ASYNC_FORMS) {
@@ -317,6 +403,41 @@ test("a parameter named async is not mistaken for an async function", async () =
   const row = await runSingle("const f = (async) => async + 1;", [41]);
   assert.equal(row.status, "held");
   assert.equal(row.value, 42);
+});
+
+test("a parenthesised plain function still runs", async () => {
+  const row = await runSingle("const f = ((x) => x + 1);", [41]);
+  assert.equal(row.status, "held");
+  assert.equal(row.value, 42);
+});
+
+const GENERATOR_FORMS = [
+  ["generator declaration", "function* f() { yield 1; }"],
+  ["bound generator function", "const f = function* () { yield 1; };"],
+  ["parenthesised bound generator function", "const f = (function* () { yield 1; });"],
+  ["generator called inside the body", "function f() { function* g() { yield 1; } return g(); }"],
+];
+
+for (const [label, source] of GENERATOR_FORMS) {
+  test(`generator functions are turned away before execution: ${label}`, async () => {
+    const screen = checkPurity(source);
+    assert.equal(screen.ok, false, `${label} passed the screen`);
+    assert.equal(screen.code, "generator-function");
+    const result = await runCases(source, [{ id: "x", args: [] }]);
+    assert.equal(result.rejected, true);
+    assert.deepEqual(result.rows, []);
+  });
+}
+
+test("a registered symbol keeps its identity across the boundary", async () => {
+  const returned = await runSingle("function f() { return Symbol.for('k'); }", []);
+  assert.equal(returned.status, "held");
+  assert.equal(returned.output, "Symbol(k)");
+  assert.ok(returned.value === Symbol.for("k"));
+
+  const echoed = await runSingle("function id(x) { return x; }", [Symbol.for("a")]);
+  assert.equal(echoed.status, "held");
+  assert.ok(echoed.value === Symbol.for("a"));
 });
 
 test("a Symbol return lands as a held row, not an exception", async () => {
