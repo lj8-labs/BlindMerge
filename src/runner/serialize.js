@@ -2,11 +2,19 @@
 //
 // Values cross the sandbox boundary only as JSON text with small tagged
 // wrappers for the values plain JSON cannot carry (undefined, NaN,
-// infinities, bigint). No host object ever crosses in either direction:
+// infinities, bigint, symbols, functions). No host object ever crosses in either direction:
 // the worker rebuilds every argument inside its own realm from this text,
 // and rebuilds the result text inside its own realm before sending it back.
 
 const TAG = "__proveItType";
+
+function setOwn(obj, key, val) {
+  // Plain assignment would send a "__proto__" key to the prototype
+  // instead of holding it as data, and the key would silently vanish.
+  Object.defineProperty(obj, key, {
+    value: val, enumerable: true, writable: true, configurable: true,
+  });
+}
 
 export function encodeValue(value) {
   if (value === undefined) return { [TAG]: "undefined" };
@@ -17,14 +25,21 @@ export function encodeValue(value) {
     return value;
   }
   if (typeof value === "bigint") return { [TAG]: "bigint", value: String(value) };
+  if (typeof value === "symbol") return { [TAG]: "symbol", value: value.description ?? "" };
+  if (typeof value === "function") return { [TAG]: "function" };
   if (Array.isArray(value)) return value.map(encodeValue);
   if (value !== null && typeof value === "object") {
     const out = {};
-    for (const key of Object.keys(value)) out[key] = encodeValue(value[key]);
+    for (const key of Object.keys(value)) setOwn(out, key, encodeValue(value[key]));
     return out;
   }
   return value;
 }
+
+// A function value cannot cross back as a callable the host could run;
+// it decodes to this placeholder so rows render it as [function] (via
+// formatValue) instead of leaking the tagged wrapper as raw data.
+function decodedFunction() {}
 
 export function decodeValue(value) {
   if (Array.isArray(value)) return value.map(decodeValue);
@@ -36,11 +51,13 @@ export function decodeValue(value) {
         case "Infinity": return Infinity;
         case "-Infinity": return -Infinity;
         case "bigint": return BigInt(value.value);
+        case "symbol": return Symbol(value.value);
+        case "function": return decodedFunction;
         default: break;
       }
     }
     const out = {};
-    for (const key of Object.keys(value)) out[key] = decodeValue(value[key]);
+    for (const key of Object.keys(value)) setOwn(out, key, decodeValue(value[key]));
     return out;
   }
   return value;
@@ -54,15 +71,45 @@ export function resultFromJson(text) {
   return decodeValue(JSON.parse(text));
 }
 
+// Display form of a decoded value at any depth. Values the tagged
+// wrappers stand for (undefined, symbols, functions, bigints) render
+// as themselves, never as the raw wrapper object.
+function displayValue(value, seen) {
+  if (value === undefined) return "undefined";
+  if (value === null) return "null";
+  if (typeof value === "number") {
+    if (Number.isNaN(value)) return "NaN";
+    if (value === Infinity) return "Infinity";
+    if (value === -Infinity) return "-Infinity";
+    return String(value);
+  }
+  if (typeof value === "bigint") return String(value) + "n";
+  if (typeof value === "symbol") return String(value);
+  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "boolean") return String(value);
+  if (typeof value === "function") return "[function]";
+  if (typeof value === "object") {
+    if (seen.has(value)) return "[circular]";
+    seen.add(value);
+    try {
+      if (Array.isArray(value)) {
+        return "[" + value.map((item) => displayValue(item, seen)).join(",") + "]";
+      }
+      const parts = Object.keys(value).map(
+        (key) => `${JSON.stringify(key)}:${displayValue(value[key], seen)}`,
+      );
+      return "{" + parts.join(",") + "}";
+    } finally {
+      seen.delete(value);
+    }
+  }
+  return String(value);
+}
+
 // Short, stable display form of a value for a proof-wall row.
 export function formatValue(value) {
-  if (value === undefined) return "undefined";
-  if (typeof value === "number" && Number.isNaN(value)) return "NaN";
-  if (typeof value === "bigint") return String(value) + "n";
-  if (typeof value === "string") return JSON.stringify(value);
-  if (typeof value === "function") return "[function]";
   try {
-    const text = JSON.stringify(encodeValue(value));
+    const text = displayValue(value, new Set());
     if (text === undefined) return String(value);
     return text.length > 160 ? text.slice(0, 157) + "..." : text;
   } catch {

@@ -10,15 +10,47 @@
 // constructs that reach outside a pure computation. Later cards own the
 // fuller extractor; this screen is the runner's own safety gate, and it
 // errs on the side of turning a function away.
+//
+// Bluntness cuts both ways, and that trade-off is owned here: because the
+// rules match identifier text wherever it appears, a pure function can
+// be turned away for a parameter named like a covered global (a parameter
+// called location or process), or for a covered word sitting inside a
+// string literal. Softening that needs real parsing and scope tracking,
+// which belongs to the later extractor work; this gate keeps erring
+// towards rejection rather than letting a non-pure function through.
+//
+// The rules match the thing reached for, not one spelling of reaching
+// for it. Dot access, bracket access with a string key, and taking the
+// object or function as a value to use under another name are all the
+// same reach, so a covered root is turned away in every form except the
+// forms listed as pure (for Math, calls to its pure members and its
+// numeric constants). A name assembled at run time from pieces of text
+// leaves no whole name in the source for any text screen to see, so the
+// worker also removes these capabilities inside the sandbox realm
+// itself: a spelling this screen cannot see still cannot take effect
+// if the function runs.
+
+// Pure Math members and constants: the only forms in which Math may
+// appear. Anything else — Math.random in any spelling, Math used as a
+// value, an alias of Math, a member this list does not name — is
+// turned away under the randomness rule below.
+const PURE_MATH =
+  "abs|acos|acosh|asin|asinh|atan|atan2|atanh|cbrt|ceil|clz32|cos|cosh|" +
+  "exp|expm1|floor|fround|hypot|imul|log|log1p|log2|log10|max|min|pow|" +
+  "round|sign|sin|sinh|sqrt|tan|tanh|trunc|PI|E|LN2|LN10|LOG2E|LOG10E|SQRT1_2|SQRT2";
 
 const RULES = [
   {
     code: "uses-randomness",
-    pattern: /\bMath\s*\.\s*random\b/,
+    // Math in any form other than a pure member or constant (see above):
+    // dot spelling, bracket spelling, alias, or the object as a value.
+    pattern: new RegExp(`\\bMath\\b(?!\\s*\\.\\s*(?:${PURE_MATH})\\b)`),
     reason: "It uses randomness, so its result would change between runs.",
   },
   {
     code: "reads-the-clock",
+    // Any mention of Date at all: direct calls, bracket access, and
+    // taking Date as a value under another name are all the same reach.
     pattern: /\bDate\b/,
     reason: "It reads the current time, so its result would change between runs.",
   },
@@ -43,18 +75,33 @@ const RULES = [
     reason: "It reaches for code or the surrounding program outside itself, so it cannot be tested on inputs alone.",
   },
   {
+    code: "climbs-prototype-chain",
+    // Stepping onto a prototype or a constructor is how evaluated code
+    // tries to climb from a plain value to the realm's code-building
+    // machinery; a pure function has no need of either step.
+    pattern: /(?:\.\s*constructor\b|\[\s*['"]constructor['"]\s*\]|\b__proto__\b|\.\s*__proto__\b)/,
+    reason: "It reaches beyond its own values, so it cannot be tested on inputs alone.",
+  },
+  {
     code: "writes-output",
-    pattern: /\bconsole\s*\./,
+    // Console in any form: dot call, bracket call, or the object taken
+    // as a value under another name.
+    pattern: /\bconsole\b/,
     reason: "It writes output as it runs, which is a side effect Prove It cannot test on inputs alone.",
   },
   {
     code: "dynamic-code",
-    pattern: /\b(?:eval|Function)\s*\(/,
+    // eval and Function in any form, including taken as values to call
+    // later under another name.
+    pattern: /\b(?:eval|Function)\b/,
     reason: "It builds code while it runs, so what it does cannot be read from its inputs.",
   },
   {
     code: "touches-shared-state",
-    pattern: /\b(?:globalThis|global)\s*[.[]/,
+    // The global object in any form, including taken as a value: once a
+    // function holds it, every global is reachable through computed
+    // keys whose text this screen cannot see.
+    pattern: /\b(?:globalThis|global)\b/,
     reason: "It changes state outside itself, so it cannot be tested on inputs alone.",
   },
 ];
@@ -92,6 +139,15 @@ export function analyseSource(source) {
   };
 }
 
+// Async in every shape analyseSource accepts: an async declaration, a
+// binding (const, let or var) of an async function or arrow in any of
+// its forms, and a bare async expression, with or without a wrapping
+// parenthesis. The check is anchored to the start of the source (after
+// the optional binding), so a parameter or a value inside the body that
+// happens to be named async does not trip it.
+const ASYNC_SHAPE =
+  /^\(?\s*(?:(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*)?async\s*(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/;
+
 // Returns { ok: true, name } or { ok: false, code, reason }.
 // Async functions are turned away: a promise result cannot be judged
 // synchronously by the runner, and timers/microtasks sit outside the
@@ -99,7 +155,7 @@ export function analyseSource(source) {
 export function checkPurity(source) {
   const shape = analyseSource(source);
   if (!shape.ok) return shape;
-  if (/^\s*(?:const\s+\w+\s*=\s*)?async\b/.test(source.trim()) || /^async\s+function\b/.test(source.trim())) {
+  if (ASYNC_SHAPE.test(source.trim())) {
     return {
       ok: false,
       code: "async-function",

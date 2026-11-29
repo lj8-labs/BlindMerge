@@ -8,6 +8,10 @@
 //   text and are rebuilt inside the realm; the result leaves as JSON
 //   text built inside the realm. With no host object inside, there is no
 //   host prototype chain for evaluated code to climb.
+// - The realm is stripped of the non-pure capabilities (clock, output,
+//   timers, network, page access, WebAssembly, and randomness) before
+//   the submitted function is defined, so a spelling the text screen
+//   cannot see still finds nothing to use.
 // - The call itself runs through vm with a timeout, so a synchronous
 //   runaway is interrupted here; the parent also holds a hard terminate
 //   deadline and the worker runs under resource limits, so no single
@@ -23,6 +27,13 @@ const { source, kind, name, argsJson, timeoutMs } = workerData;
 const RUNNER_PROGRAM = `
 "use strict";
 const TAG = "__proveItType";
+function setOwn(obj, key, val) {
+  // Plain assignment would send a "__proto__" key to the prototype
+  // instead of holding it as data, and the key would silently vanish.
+  Object.defineProperty(obj, key, {
+    value: val, enumerable: true, writable: true, configurable: true,
+  });
+}
 function revive(value) {
   if (Array.isArray(value)) return value.map(revive);
   if (value !== null && typeof value === "object") {
@@ -32,9 +43,10 @@ function revive(value) {
       if (value[TAG] === "Infinity") return Infinity;
       if (value[TAG] === "-Infinity") return -Infinity;
       if (value[TAG] === "bigint") return BigInt(value.value);
+      if (value[TAG] === "symbol") return Symbol(value.value);
     }
     const out = {};
-    for (const key of Object.keys(value)) out[key] = revive(value[key]);
+    for (const key of Object.keys(value)) setOwn(out, key, revive(value[key]));
     return out;
   }
   return value;
@@ -48,13 +60,14 @@ function encode(value, seen) {
     return value;
   }
   if (typeof value === "bigint") return { [TAG]: "bigint", value: String(value) };
+  if (typeof value === "symbol") return { [TAG]: "symbol", value: value.description ?? "" };
   if (typeof value === "function") return { [TAG]: "function" };
   if (value !== null && typeof value === "object") {
     if (seen.has(value)) return { [TAG]: "circular" };
     seen.add(value);
     if (Array.isArray(value)) return value.map((item) => encode(item, seen));
     const out = {};
-    for (const key of Object.keys(value)) out[key] = encode(value[key], seen);
+    for (const key of Object.keys(value)) setOwn(out, key, encode(value[key], seen));
     return out;
   }
   return value;
@@ -68,7 +81,14 @@ try {
     __outcome = { threw: true, errorName: "AsyncResult",
       errorMessage: "The function returned a promise, which this runner cannot judge." };
   } else {
-    __outcome = { threw: false, resultJson: JSON.stringify(encode(__value, new Set())) };
+    const resultJson = JSON.stringify(encode(__value, new Set()));
+    if (typeof resultJson !== "string") {
+      // encode covers every value shape the runner can meet; if a
+      // future shape ever slips through, the outcome is a threw row,
+      // never an exception out of the runner.
+      throw new TypeError("The returned value could not be turned into a result row.");
+    }
+    __outcome = { threw: false, resultJson };
   }
 } catch (err) {
   __outcome = { threw: true,
@@ -76,6 +96,32 @@ try {
     errorMessage: err && err.message ? String(err.message) : String(err) };
 }
 JSON.stringify(__outcome);
+`;
+
+// This program runs inside the realm before the submitted function is
+// defined. The purity screen turns the non-pure capabilities away by
+// name, but a name can be assembled at run time from pieces of text,
+// leaving no whole name in the source for a text screen to see. So the
+// realm itself is stripped of the same capabilities: whatever spelling
+// reaches for them, there is nothing there to reach. WebAssembly goes
+// with them — a pure function over plain values has no need to compile
+// anything, and the context already refuses wasm code generation.
+const HARDEN_PROGRAM = `
+"use strict";
+try {
+  Math.random = function () {
+    throw new Error("Math.random is not available inside the sandbox.");
+  };
+} catch {}
+for (const name of [
+  "Date", "console", "WebAssembly",
+  "setTimeout", "setInterval", "setImmediate", "queueMicrotask",
+  "fetch", "XMLHttpRequest", "WebSocket", "EventSource",
+  "document", "window", "localStorage", "sessionStorage",
+  "navigator", "location", "alert", "require", "process", "Buffer",
+]) {
+  try { globalThis[name] = undefined; } catch {}
+}
 `;
 
 function definitionProgram() {
@@ -93,6 +139,8 @@ try {
   // Realm-local slots the runner program reads. Both are primitives
   // created here as strings, never host objects.
   sandbox.__argsJson = argsJson;
+  new vm.Script(HARDEN_PROGRAM, { filename: "harden-realm.js" })
+    .runInContext(context, { timeout: timeoutMs });
   new vm.Script(definitionProgram(), { filename: "submitted-function.js" })
     .runInContext(context, { timeout: timeoutMs });
   outcome = JSON.parse(

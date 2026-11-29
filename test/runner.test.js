@@ -230,6 +230,156 @@ test("the summary builder emits the permitted phrasing and nothing stronger", ()
   );
 });
 
+const BYPASS_SHAPES = [
+  ["randomness, bracket with single quotes", "function f() { return Math['random'](); }"],
+  ["randomness, bracket with double quotes", 'function f() { return Math["random"](); }'],
+  ["randomness, bracket with backticks", "function f() { return Math[`random`](); }"],
+  ["randomness, Math taken as a value", "function f() { const m = Math; return m.random(); }"],
+  ["randomness, destructured from Math", "function f() { const { random } = Math; return random(); }"],
+  ["wall clock, bracket access", "function f() { return Date['now'](); }"],
+  ["wall clock, Date taken as a value", "function f() { const d = Date; return d.now(); }"],
+  ["global object taken as a value", "function f() { const g = globalThis; return g['Date'].now(); }"],
+  ["global object, bracket access", "function f() { return globalThis['fetch']('x'); }"],
+  ["output, bracket call", "function f() { console['log'](1); return 1; }"],
+  ["output, console taken as a value", "function f() { const c = console; c.log(1); return 1; }"],
+  ["timers taken as a value", "function f() { const t = setTimeout; return typeof t; }"],
+  ["network, bracket string key", "function f() { return this['fetch']; }"],
+  ["dynamic code, eval taken as a value", "function f() { const e = eval; return e('1'); }"],
+  ["dynamic code, Function taken as a value", "function f() { const F = Function; return F('return 1')(); }"],
+  ["prototype climb, dot spelling", "function f() { return ({}).constructor; }"],
+  ["prototype climb, bracket spelling", "function f() { return ({})['constructor']; }"],
+];
+
+for (const [label, source] of BYPASS_SHAPES) {
+  test(`purity bypass shapes are turned away before execution: ${label}`, async () => {
+    const screen = checkPurity(source);
+    assert.equal(screen.ok, false, `${label} passed the screen`);
+    const result = await runCases(source, [{ id: "x", args: [] }]);
+    assert.equal(result.rejected, true);
+    assert.deepEqual(result.rows, []);
+  });
+}
+
+test("a name assembled at run time finds nothing in the realm to reach", async () => {
+  // No whole covered name appears in these sources, so no text screen
+  // can see the reach; the realm itself has been stripped instead.
+  const random = await runSingle(
+    "function f() { const g = this; return g['Ma' + 'th']['rand' + 'om'](); }",
+    [],
+  );
+  assert.equal(random.status, "broke");
+  assert.match(random.output, /not available inside the sandbox/);
+
+  const reached = await runSingle(
+    "function f() { const g = this; return [typeof g['Da' + 'te'], typeof g['con' + 'sole'], typeof g['WebAssem' + 'bly'], typeof g['setTime' + 'out']]; }",
+    [],
+  );
+  assert.equal(reached.status, "held");
+  assert.deepEqual(reached.value, ["undefined", "undefined", "undefined", "undefined"]);
+});
+
+test("pure Math members and constants still run", async () => {
+  const row = await runSingle(
+    "function f(x) { return Math.floor(x) + Math.max(1, 2) + Math.PI; }",
+    [1.5],
+  );
+  assert.equal(row.status, "held");
+  assert.equal(row.value, 1 + 2 + Math.PI);
+});
+
+const ASYNC_FORMS = [
+  ["async declaration", "async function f(x) { return x; }"],
+  ["const, async function", "const f = async function (x) { return x; };"],
+  ["const, async arrow with parentheses", "const f = async (x) => x;"],
+  ["const, async arrow, single parameter", "const f = async x => x;"],
+  ["let, async function", "let f = async function (x) { return x; };"],
+  ["let, async arrow with parentheses", "let f = async (x) => x;"],
+  ["let, async arrow, single parameter", "let f = async x => x;"],
+  ["var, async function", "var f = async function (x) { return x; };"],
+  ["var, async arrow with parentheses", "var f = async (x) => x;"],
+  ["var, async arrow, single parameter", "var f = async x => x;"],
+  ["bare async arrow", "async (x) => x"],
+  ["parenthesised async arrow", "(async (x) => x)"],
+];
+
+for (const [label, source] of ASYNC_FORMS) {
+  test(`async functions are turned away before execution: ${label}`, async () => {
+    const screen = checkPurity(source);
+    assert.equal(screen.ok, false, `${label} passed the screen`);
+    assert.equal(screen.code, "async-function");
+    const result = await runCases(source, [{ id: "x", args: [1] }]);
+    assert.equal(result.rejected, true);
+    assert.deepEqual(result.rows, []);
+  });
+}
+
+test("a parameter named async is not mistaken for an async function", async () => {
+  const row = await runSingle("const f = (async) => async + 1;", [41]);
+  assert.equal(row.status, "held");
+  assert.equal(row.value, 42);
+});
+
+test("a Symbol return lands as a held row, not an exception", async () => {
+  const row = await runSingle("function f() { return Symbol('x'); }", []);
+  assert.equal(row.status, "held");
+  assert.equal(row.output, "Symbol(x)");
+  assert.equal(typeof row.value, "symbol");
+  assert.equal(String(row.value), "Symbol(x)");
+});
+
+test("one Symbol-returning case does not lose the rest of a run", async () => {
+  const result = await runCases(
+    "function f(x) { return x === 1 ? Symbol('x') : x * 2; }",
+    [
+      { id: "plain", args: [2], expected: 4 },
+      { id: "symbol", args: [1] },
+      { id: "after", args: [3], expected: 6 },
+    ],
+  );
+  assert.equal(result.rows.length, 3);
+  assert.deepEqual(result.rows.map((r) => r.status), ["held", "held", "held"]);
+  assert.equal(result.rows[1].output, "Symbol(x)");
+});
+
+test("nested Symbols and a Symbol argument survive the trip", async () => {
+  const nested = await runSingle("function f() { return { marker: Symbol('y') }; }", []);
+  assert.equal(nested.status, "held");
+  assert.equal(nested.output, '{"marker":Symbol(y)}');
+
+  const echoed = await runSingle("function id(x) { return x; }", [Symbol("a")]);
+  assert.equal(echoed.status, "held");
+  assert.equal(echoed.output, "Symbol(a)");
+});
+
+test("a returned function renders as a placeholder, never the raw tagged wrapper", async () => {
+  const direct = await runSingle("function f() { return function inner() { return 1; }; }", []);
+  assert.equal(direct.status, "held");
+  assert.equal(direct.output, "[function]");
+
+  const nested = await runSingle("function f() { return { cb: () => 1 }; }", []);
+  assert.equal(nested.status, "held");
+  assert.equal(nested.output, '{"cb":[function]}');
+});
+
+test("a returned __proto__ key is held as data, not lost to the prototype", async () => {
+  const row = await runSingle(
+    "function f() { return { ['__pro' + 'to__']: 1, a: 2 }; }",
+    [],
+  );
+  assert.equal(row.status, "held");
+  assert.equal(row.output, '{"__proto__":1,"a":2}');
+  assert.ok(Object.prototype.hasOwnProperty.call(row.value, "__proto__"));
+  assert.equal(row.value["__proto__"], 1);
+});
+
+test("the blunt screen's known false positives stay on the rejection side", () => {
+  // Owned trade-off, noted in purity.js: the screen matches identifier
+  // text, so a parameter named like a covered global is turned away.
+  // Softening this belongs to the later extractor work, not this gate.
+  const screen = checkPurity("function f(location) { return location; }");
+  assert.equal(screen.ok, false);
+});
+
 test("the language rule holds across every file this change adds", () => {
   const banned = ["prov" + "en", "corr" + "ect"].map((word) => new RegExp(`\\b${word}\\b`, "i"));
   const root = fileURLToPath(new URL("../", import.meta.url));
