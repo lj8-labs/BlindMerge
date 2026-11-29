@@ -71,6 +71,55 @@ and the wall renders what comes back.
     the extractor over a module and writes harness claims, for the
     precision measurement (card 46).
 
+## Repo connect — `src/connect/`
+
+- `connect.js` — what "connected" means for v1 (acceptance criteria
+  §2): one repo at a time, identified by `owner/name` with the
+  default-branch HEAD SHA recorded at connect time; every read
+  (metadata, tree, file contents at that SHA) must work or connect
+  fails visibly, names the failing step, and leaves no half-connected
+  state. All requests are GETs under the app-token identity — read
+  access only, no writes of any kind. For this sprint the only repo
+  that may be connected is `lj8-labs/prove-it`; any other repo is
+  refused in plain language before any request. `disconnect()` stops
+  all further reads; `readConnectedTree()` returns the connected
+  repo's files at the recorded SHA in the `{ path, source }` shape
+  discovery consumes.
+
+## Function discovery — `src/discovery/`
+
+- `discover.js` — the codebase walk (acceptance criteria §3). Files
+  are visited in lexicographic path order, functions in source
+  order, so the same tree always yields the same list. In-scope
+  files are `.js` / `.mjs` / `.cjs`; dependency directories,
+  version-control internals, build output, minified files, test
+  files and non-JavaScript files are skipped and counted under a
+  named category. A discovered function is a named one — a
+  declaration, a function/arrow bound to a variable, an object
+  property, a class method, or an export — and anonymous inline
+  callbacks are counted per file, never listed as functions.
+  Eligibility is the extractor's classification (card 34), plus two
+  documented extensions the extractor cannot see from one function
+  alone: reading or mutating module-level mutable state, and
+  mutating an input argument. Every ineligible function carries a
+  plain-language reason; nothing ineligible is ever run. Internal
+  (non-exported) helpers are discovered and classified like any
+  other function, marked `exported: false` — included by stated
+  policy, never silently missed. The result reconciles exactly:
+  files walked = files scanned + files skipped; functions
+  discovered = eligible + ineligible. The walk is bounded at 1,000
+  files, with the rest counted as not walked.
+- `codeview.js` — the comment/string/regex-blanking view every
+  construct search runs against, so literal text is never read as
+  code.
+- `walk-local.js` — reads a local directory into the same
+  `{ path, source }` shape, for fixtures and the scan corpus.
+- `tools/verify-discovery.js <corpus-dir>` checks discovery against
+  a scan corpus ground truth (`expected-discovery.json`). Against
+  the workspace scan corpus it matches exactly: v1 — 60 functions,
+  49 eligible (48 exported + 1 internal), 11 ineligible with
+  reasons; v2 — 39 functions, 31 eligible, 8 ineligible.
+
 ## Wall — `src/wall/`
 
 - `render.js` — turns runner results into wall HTML. No Node and no
