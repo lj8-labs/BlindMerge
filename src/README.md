@@ -71,6 +71,42 @@ and the wall renders what comes back.
     the extractor over a module and writes harness claims, for the
     precision measurement (card 46).
 
+## Battery — `src/battery/`
+
+- `generate.js` — the input battery generator (card 35).
+  - `generateBattery(source, options)` consumes one function's
+    extractor result (or runs the extractor itself) and returns a
+    capped list of runner cases: `{ functionName, testable, cap,
+    total, generated, truncated, counts, cases }`. The cap and the
+    count travel with the battery, and `batteryLine(battery)` states
+    both in words, so they are visible wherever a proof is shown.
+  - Every assumption the extractor can emit has at least one
+    targeted case designed to break it, keyed by the entry's input
+    class and sharing its `id`, so the runner groups the case under
+    that assumption. A test reads the extractor's own class list and
+    fails the build if a class ever lacks a battery builder.
+  - The standard battery — empty, null, huge, unicode, negative,
+    out-of-order, boundary — is applied per parameter where that
+    kind of value is meaningful for the parameter's role (read from
+    how the body uses it) and skipped where it is not: there is no
+    negative form of a piece of text, and no out-of-order form of a
+    single number.
+  - Deterministic throughout: fixed probe values, fixed order
+    (targeted in extractor order, then user-supplied inputs, then
+    standard probes in parameter order). The default cap is 24
+    cases (`BATTERY_CAP`), so a proof finishes in seconds; targeted
+    cases are ordered first so the cap holds back standard probes,
+    never an assumption's only breaking input.
+  - `options.customInputs` is a list of argument lists supplied by
+    the user; each becomes a case ordered after the targeted cases.
+  - Cases carry no expected values: pass/fail judgement stays with
+    the runner's existing rule. Date-role parameters are supplied
+    as fixed millisecond timestamps, the only date form that
+    crosses the runner's serialisation intact.
+  - `runBattery(source, options)` generates the battery and
+    executes every case through the sandbox runner, returning
+    `{ battery, result }` with the result ready for the wall.
+
 ## Wall — `src/wall/`
 
 - `render.js` — turns runner results into wall HTML. No Node and no
@@ -89,8 +125,12 @@ and the wall renders what comes back.
 
 `npm test` covers: extractor output shape, determinism, guard
 awareness, dead-code and literal handling, and the out-of-scope
-result; plus sandbox execution, realm isolation (no host reach,
-no argument mutation, no state between runs), the time limit, the
-memory limit, a never-settling promise, every purity rejection, wall
-rendering and escaping, the summary phrasing, and a scan of every file
-in this change against the language rule.
+result; battery coverage of every extractor input class, standard
+probe applicability per parameter role, battery determinism, the
+cap, user-supplied inputs, and execution of the full battery
+through the runner onto the wall; plus sandbox execution, realm
+isolation (no host reach, no argument mutation, no state between
+runs), the time limit, the memory limit, a never-settling promise,
+every purity rejection, wall rendering and escaping, the summary
+phrasing, and a scan of every file in this change against the
+language rule.
