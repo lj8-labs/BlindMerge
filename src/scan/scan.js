@@ -275,8 +275,11 @@ function resolveLocalPath(fromFile, rel, fileMap) {
 // Build the execution source for one eligible function: its own
 // source first (the shape the runner reads its name from), then the
 // supporting definitions it needs, then any shims binding a local
-// name to an included definition of a different name.
-function buildExecutionSource(target, context) {
+// name to an included definition of a different name. Exported so
+// the PR integration (card 53) executes a changed function in
+// exactly the context a repo scan would — one execution rule, not
+// two.
+export function buildExecutionSource(target, context) {
   const { fileMap, functionsByFile } = context;
   const included = [];
   const includedKeys = new Set();
