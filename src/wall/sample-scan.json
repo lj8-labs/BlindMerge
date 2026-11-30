@@ -1,0 +1,682 @@
+{
+  "repo": "example/shop",
+  "sha": "0badc0ffee",
+  "label": "example/shop @ 0badc0ffee",
+  "state": "complete",
+  "complete": true,
+  "partial": false,
+  "partialReasons": [],
+  "bounds": {
+    "maxFiles": 1000,
+    "maxFunctions": 200,
+    "timeLimitMs": 600000,
+    "batteryCap": 24
+  },
+  "files": {
+    "walked": 5,
+    "scanned": 4,
+    "skipped": [
+      {
+        "path": "notes.md",
+        "category": "not JavaScript"
+      }
+    ],
+    "skippedByCategory": {
+      "not JavaScript": 1
+    },
+    "notWalked": 0
+  },
+  "counts": {
+    "discovered": 7,
+    "eligible": 5,
+    "ineligible": 2,
+    "scanned": 5,
+    "notScanned": 0,
+    "anonymousCallbacks": 0
+  },
+  "totals": {
+    "inputs": 37,
+    "assumptionsTested": 37,
+    "assumptionsHeld": 30,
+    "assumptionsBroke": 7
+  },
+  "summaryLine": "tested against 37 inputs, 30 of 37 assumptions held, 7 broke.",
+  "scanned": [
+    {
+      "name": "calculateTotal",
+      "file": "src/checkout.js",
+      "line": 2,
+      "exported": true,
+      "battery": {
+        "cap": 24,
+        "total": 9,
+        "generated": 9,
+        "truncated": false
+      },
+      "assumptions": [
+        {
+          "id": "calculateTotal:standard:items:empty",
+          "assumption": "Standard battery: a empty value for items — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "calculateTotal:standard:items:null",
+          "assumption": "Standard battery: a null value for items — assumes the function handles it",
+          "held": false
+        },
+        {
+          "id": "calculateTotal:standard:items:huge",
+          "assumption": "Standard battery: a huge value for items — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "calculateTotal:standard:items:out-of-order",
+          "assumption": "Standard battery: a out-of-order value for items — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "calculateTotal:standard:items:boundary",
+          "assumption": "Standard battery: a boundary value for items — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "calculateTotal:standard:discountPercent:null",
+          "assumption": "Standard battery: a null value for discountPercent — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "calculateTotal:standard:discountPercent:huge",
+          "assumption": "Standard battery: a huge value for discountPercent — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "calculateTotal:standard:discountPercent:negative",
+          "assumption": "Standard battery: a negative value for discountPercent — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "calculateTotal:standard:discountPercent:boundary",
+          "assumption": "Standard battery: a boundary value for discountPercent — assumes the function handles it",
+          "held": true
+        }
+      ],
+      "rows": [
+        {
+          "caseId": "calculateTotal:standard:items:empty",
+          "assumption": "Standard battery: a empty value for items — assumes the function handles it",
+          "input": "calculateTotal([], 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "0"
+        },
+        {
+          "caseId": "calculateTotal:standard:items:null",
+          "assumption": "Standard battery: a null value for items — assumes the function handles it",
+          "input": "calculateTotal(null, 10)",
+          "status": "broke",
+          "outcome": "threw",
+          "output": "threw TypeError: items is not iterable"
+        },
+        {
+          "caseId": "calculateTotal:standard:items:huge",
+          "assumption": "Standard battery: a huge value for items — assumes the function handles it",
+          "input": "calculateTotal([{\"id\":1},{\"id\":2},{\"id\":3},{\"id\":4},{\"id\":5},{\"id\":6},{\"id\":7},{\"id\":8},{\"id\":9},{\"id\":10},{\"id\":11},{\"id\":12},{\"id\":13},{\"id\":14},{\"id\":15},{\"id\":16},{\"id\"..., 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "NaN"
+        },
+        {
+          "caseId": "calculateTotal:standard:items:out-of-order",
+          "assumption": "Standard battery: a out-of-order value for items — assumes the function handles it",
+          "input": "calculateTotal([{\"id\":3},{\"id\":1},{\"id\":2}], 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "NaN"
+        },
+        {
+          "caseId": "calculateTotal:standard:items:boundary",
+          "assumption": "Standard battery: a boundary value for items — assumes the function handles it",
+          "input": "calculateTotal([{\"id\":1}], 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "NaN"
+        },
+        {
+          "caseId": "calculateTotal:standard:discountPercent:null",
+          "assumption": "Standard battery: a null value for discountPercent — assumes the function handles it",
+          "input": "calculateTotal([{\"id\":1},{\"id\":2}], null)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "NaN"
+        },
+        {
+          "caseId": "calculateTotal:standard:discountPercent:huge",
+          "assumption": "Standard battery: a huge value for discountPercent — assumes the function handles it",
+          "input": "calculateTotal([{\"id\":1},{\"id\":2}], 1e+308)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "NaN"
+        },
+        {
+          "caseId": "calculateTotal:standard:discountPercent:negative",
+          "assumption": "Standard battery: a negative value for discountPercent — assumes the function handles it",
+          "input": "calculateTotal([{\"id\":1},{\"id\":2}], -7)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "NaN"
+        },
+        {
+          "caseId": "calculateTotal:standard:discountPercent:boundary",
+          "assumption": "Standard battery: a boundary value for discountPercent — assumes the function handles it",
+          "input": "calculateTotal([{\"id\":1},{\"id\":2}], 0)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "NaN"
+        }
+      ],
+      "summary": {
+        "inputs": 9,
+        "assumptionsTested": 9,
+        "assumptionsHeld": 8,
+        "assumptionsBroke": 1
+      },
+      "summaryLine": "tested against 9 inputs, 8 of 9 assumptions held, 1 broke.",
+      "support": {
+        "included": [],
+        "unresolved": []
+      }
+    },
+    {
+      "name": "formatPrice",
+      "file": "src/checkout.js",
+      "line": 7,
+      "exported": true,
+      "battery": {
+        "cap": 24,
+        "total": 5,
+        "generated": 5,
+        "truncated": false
+      },
+      "assumptions": [
+        {
+          "id": "formatPrice:standard:amount:empty",
+          "assumption": "Standard battery: a empty value for amount — assumes the function handles it",
+          "held": false
+        },
+        {
+          "id": "formatPrice:standard:amount:null",
+          "assumption": "Standard battery: a null value for amount — assumes the function handles it",
+          "held": false
+        },
+        {
+          "id": "formatPrice:standard:amount:huge",
+          "assumption": "Standard battery: a huge value for amount — assumes the function handles it",
+          "held": false
+        },
+        {
+          "id": "formatPrice:standard:amount:unicode",
+          "assumption": "Standard battery: a unicode value for amount — assumes the function handles it",
+          "held": false
+        },
+        {
+          "id": "formatPrice:standard:amount:boundary",
+          "assumption": "Standard battery: a boundary value for amount — assumes the function handles it",
+          "held": false
+        }
+      ],
+      "rows": [
+        {
+          "caseId": "formatPrice:standard:amount:empty",
+          "assumption": "Standard battery: a empty value for amount — assumes the function handles it",
+          "input": "formatPrice({})",
+          "status": "broke",
+          "outcome": "threw",
+          "output": "threw TypeError: amount.toFixed is not a function"
+        },
+        {
+          "caseId": "formatPrice:standard:amount:null",
+          "assumption": "Standard battery: a null value for amount — assumes the function handles it",
+          "input": "formatPrice(null)",
+          "status": "broke",
+          "outcome": "threw",
+          "output": "threw TypeError: Cannot read properties of null (reading 'toFixed')"
+        },
+        {
+          "caseId": "formatPrice:standard:amount:huge",
+          "assumption": "Standard battery: a huge value for amount — assumes the function handles it",
+          "input": "formatPrice({\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\"...)",
+          "status": "broke",
+          "outcome": "threw",
+          "output": "threw TypeError: amount.toFixed is not a function"
+        },
+        {
+          "caseId": "formatPrice:standard:amount:unicode",
+          "assumption": "Standard battery: a unicode value for amount — assumes the function handles it",
+          "input": "formatPrice({\"toFixed\":\"héllo wörld 😀\"})",
+          "status": "broke",
+          "outcome": "threw",
+          "output": "threw TypeError: amount.toFixed is not a function"
+        },
+        {
+          "caseId": "formatPrice:standard:amount:boundary",
+          "assumption": "Standard battery: a boundary value for amount — assumes the function handles it",
+          "input": "formatPrice({\"id\":1})",
+          "status": "broke",
+          "outcome": "threw",
+          "output": "threw TypeError: amount.toFixed is not a function"
+        }
+      ],
+      "summary": {
+        "inputs": 5,
+        "assumptionsTested": 5,
+        "assumptionsHeld": 0,
+        "assumptionsBroke": 5
+      },
+      "summaryLine": "tested against 5 inputs, 0 of 5 assumptions held, 5 broke.",
+      "support": {
+        "included": [],
+        "unresolved": []
+      }
+    },
+    {
+      "name": "addDays",
+      "file": "src/dates.js",
+      "line": 2,
+      "exported": true,
+      "battery": {
+        "cap": 24,
+        "total": 8,
+        "generated": 8,
+        "truncated": false
+      },
+      "assumptions": [
+        {
+          "id": "addDays:standard:day:null",
+          "assumption": "Standard battery: a null value for day — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "addDays:standard:day:huge",
+          "assumption": "Standard battery: a huge value for day — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "addDays:standard:day:negative",
+          "assumption": "Standard battery: a negative value for day — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "addDays:standard:day:boundary",
+          "assumption": "Standard battery: a boundary value for day — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "addDays:standard:count:null",
+          "assumption": "Standard battery: a null value for count — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "addDays:standard:count:huge",
+          "assumption": "Standard battery: a huge value for count — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "addDays:standard:count:negative",
+          "assumption": "Standard battery: a negative value for count — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "addDays:standard:count:boundary",
+          "assumption": "Standard battery: a boundary value for count — assumes the function handles it",
+          "held": true
+        }
+      ],
+      "rows": [
+        {
+          "caseId": "addDays:standard:day:null",
+          "assumption": "Standard battery: a null value for day — assumes the function handles it",
+          "input": "addDays(null, 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "10"
+        },
+        {
+          "caseId": "addDays:standard:day:huge",
+          "assumption": "Standard battery: a huge value for day — assumes the function handles it",
+          "input": "addDays(1e+308, 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "1e+308"
+        },
+        {
+          "caseId": "addDays:standard:day:negative",
+          "assumption": "Standard battery: a negative value for day — assumes the function handles it",
+          "input": "addDays(-7, 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "3"
+        },
+        {
+          "caseId": "addDays:standard:day:boundary",
+          "assumption": "Standard battery: a boundary value for day — assumes the function handles it",
+          "input": "addDays(0, 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "10"
+        },
+        {
+          "caseId": "addDays:standard:count:null",
+          "assumption": "Standard battery: a null value for count — assumes the function handles it",
+          "input": "addDays(15, null)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "15"
+        },
+        {
+          "caseId": "addDays:standard:count:huge",
+          "assumption": "Standard battery: a huge value for count — assumes the function handles it",
+          "input": "addDays(15, 1e+308)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "1e+308"
+        },
+        {
+          "caseId": "addDays:standard:count:negative",
+          "assumption": "Standard battery: a negative value for count — assumes the function handles it",
+          "input": "addDays(15, -7)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "8"
+        },
+        {
+          "caseId": "addDays:standard:count:boundary",
+          "assumption": "Standard battery: a boundary value for count — assumes the function handles it",
+          "input": "addDays(15, 0)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "15"
+        }
+      ],
+      "summary": {
+        "inputs": 8,
+        "assumptionsTested": 8,
+        "assumptionsHeld": 8,
+        "assumptionsBroke": 0
+      },
+      "summaryLine": "tested against 8 inputs, 8 assumptions held.",
+      "support": {
+        "included": [],
+        "unresolved": []
+      }
+    },
+    {
+      "name": "divide",
+      "file": "src/math.js",
+      "line": 2,
+      "exported": true,
+      "battery": {
+        "cap": 24,
+        "total": 8,
+        "generated": 8,
+        "truncated": false
+      },
+      "assumptions": [
+        {
+          "id": "divide:standard:a:null",
+          "assumption": "Standard battery: a null value for a — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "divide:standard:a:huge",
+          "assumption": "Standard battery: a huge value for a — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "divide:standard:a:negative",
+          "assumption": "Standard battery: a negative value for a — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "divide:standard:a:boundary",
+          "assumption": "Standard battery: a boundary value for a — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "divide:standard:b:null",
+          "assumption": "Standard battery: a null value for b — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "divide:standard:b:huge",
+          "assumption": "Standard battery: a huge value for b — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "divide:standard:b:negative",
+          "assumption": "Standard battery: a negative value for b — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "divide:standard:b:boundary",
+          "assumption": "Standard battery: a boundary value for b — assumes the function handles it",
+          "held": true
+        }
+      ],
+      "rows": [
+        {
+          "caseId": "divide:standard:a:null",
+          "assumption": "Standard battery: a null value for a — assumes the function handles it",
+          "input": "divide(null, 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "0"
+        },
+        {
+          "caseId": "divide:standard:a:huge",
+          "assumption": "Standard battery: a huge value for a — assumes the function handles it",
+          "input": "divide(1e+308, 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "1e+307"
+        },
+        {
+          "caseId": "divide:standard:a:negative",
+          "assumption": "Standard battery: a negative value for a — assumes the function handles it",
+          "input": "divide(-7, 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "-0.7"
+        },
+        {
+          "caseId": "divide:standard:a:boundary",
+          "assumption": "Standard battery: a boundary value for a — assumes the function handles it",
+          "input": "divide(0, 10)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "0"
+        },
+        {
+          "caseId": "divide:standard:b:null",
+          "assumption": "Standard battery: a null value for b — assumes the function handles it",
+          "input": "divide(10, null)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "Infinity"
+        },
+        {
+          "caseId": "divide:standard:b:huge",
+          "assumption": "Standard battery: a huge value for b — assumes the function handles it",
+          "input": "divide(10, 1e+308)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "1e-307"
+        },
+        {
+          "caseId": "divide:standard:b:negative",
+          "assumption": "Standard battery: a negative value for b — assumes the function handles it",
+          "input": "divide(10, -7)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "-1.4285714285714286"
+        },
+        {
+          "caseId": "divide:standard:b:boundary",
+          "assumption": "Standard battery: a boundary value for b — assumes the function handles it",
+          "input": "divide(10, 0)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "Infinity"
+        }
+      ],
+      "summary": {
+        "inputs": 8,
+        "assumptionsTested": 8,
+        "assumptionsHeld": 8,
+        "assumptionsBroke": 0
+      },
+      "summaryLine": "tested against 8 inputs, 8 assumptions held.",
+      "support": {
+        "included": [],
+        "unresolved": []
+      }
+    },
+    {
+      "name": "average",
+      "file": "src/math.js",
+      "line": 3,
+      "exported": true,
+      "battery": {
+        "cap": 24,
+        "total": 7,
+        "generated": 7,
+        "truncated": false
+      },
+      "assumptions": [
+        {
+          "id": "average:division:empty-array",
+          "assumption": "Assumes values is never empty, so dividing by its length never divides by zero",
+          "held": true
+        },
+        {
+          "id": "average:standard:values:null",
+          "assumption": "Standard battery: a null value for values — assumes the function handles it",
+          "held": false
+        },
+        {
+          "id": "average:standard:values:huge",
+          "assumption": "Standard battery: a huge value for values — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "average:standard:values:unicode",
+          "assumption": "Standard battery: a unicode value for values — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "average:standard:values:negative",
+          "assumption": "Standard battery: a negative value for values — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "average:standard:values:out-of-order",
+          "assumption": "Standard battery: a out-of-order value for values — assumes the function handles it",
+          "held": true
+        },
+        {
+          "id": "average:standard:values:boundary",
+          "assumption": "Standard battery: a boundary value for values — assumes the function handles it",
+          "held": true
+        }
+      ],
+      "rows": [
+        {
+          "caseId": "average:division:empty-array",
+          "assumption": "Assumes values is never empty, so dividing by its length never divides by zero",
+          "input": "average([])",
+          "status": "held",
+          "outcome": "returned",
+          "output": "NaN"
+        },
+        {
+          "caseId": "average:standard:values:null",
+          "assumption": "Standard battery: a null value for values — assumes the function handles it",
+          "input": "average(null)",
+          "status": "broke",
+          "outcome": "threw",
+          "output": "threw TypeError: values is not iterable"
+        },
+        {
+          "caseId": "average:standard:values:huge",
+          "assumption": "Standard battery: a huge value for values — assumes the function handles it",
+          "input": "average([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,...)",
+          "status": "held",
+          "outcome": "returned",
+          "output": "128.5"
+        },
+        {
+          "caseId": "average:standard:values:unicode",
+          "assumption": "Standard battery: a unicode value for values — assumes the function handles it",
+          "input": "average([\"é\",\"😀\",\"b\"])",
+          "status": "held",
+          "outcome": "returned",
+          "output": "NaN"
+        },
+        {
+          "caseId": "average:standard:values:negative",
+          "assumption": "Standard battery: a negative value for values — assumes the function handles it",
+          "input": "average([-1,-5,-3])",
+          "status": "held",
+          "outcome": "returned",
+          "output": "-3"
+        },
+        {
+          "caseId": "average:standard:values:out-of-order",
+          "assumption": "Standard battery: a out-of-order value for values — assumes the function handles it",
+          "input": "average([3,1,2])",
+          "status": "held",
+          "outcome": "returned",
+          "output": "2"
+        },
+        {
+          "caseId": "average:standard:values:boundary",
+          "assumption": "Standard battery: a boundary value for values — assumes the function handles it",
+          "input": "average([42])",
+          "status": "held",
+          "outcome": "returned",
+          "output": "42"
+        }
+      ],
+      "summary": {
+        "inputs": 7,
+        "assumptionsTested": 7,
+        "assumptionsHeld": 6,
+        "assumptionsBroke": 1
+      },
+      "summaryLine": "tested against 7 inputs, 6 of 7 assumptions held, 1 broke.",
+      "support": {
+        "included": [],
+        "unresolved": []
+      }
+    }
+  ],
+  "ineligible": [
+    {
+      "name": "fetchPrice",
+      "file": "src/api.js",
+      "line": 2,
+      "reason": "Network access via fetch"
+    },
+    {
+      "name": "todayKey",
+      "file": "src/dates.js",
+      "line": 3,
+      "reason": "Reads the wall clock via new Date() with no input"
+    }
+  ],
+  "notScanned": [],
+  "reconciliation": {
+    "discoveredOk": true,
+    "eligibleOk": true,
+    "ok": true
+  }
+}
