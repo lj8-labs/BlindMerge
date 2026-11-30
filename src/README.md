@@ -212,6 +212,36 @@ and the wall renders what comes back.
   49 eligible (48 exported + 1 internal), 11 ineligible with
   reasons; v2 — 39 functions, 31 eligible, 8 ineligible.
 
+## Scan orchestration — `src/scan/`
+
+- `scan.js` — runs the full engine across a codebase (card 50,
+  acceptance criteria §4). `scanTree(files, options)` takes the
+  `{ path, source }` shape discovery consumes, runs discovery with
+  each function's own source attached, and for every eligible
+  function — in deterministic discovery order — extracts its
+  assumptions, generates its battery and executes every battery
+  input in the sandbox, collecting per-function held/broke results
+  for the wall. `scanConnectedRepo()` scans the connected repo at
+  its recorded SHA; `scanLocalTree(dir)` scans a local fixture.
+  Bounds: at most 1,000 files walked, 200 eligible functions
+  scanned, the battery cap per function, and a 10-minute
+  whole-scan limit; a scan that stops early is labelled partial
+  and lists every function it did not scan, with its reason. The
+  accounting reconciles exactly (discovered = eligible +
+  ineligible; eligible = scanned + not scanned) or the scan is
+  reported as failed with the discrepancy stated. A repo with no
+  eligible functions gets the explicit "no testable functions
+  found" state. Every result is labelled with the repo name and
+  the exact SHA scanned. Execution adds a supporting preamble
+  after the function's own source — eligible sibling helpers,
+  literal module-level bindings (including frozen tables) and
+  definitions reached through local requires — recorded per
+  function as `support`; extraction and battery generation always
+  use the function's own source alone, and nothing ineligible is
+  ever run or included.
+- `tools/run-scan.js <dir>` runs a scan over a local tree (the
+  scan corpus included) and prints its accounting.
+
 ## Wall — `src/wall/`
 
 - `render.js` — turns runner results into wall HTML. No Node and no
@@ -236,7 +266,7 @@ cap, user-supplied inputs, and execution of the full battery
 through the runner onto the wall; guard coverage of every extractor input class, at most one
 one-line guard per broke assumption, suggestion determinism, the
 no-writes rule, identical-battery re-runs, and flips to held only
-where the re-run shows the guard working; discovery file classification, eligibility screening, determinism and exact reconciliation against the scan corpus, and repo connect's read-only behaviour; plus sandbox execution, realm
+where the re-run shows the guard working; discovery file classification, eligibility screening, determinism and exact reconciliation against the scan corpus, and repo connect's read-only behaviour; scan orchestration across a codebase — the full accounting and its reconciliation, the file / function / time bounds with partial labelling, the zero-eligible state, re-scan determinism, execution-context inclusion, and an end-to-end scan of the scan corpus; plus sandbox execution, realm
 isolation (no host reach, no argument mutation, no state between
 runs), the time limit, the memory limit, a never-settling promise,
 every purity rejection, wall rendering and escaping, the summary
