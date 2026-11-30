@@ -154,6 +154,9 @@ test("everything held: the mandatory follow-on line renders and held functions s
   assert.ok(html.includes("Every assumption in this run held."));
   assert.ok(html.includes(
     "That means these functions survived this battery. It doesn't mean they handle every possible input — only the 1 that were run."));
+  // The §5.4 follow-on must not invite adding your own inputs until
+  // the §6.7 per-function actions exist (PR #9 nitpick round).
+  assert.ok(!html.includes("Add your own inputs"));
   assert.ok(!html.includes('data-status="held" open'));
 });
 

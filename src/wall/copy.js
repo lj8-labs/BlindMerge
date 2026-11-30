@@ -167,6 +167,17 @@ export function failuresLead(scan) {
 // §5.4 — the lead and follow-on lines for a wall where everything
 // held. The follow-on is mandatory in this state: it is where
 // over-trust happens.
+//
+// Nitpick round (PR #9): the design's follow-on ends with "Add your
+// own inputs on any function to push it harder." That sentence is
+// held back for now — it invites the §6.7 per-function actions (Add
+// your own input / Re-test this function / Copy result), which need
+// engine re-run wiring outside this card's rendering scope. Shipping
+// the invitation before the actions exist would promise
+// functionality that is not there, so the sentence returns when the
+// §6.7 actions land. The mandatory caution — the part §5.4 exists
+// for — is unchanged. Flagged on PR #9 so the design doc and the
+// shipped copy are reconciled deliberately, not silently.
 export function allHeldLead(scan) {
   const tested = scan.counts.scanned;
   return (
@@ -180,8 +191,7 @@ export function allHeldLead(scan) {
 export function allHeldFollowOn(scan) {
   return (
     "That means these functions survived this battery. It doesn't mean they " +
-    `handle every possible input — only the ${scan.totals.inputs} that were run. ` +
-    "Add your own inputs on any function to push it harder."
+    `handle every possible input — only the ${scan.totals.inputs} that were run.`
   );
 }
 
