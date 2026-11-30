@@ -699,14 +699,24 @@ function specificReason(viewSlice, rawSlice) {
   return best ? best.reason : null;
 }
 
-function classifyFunction(source, view, candidate, bindings) {
+// The function's own source in the form the extractor and the
+// runner accept: the raw slice for declarations and bindings, and a
+// rebuilt binding (or declaration, for method shorthand) for the
+// property / export-assignment shapes. Card 50's scan runs exactly
+// this source per function, so what was classified is what is run.
+export function extractorSourceFor(source, candidate) {
   const rawSlice = source.slice(candidate.sliceStart, candidate.sliceEnd);
-  const viewSlice = view.slice(candidate.sliceStart, candidate.sliceEnd);
-  const extractorSource = candidate.rebuildAsBinding
+  return candidate.rebuildAsBinding
     ? (candidate.methodShorthand
       ? `function ${candidate.name}${rawSlice.slice(candidate.name.length)}`
       : `const ${candidate.name} = ${candidate.async ? "async " : ""}${rawSlice}`)
     : rawSlice;
+}
+
+function classifyFunction(source, view, candidate, bindings) {
+  const rawSlice = source.slice(candidate.sliceStart, candidate.sliceEnd);
+  const viewSlice = view.slice(candidate.sliceStart, candidate.sliceEnd);
+  const extractorSource = extractorSourceFor(source, candidate);
 
   // 1. Specific-reason constructs (same classification as the screen,
   // more specific wording).
@@ -1116,8 +1126,11 @@ function classifyFunction(source, view, candidate, bindings) {
 // eligible, reason (ineligible only), kind }. The line (1-based, of
 // the function's definition) distinguishes same-named functions in
 // one file — for example the many same-named methods D4 lists per
-// occurrence.
-export function discoverInSource(path, source) {
+// occurrence. With { includeSource: true } each entry also carries
+// `source`: the function's own source in extractor form (see
+// extractorSourceFor), which is what card 50's scan runs. Callers
+// that do not ask for it get the shape above, unchanged.
+export function discoverInSource(path, source, options = {}) {
   const view = buildCodeView(source);
   const depths = braceDepths(view);
   const candidates = collectCandidates(source, view, depths);
@@ -1189,6 +1202,7 @@ export function discoverInSource(path, source) {
       eligible: verdict.eligible,
       ...(verdict.eligible ? {} : { reason: verdict.reason }),
       kind: candidate.kind,
+      ...(options.includeSource ? { source: extractorSourceFor(source, candidate) } : {}),
     };
   });
   return { functions, anonymousCallbacks: countAnonymous(view, candidates) };
@@ -1209,7 +1223,7 @@ export function discoverInSource(path, source) {
 //   eligible / ineligible — the split of `functions`
 //   anonymousCallbacks — per-file counts, summed
 //   reconciliation — the §3.3 identities, checked, not assumed
-export function discoverInTree(files) {
+export function discoverInTree(files, options = {}) {
   const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const walked = sorted.slice(0, MAX_FILES_WALKED);
   const filesNotWalked = sorted.length - walked.length;
@@ -1226,7 +1240,7 @@ export function discoverInTree(files) {
       continue;
     }
     filesScanned += 1;
-    const found = discoverInSource(file.path, file.source);
+    const found = discoverInSource(file.path, file.source, options);
     functions.push(...found.functions);
     if (found.anonymousCallbacks > 0) anonymousByFile[file.path] = found.anonymousCallbacks;
   }
