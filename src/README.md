@@ -107,6 +107,54 @@ and the wall renders what comes back.
     executes every case through the sandbox runner, returning
     `{ battery, result }` with the result ready for the wall.
 
+## Guard suggester — `src/guard/`
+
+- `suggest.js` — the guard suggester (card 36).
+  - `suggestForResult(source, result, options)` reads one runner
+    result and, for every assumption that did not hold, offers at
+    most one guard: a single line the reader can paste at the top
+    of the function body themselves, returned with the assumption
+    it guards (`guardLine` renders the two as one display line).
+    An assumption counts as broke when any row testing it broke,
+    exactly as the runner counts held. Held assumptions and
+    turned-away functions get no suggestion.
+  - A guard is an early-exit check — `if (<the breaking shape is
+    present>) return <a safe value>;` — plus one copy form, for the
+    assumption that a call leaves the caller's list untouched. The
+    safe value is the one the function's own doc contract states
+    where it states one, else a per-class default. Four classes
+    are offered no guard at all, with the reason recorded in the
+    module: their fix is a change to the computation itself
+    (padding a year, adding one to a month number, comparing month
+    and day for a birthday), not an early exit. Every other input
+    class the extractor can emit has a builder; a test reads the
+    extractor's own class list and fails the build if a class ever
+    lacks either a builder or a no-guard reason. Broke standard
+    probes and user-supplied inputs get guards built from the probe
+    kind and the shape of the value that broke.
+  - Deterministic and rule-based throughout: the same run always
+    produces the same suggestions, in the order the broke
+    assumptions first appear in the result.
+  - Nothing is ever written into the user's code. The module
+    imports no filesystem API; `buildGuardedSource` builds the
+    guarded copy as a new string in memory, the supplied source is
+    never altered, and applying a guard to real code is always the
+    reader's own edit.
+  - `verifyGuards(source, suggestions, cases)` re-runs the
+    identical cases — the very list that produced the original
+    result, passed through unchanged — against the guarded copy,
+    and an assumption flips to held only when every row testing it
+    held on that re-run. A guard that changes nothing, a guarded
+    copy the purity screen turns away, and a function whose
+    expression body has nowhere to put a guard line all leave the
+    assumption broke, reported as such. Guard lines use only
+    constructs the purity screen allows, so a guarded copy of a
+    testable function stays testable.
+  - `runWithGuards(source, options)` is the whole flow in one
+    call: battery, result, suggestions, guarded re-run and the
+    per-assumption verdicts. `suggestGuards(source, options)` is
+    the battery-plus-suggestions half, without verification.
+
 ## Repo connect — `src/connect/`
 
 - `connect.js` — what "connected" means for v1 (acceptance criteria
@@ -177,7 +225,10 @@ awareness, dead-code and literal handling, and the out-of-scope
 result; battery coverage of every extractor input class, standard
 probe applicability per parameter role, battery determinism, the
 cap, user-supplied inputs, and execution of the full battery
-through the runner onto the wall; discovery file classification, eligibility screening, determinism and exact reconciliation against the scan corpus, and repo connect's read-only behaviour; plus sandbox execution, realm
+through the runner onto the wall; guard coverage of every extractor input class, at most one
+one-line guard per broke assumption, suggestion determinism, the
+no-writes rule, identical-battery re-runs, and flips to held only
+where the re-run shows the guard working; discovery file classification, eligibility screening, determinism and exact reconciliation against the scan corpus, and repo connect's read-only behaviour; plus sandbox execution, realm
 isolation (no host reach, no argument mutation, no state between
 runs), the time limit, the memory limit, a never-settling promise,
 every purity rejection, wall rendering and escaping, the summary
