@@ -144,6 +144,26 @@ test("a fixture past the real function bound stops at 200, labelled partial, lis
   assert.equal(scan.reconciliation.ok, true);
 });
 
+test("a maxFunctions override above the ceiling is hard-clamped to 200 (S3b)", async () => {
+  const names = [];
+  const declarations = [];
+  for (let i = 0; i < 205; i += 1) {
+    names.push(`fn${i}`);
+    declarations.push(`function fn${i}(x) { return x + ${i}; }`);
+  }
+  const files = [{ path: "src/big.js", source:
+    `${declarations.join("\n")}\nmodule.exports = { ${names.join(", ")} };\n` }];
+  const scan = await scanTree(files, {
+    repo: "example/demo", sha: "abc123", maxFunctions: 500, batteryCap: 1, runner: FAST,
+  });
+  assert.equal(scan.bounds.maxFunctions, 200);
+  assert.equal(scan.counts.eligible, 205);
+  assert.equal(scan.counts.scanned, 200);
+  assert.equal(scan.counts.notScanned, 5);
+  assert.equal(scan.state, "partial");
+  assert.equal(scan.reconciliation.ok, true);
+});
+
 test("the file bound counts files beyond it as not walked and labels the scan partial", async () => {
   const files = [
     { path: "a.js", source: "function a(x) { return x; }\nmodule.exports = { a };\n" },
@@ -201,6 +221,31 @@ module.exports = { stamp, pickRandom };
   assert.equal(scan.counts.ineligible, 2);
   assert.ok(scan.ineligible.every((f) => typeof f.reason === "string" && f.reason.length > 0));
   assert.equal(scan.reconciliation.ok, true);
+});
+
+test("zero eligible in the walked portion is partial, not S6, when files were left unwalked", async () => {
+  const files = [
+    { path: "a.js", source: "function stamp() { return Date.now(); }\nmodule.exports = { stamp };\n" },
+    { path: "b.js", source: "function b(x) { return x; }\nmodule.exports = { b };\n" },
+  ];
+  // Only a.js (ineligible) is walked; b.js might hold eligible
+  // functions, so the S6 claim cannot be made about the repo.
+  const scan = await scanTree(files, {
+    repo: "example/demo", sha: "abc123", maxFiles: 1, runner: FAST,
+  });
+  assert.equal(scan.files.notWalked, 1);
+  assert.equal(scan.counts.eligible, 0);
+  assert.equal(scan.state, "partial");
+  assert.equal(scan.partial, true);
+  assert.equal(scan.complete, false);
+  assert.equal(scan.reconciliation.ok, true);
+
+  const noneWalked = await scanTree(files.slice(0, 1), {
+    repo: "example/demo", sha: "abc123", maxFiles: 0, runner: FAST,
+  });
+  assert.equal(noneWalked.files.notWalked, 1);
+  assert.equal(noneWalked.state, "partial");
+  assert.equal(noneWalked.complete, false);
 });
 
 test("re-running a scan at the same SHA reproduces the same result (S3e)", async () => {

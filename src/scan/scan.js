@@ -447,7 +447,7 @@ function buildExecutionSource(target, context) {
 //                   the bound can be exercised deterministically
 export async function scanTree(files, options = {}) {
   const maxFiles = Math.min(options.maxFiles ?? SCAN_LIMITS.maxFiles, SCAN_LIMITS.maxFiles);
-  const maxFunctions = options.maxFunctions ?? SCAN_LIMITS.maxFunctions;
+  const maxFunctions = Math.min(options.maxFunctions ?? SCAN_LIMITS.maxFunctions, SCAN_LIMITS.maxFunctions);
   const timeLimitMs = options.timeLimitMs ?? SCAN_LIMITS.timeLimitMs;
   const batteryCap = options.batteryCap ?? BATTERY_CAP;
   const now = options.now ?? Date.now;
@@ -604,7 +604,7 @@ export async function scanTree(files, options = {}) {
       `discovered ${counts.discovered} against eligible ${counts.eligible} + ineligible ${counts.ineligible}; ` +
       `eligible ${counts.eligible} against scanned ${counts.scanned} + not scanned ${counts.notScanned}. ` +
       "This scan is not a result and must not be shown as one.";
-  } else if (counts.eligible === 0) {
+  } else if (counts.eligible === 0 && filesNotWalked === 0) {
     state = "no testable functions found";
   } else if (stoppedEarly || counts.scanned === 0) {
     state = "partial";
