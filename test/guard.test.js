@@ -281,3 +281,129 @@ test("suggestForResult rejects a malformed result instead of guessing", () => {
   assert.throws(() => suggestForResult(GET_INITIALS, null), TypeError);
   assert.throws(() => suggestForResult(GET_INITIALS, { rows: "no" }), TypeError);
 });
+
+test("an object-valued boundary probe is offered no guard, not a condition that can never fire (B1)", async () => {
+  const run = await runWithGuards(READ_POSTCODE);
+  const boundaryId = "readPostcode:standard:user:boundary";
+  assert.deepEqual(
+    run.suggestions.suggestions.filter((s) => s.assumptionId === boundaryId),
+    [],
+    "the boundary row gets no suggestion: its breaking value is the object {id: 1}",
+  );
+  assert.ok(
+    !run.suggestions.suggestions.some((s) => s.guard === "if (user === 0) return undefined;"),
+    "no suggestion is the old === 0 fallback, which cannot match an object input",
+  );
+  const without = run.suggestions.withoutSuggestion.filter(
+    (entry) => entry.assumptionId === boundaryId,
+  );
+  assert.equal(without.length, 1);
+  assert.match(without[0].reason, /no guard offered/);
+  assert.equal(
+    run.suggestions.counts.broke,
+    run.suggestions.counts.suggested + run.suggestions.counts.withoutSuggestion,
+  );
+});
+
+test("a boundary probe whose breaking value is unknown is offered no guard (B1)", () => {
+  const id = "readPostcode:standard:user:boundary";
+  const result = {
+    functionName: "readPostcode",
+    rows: [{ caseId: id, assumption: "Standard battery: a boundary value for user", status: "broke" }],
+  };
+  // No battery supplied, so the breaking value is unknown: the
+  // suggester must not guess a condition for it.
+  const outcome = suggestForResult(READ_POSTCODE, result);
+  assert.deepEqual(outcome.suggestions, []);
+  assert.equal(outcome.withoutSuggestion.length, 1);
+  assert.match(outcome.withoutSuggestion[0].reason, /no guard offered/);
+});
+
+test("probe guards are built from the breaking value's shape, as a class (B1)", () => {
+  const outcomeFor = (source, functionName, param, probe, value) => {
+    const id = `${functionName}:standard:${param}:${probe}`;
+    const result = {
+      functionName,
+      rows: [{ caseId: id, assumption: "Standard battery probe", status: "broke" }],
+    };
+    const battery = { cases: [{ id, args: [value] }] };
+    return suggestForResult(source, result, { battery });
+  };
+  // A scalar boundary value still gets its exact-value guard: the
+  // fix removes guessed conditions, not real ones.
+  const scalar = outcomeFor(READ_POSTCODE, "readPostcode", "user", "boundary", 0);
+  assert.equal(scalar.suggestions.length, 1);
+  assert.equal(scalar.suggestions[0].guard, "if (user === 0) return undefined;");
+  // A unicode probe whose breaking value is an object gets no
+  // guard: the old string-only condition could never fire for it.
+  const unicodeObject = outcomeFor(
+    READ_POSTCODE, "readPostcode", "user", "unicode",
+    { address: { postcode: "héllo wörld 😀" } },
+  );
+  assert.deepEqual(unicodeObject.suggestions, []);
+  assert.equal(unicodeObject.withoutSuggestion.length, 1);
+  // A huge probe whose breaking value is a bounded number (a date
+  // probe's far-future timestamp) gets the exact-value guard, not
+  // a threshold the value itself does not clear.
+  const hugeNumber = outcomeFor(
+    "function stamp(t) { return t + 1; }", "stamp", "t", "huge", 253402300799999,
+  );
+  assert.equal(hugeNumber.suggestions.length, 1);
+  assert.equal(
+    hugeNumber.suggestions[0].guard,
+    "if (t === 253402300799999) return undefined;",
+  );
+});
+
+test("verification is per-suggestion: one guard cannot mask another (B2)", async () => {
+  const entry = entryFor(READ_POSTCODE, "missing-address");
+  const boundaryId = "readPostcode:standard:user:boundary";
+  const cases = [
+    { id: entry.id, assumption: entry.assumption, args: [{}] },
+    { id: boundaryId, assumption: "Standard battery: a boundary value for user", args: [{ id: 1 }] },
+  ];
+  const result = await runCases(READ_POSTCODE, cases);
+  assert.deepEqual(result.rows.map((r) => r.status), ["broke", "broke"]);
+  // The useless guard is supplied by hand here, as a caller could:
+  // B1 stops the suggester offering it, and this test proves the
+  // verifier itself also refuses to credit it — defence in depth
+  // against the same false-reassurance failure.
+  const suggestions = [
+    {
+      assumptionId: entry.id, assumption: entry.assumption,
+      guard: "if (!user || !user.address) return undefined;",
+    },
+    {
+      assumptionId: boundaryId, assumption: "Standard battery: a boundary value for user",
+      guard: "if (user === 0) return undefined;",
+    },
+  ];
+  const verification = await verifyGuards(READ_POSTCODE, suggestions, cases, { result });
+  assert.equal(verification.identicalCases, true);
+  const working = verification.verifications.find((v) => v.assumptionId === entry.id);
+  assert.equal(working.flipped, true, "the missing-address guard flips on its own");
+  const masked = verification.verifications.find((v) => v.assumptionId === boundaryId);
+  // In the combined run the boundary row held — the missing-address
+  // guard fired first for {id: 1} — and that combined outcome is
+  // still reported, as supplementary data only.
+  assert.equal(masked.combinedAfter, "held");
+  // The verdict itself comes from the isolated re-run, where the
+  // === 0 guard is the only guard present and the row still broke.
+  assert.equal(masked.after, "broke");
+  assert.equal(masked.flipped, false);
+});
+
+test("runWithGuards verdicts hold for each guard on its own", async () => {
+  const run = await runWithGuards(READ_POSTCODE);
+  const entry = entryFor(READ_POSTCODE, "missing-address");
+  const mine = run.verifications.find((v) => v.assumptionId === entry.id);
+  assert.equal(mine.before, "broke");
+  assert.equal(mine.after, "held");
+  assert.equal(mine.flipped, true);
+  // Every flipped verdict in the run is also held in isolation by
+  // construction; no verification is missing its combined outcome.
+  for (const verification of run.verifications) {
+    assert.ok("combinedAfter" in verification);
+    if (verification.flipped) assert.equal(verification.after, "held");
+  }
+});

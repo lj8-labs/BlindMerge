@@ -142,14 +142,22 @@ and the wall renders what comes back.
     reader's own edit.
   - `verifyGuards(source, suggestions, cases)` re-runs the
     identical cases — the very list that produced the original
-    result, passed through unchanged — against the guarded copy,
-    and an assumption flips to held only when every row testing it
-    held on that re-run. A guard that changes nothing, a guarded
-    copy the purity screen turns away, and a function whose
-    expression body has nowhere to put a guard line all leave the
-    assumption broke, reported as such. Guard lines use only
-    constructs the purity screen allows, so a guarded copy of a
-    testable function stays testable.
+    result, passed through unchanged — and each suggestion's
+    verdict comes from a re-run of a copy carrying only that
+    suggestion, so one guard can never be credited with a flip
+    another guard caused; the combined copy (every suggestion at
+    once) is still run and reported as `combinedAfter`, as
+    supplementary data only. An assumption flips to held only
+    when every row testing it held on its isolated re-run. A
+    guard that changes nothing, a guarded copy the purity screen
+    turns away, and a function whose expression body has nowhere
+    to put a guard line all leave the assumption broke, reported
+    as such. Guard lines use only constructs the purity screen
+    allows, so a guarded copy of a testable function stays
+    testable. Broke standard probes whose breaking value gives
+    no real guard condition — an object value, or no known value
+    — are reported with no suggestion rather than offered a
+    condition that cannot fire for the input that broke.
   - `runWithGuards(source, options)` is the whole flow in one
     call: battery, result, suggestions, guarded re-run and the
     per-assumption verdicts. `suggestGuards(source, options)` is

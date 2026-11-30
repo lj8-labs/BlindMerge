@@ -48,8 +48,13 @@
 //
 // Verification is deliberately strict. Re-running uses the identical
 // cases — the very list that produced the original result, passed
-// through unchanged — against the guarded copy, and an assumption
-// flips to held only when every row testing it held on that re-run.
+// through unchanged — and each suggestion's verdict comes from a
+// re-run of a copy carrying only that suggestion, so one guard can
+// never do another guard's work and mask it: an assumption flips to
+// held only when every row testing it held on that isolated re-run.
+// (The combined copy, carrying every suggestion at once, is still
+// built and run, and its per-assumption outcome is reported
+// alongside as supplementary data — it never decides a verdict.)
 // A guard that does not change the outcome, a guarded copy the
 // purity screen turns away, and a function whose expression body
 // has nowhere to put a guard line all leave the assumption broke,
@@ -315,6 +320,11 @@ const GUARDS = {
   "mutates-input": (ctx, entry) => {
     // The one copy-form guard: work on a copy, so the caller's list
     // is left as it was. A reassignment, not an early exit.
+    // Known limit (recorded in review): in the normal battery flow
+    // this class's case lands held, because the runner cannot
+    // observe caller-side mutation across the worker boundary, so
+    // this builder is reached when a caller-supplied result reports
+    // the row as broke rather than through the battery flow itself.
     const a = ctx.primary(entry, ["array"]);
     return a ? `${a} = [...${a}];` : null;
   },
@@ -615,34 +625,64 @@ export function noGuardReason(inputClass) {
 // from the battery case that ran.
 // ---------------------------------------------------------------------------
 
+// A probe guard is offered only when its condition is built from
+// the shape of the value that actually broke — or, for the two
+// probes whose kind alone fully defines the condition (null, and
+// an out-of-order list), from the probe kind itself. Where the
+// breaking value's shape gives no condition that would fire for
+// that value — an object value, a value of a shape the probe has
+// no branch for, or no known value at all (no battery supplied) —
+// this returns null and the row is reported as having no guard,
+// never a guessed condition such as `=== 0` that cannot match the
+// input that broke.
 function guardForProbe(param, probe, value) {
   switch (probe) {
     case "null":
+      // The probe kind itself is the condition: the breaking value
+      // is null by construction, whatever the battery says.
       return `if (${param} === null) return undefined;`;
     case "empty":
       if (Array.isArray(value)) return `if (Array.isArray(${param}) && ${param}.length === 0) return undefined;`;
       if (typeof value === "string") return `if (${param} === "") return undefined;`;
       if (value && typeof value === "object") return `if (${param} && typeof ${param} === "object" && Object.keys(${param}).length === 0) return undefined;`;
-      return `if (${param} === "" || (Array.isArray(${param}) && ${param}.length === 0)) return undefined;`;
+      return null;
     case "huge":
       if (typeof value === "string") return `if (typeof ${param} === "string" && ${param}.length > 100) return undefined;`;
       if (Array.isArray(value)) return `if (Array.isArray(${param}) && ${param}.length > 100) return undefined;`;
       if (value && typeof value === "object") return `if (${param} && typeof ${param} === "object" && Object.keys(${param}).length > 100) return undefined;`;
-      return `if (typeof ${param} === "number" && Math.abs(${param}) > 1e100) return undefined;`;
+      if (typeof value === "number") {
+        // The threshold form only where the breaking number itself
+        // clears it; a large-but-bounded number (a date probe's
+        // far-future timestamp, say) gets the exact-value form, so
+        // the offered condition always matches the breaking value.
+        return Math.abs(value) > 1e100
+          ? `if (typeof ${param} === "number" && Math.abs(${param}) > 1e100) return undefined;`
+          : `if (${param} === ${JSON.stringify(value)}) return undefined;`;
+      }
+      return null;
     case "unicode":
       if (Array.isArray(value)) return `if (Array.isArray(${param}) && ${param}.some((v) => typeof v === "string" && /[^\\x00-\\x7F]/.test(v))) return undefined;`;
-      return `if (typeof ${param} === "string" && /[^\\x00-\\x7F]/.test(${param})) return undefined;`;
+      if (typeof value === "string") return `if (typeof ${param} === "string" && /[^\\x00-\\x7F]/.test(${param})) return undefined;`;
+      return null;
     case "negative":
       if (Array.isArray(value)) return `if (Array.isArray(${param}) && ${param}.some((v) => typeof v === "number" && v < 0)) return undefined;`;
-      return `if (typeof ${param} === "number" && ${param} < 0) return undefined;`;
+      if (typeof value === "number") return `if (typeof ${param} === "number" && ${param} < 0) return undefined;`;
+      return null;
     case "out-of-order":
+      // As with null, the probe kind defines the shape: the
+      // breaking value is an out-of-order list by construction.
+      // Any other known shape gives no such condition.
+      if (value !== undefined && !Array.isArray(value)) return null;
       return `if (Array.isArray(${param}) && ${param}.some((v, i) => i > 0 && v < ${param}[i - 1])) return undefined;`;
     case "boundary":
       if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") {
         return `if (${param} === ${JSON.stringify(value)}) return undefined;`;
       }
-      if (Array.isArray(value)) return `if (Array.isArray(${param}) && ${param}.length === 1) return undefined;`;
-      return `if (${param} === 0) return undefined;`;
+      if (Array.isArray(value) && value.length === 1) return `if (Array.isArray(${param}) && ${param}.length === 1) return undefined;`;
+      // An object value, a list of any other length, or an unknown
+      // value gives no real condition: report no guard for the row
+      // instead of a condition that can never fire for it.
+      return null;
     default:
       return null;
   }
@@ -913,23 +953,41 @@ function groupStatus(result, assumptionId) {
   return rows.every((row) => row.status === "held") ? "held" : "broke";
 }
 
-// Re-run the identical cases against the guarded copy of a source
+// Re-run the identical cases against guarded copies of a source
 // and report, per suggestion, whether its assumption flipped.
 //
 // The cases are the very list that produced the original result:
-// they are passed to both runs unchanged, and this function checks
+// they are passed to every run unchanged, and this function checks
 // their signature (ids and arguments, in order) is the same after
-// the re-run as before it. An assumption flips only when it was
-// broke in the original result and every row testing it held on
-// the re-run; anything else — a guard that changes nothing, a
-// guarded copy the screen turns away, a skipped guard — leaves it
-// broke, and the report says so.
+// the re-runs as before them. That signature check covers the
+// passed list itself — it shows the list was not mutated during
+// the re-runs; it does not compare the cases against a separately
+// supplied original result, so a caller passing both is
+// responsible for the pair belonging together (runWithGuards
+// always passes a consistent pair). An assumption flips only when
+// it was broke in the original result and every row testing it
+// held on the re-run.
+//
+// Each suggestion's verdict is read from an ISOLATED re-run: a
+// guarded copy carrying only that one suggestion. Reading verdicts
+// off a single combined copy (every suggestion inserted at once)
+// would let one guard do another guard's work — a guard that never
+// fires for its own row could be credited with a flip caused
+// entirely by an earlier guard firing for the same input — and
+// each suggestion is a standalone line a reader pastes on its own,
+// so its verdict must hold for that guard itself. The combined
+// copy is still built and run once, and its per-assumption outcome
+// is reported on each verification as `combinedAfter` —
+// supplementary data only; it never decides `flipped`. Anything
+// else — a guard that changes nothing, a guarded copy the screen
+// turns away, a skipped guard — leaves the assumption broke, and
+// the report says so.
 //
 // options:
 //   result  the original runner result for these cases, when the
 //           caller already has it; without it, the original source
 //           is run against the cases first
-//   runner  sandbox limits passed through to both runs
+//   runner  sandbox limits passed through to every run
 export async function verifyGuards(source, suggestions, cases, options = {}) {
   if (!Array.isArray(cases)) throw new TypeError("cases must be a list");
   const signature = () => JSON.stringify(
@@ -948,35 +1006,51 @@ export async function verifyGuards(source, suggestions, cases, options = {}) {
         assumptionId: suggestion.assumptionId,
         before: groupStatus(before, suggestion.assumptionId),
         after: groupStatus(before, suggestion.assumptionId),
+        combinedAfter: groupStatus(before, suggestion.assumptionId),
         flipped: false,
       })),
     };
   }
   const after = await runCases(built.guardedSource, cases, options.runner ?? {});
   const skippedIds = new Set(built.skipped.map((entry) => entry.assumptionId));
+  const combinedStatus = (suggestion) => (skippedIds.has(suggestion.assumptionId)
+    ? groupStatus(before, suggestion.assumptionId)
+    : groupStatus(after, suggestion.assumptionId));
+  const verifications = [];
+  for (const suggestion of suggestions) {
+    const beforeStatus = groupStatus(before, suggestion.assumptionId);
+    let afterStatus = beforeStatus;
+    if (!skippedIds.has(suggestion.assumptionId)) {
+      // The isolated re-run: a copy carrying only this suggestion.
+      const isolated = buildGuardedSource(source, [suggestion]);
+      if (isolated.guardedSource && isolated.skipped.length === 0) {
+        const isolatedResult = await runCases(
+          isolated.guardedSource, cases, options.runner ?? {},
+        );
+        afterStatus = groupStatus(isolatedResult, suggestion.assumptionId);
+      }
+    }
+    verifications.push({
+      assumptionId: suggestion.assumptionId,
+      before: beforeStatus,
+      after: afterStatus,
+      combinedAfter: combinedStatus(suggestion),
+      flipped: beforeStatus === "broke" && afterStatus === "held",
+    });
+  }
   return {
     guardedSource: built.guardedSource,
     result: after,
     identicalCases: signature() === beforeSignature,
     skipped: built.skipped,
-    verifications: suggestions.map((suggestion) => {
-      const beforeStatus = groupStatus(before, suggestion.assumptionId);
-      const afterStatus = skippedIds.has(suggestion.assumptionId)
-        ? beforeStatus
-        : groupStatus(after, suggestion.assumptionId);
-      return {
-        assumptionId: suggestion.assumptionId,
-        before: beforeStatus,
-        after: afterStatus,
-        flipped: beforeStatus === "broke" && afterStatus === "held",
-      };
-    }),
+    verifications,
   };
 }
 
 // The whole flow in one call: generate the battery, run it, suggest
 // guards for what broke, and verify those guards by re-running the
-// identical battery against the guarded copy. Returns every stage,
+// identical battery against per-suggestion guarded copies (with the
+// combined copy run as supplementary data). Returns every stage,
 // so a caller can render the wall from the original result and the
 // verdicts from the verification without re-deriving anything.
 export async function runWithGuards(source, options = {}) {
