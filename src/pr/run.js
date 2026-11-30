@@ -86,6 +86,17 @@ export async function runPrCheck(prNumber, options = {}) {
     wallRef: checkRun
       ? "the full per-input results are in the Prove It check run's detail on this PR's Checks tab"
       : "the full per-input results are held with this run's record (the check run could not be posted — see the note below)",
+    // The note the wallRef above points at: without it the
+    // reference dangles, and the full-results statement has to
+    // say where the results actually are in this path — in this
+    // comment's own All results section, when one was produced.
+    extraNote: checkRun
+      ? null
+      : "the Prove It check run could not be posted for this head, so there is no check-run detail " +
+        "on the Checks tab for this run. " +
+        (result.checked.length > 0
+          ? "The full per-input results for this run are in the All results section above."
+          : "No per-input results were produced in this run."),
   });
   const signedBody = options.signature ? `${body}\n\n— ${options.signature}` : body;
   let comment = null;

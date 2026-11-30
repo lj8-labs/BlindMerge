@@ -161,12 +161,36 @@ export async function postCheckRun({ headSha, conclusion, output, detailsUrl }, 
     output: { title: output.title, summary: output.summary },
     ...(detailsUrl ? { details_url: detailsUrl } : {}),
   });
-  const completed = await request(fetchImpl, token, "PATCH",
-    `/repos/${repo}/check-runs/${created.id}`, {
-      status: "completed",
-      conclusion,
-      output: { title: output.title, summary: output.summary, text: output.text },
-    });
+  let completed;
+  try {
+    completed = await request(fetchImpl, token, "PATCH",
+      `/repos/${repo}/check-runs/${created.id}`, {
+        status: "completed",
+        conclusion,
+        output: { title: output.title, summary: output.summary, text: output.text },
+      });
+  } catch (err) {
+    // Recovery: a created run must not be left sitting in
+    // progress if completing it fails. Make one attempt to close
+    // it as neutral, stating plainly that the judged completion
+    // did not land — then still surface the original failure, so
+    // the caller never mistakes the recovery for the judged
+    // result and still posts the summary comment.
+    try {
+      await request(fetchImpl, token, "PATCH",
+        `/repos/${repo}/check-runs/${created.id}`, {
+          status: "completed",
+          conclusion: "neutral",
+          output: {
+            title: "Prove It — check run could not be completed as judged",
+            summary: "The check run was created but completing it with the judged result failed, " +
+              "so it has been closed as neutral rather than left in progress. " +
+              "The summary comment on the pull request carries the run's result.",
+          },
+        });
+    } catch { /* the original failure below is the one reported */ }
+    throw err;
+  }
   return { id: completed.id ?? created.id, htmlUrl: completed.html_url ?? created.html_url ?? null };
 }
 

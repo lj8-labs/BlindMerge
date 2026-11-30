@@ -29,10 +29,13 @@
 // Size: GitHub refuses a comment body over 65,536 characters and
 // check output fields over 65,535 — it does not trim them. Every
 // payload built here is held to a 60,000-character budget, trimmed
-// by a deterministic ladder that drops held-function detail first
-// and red-tile blocks next, and never drops the header, the
-// aggregate line, the totals table, the broke list's existence or
-// the not-checked list (see the check-run API spike).
+// by a deterministic ladder that drops held-function detail first,
+// red-tile blocks next, and then caps the all-results rows and the
+// not-checked entries (keeping each list's existence and its true
+// total), with a final line-dropping fallback like
+// buildCheckOutput's that guarantees the budget. The ladder never
+// drops the header, the aggregate line, the totals table or the
+// broke list's existence (see the check-run API spike).
 
 export const COMMENT_MARKER = "<!-- prove-it-pr-check -->";
 export const PAYLOAD_BUDGET = 60000;
@@ -53,10 +56,10 @@ export function checkTitle(result) {
     if (result.partial) return `Prove It — partial check: ${result.summaryLine.replace(/\.$/, "")}`;
     return "Prove It — couldn't test every changed function in this PR";
   }
-  const base = `Prove It — ${result.summaryLine.replace(/\.$/, "")}`;
-  return result.outcome === "failure"
-    ? `${base} · ${result.totals.assumptionsBroke} didn't hold`
-    : base;
+  // The summary line already ends in "N broke" on a failure, so
+  // the title does not append a second phrasing of the same count
+  // (card 47 §7.2's pattern is one or the other, not both).
+  return `Prove It — ${result.summaryLine.replace(/\.$/, "")}`;
 }
 
 function outcomeHeading(result) {
@@ -110,34 +113,45 @@ function brokeBlocks(result, cap) {
   return text;
 }
 
-function allResultsSection(result, includeHeldDetail) {
+function allResultsSection(result, includeHeldDetail, maxRows = Infinity) {
   const lines = [];
+  let totalRows = 0;
+  let shownRows = 0;
   for (const fn of result.checked) {
+    const rows = includeHeldDetail
+      ? fn.rows
+      : fn.rows.filter((row) => row.status !== "held");
+    totalRows += rows.length;
+    if (shownRows >= maxRows && rows.length > 0) continue;
     lines.push(`**\`${fn.name}\`** — \`${fn.file}\` — ${fn.summaryLine}`);
-    if (includeHeldDetail) {
-      for (const row of fn.rows) {
-        lines.push(`- ${row.status === "held" ? "Held" : "Didn't hold"}: ${row.assumption} — \`${row.input}\` → ${row.output}`);
-      }
-    } else {
-      for (const row of fn.rows) {
-        if (row.status !== "held") {
-          lines.push(`- Didn't hold: ${row.assumption} — \`${row.input}\` → ${row.output}`);
-        }
-      }
+    for (const row of rows) {
+      if (shownRows >= maxRows) break;
+      shownRows += 1;
+      lines.push(`- ${row.status === "held" ? "Held" : "Didn't hold"}: ${row.assumption} — \`${row.input}\` → ${row.output}`);
     }
+  }
+  if (lines.length === 0 && totalRows === 0) return null;
+  if (totalRows > shownRows) {
+    lines.push(`- … ${totalRows - shownRows} more result rows trimmed to fit the comment size limit. ` +
+      `The totals above are for the full run (${totalRows} result rows in total); the full results referenced below have all of them.`);
   }
   if (lines.length === 0) return null;
   return `<details>\n<summary>All results — every function, every assumption</summary>\n\n` +
     `${lines.join("\n")}\n\n</details>`;
 }
 
-function notCheckedSection(result) {
+function notCheckedSection(result, maxEntries = Infinity) {
   if (result.notChecked.length === 0) return null;
-  const lines = result.notChecked.map((entry) => {
+  const shown = result.notChecked.slice(0, maxEntries);
+  const lines = shown.map((entry) => {
     const moved = entry.toFile ? ` (to \`${entry.toFile}\`)` : "";
     const detail = entry.detail ? ` — ${entry.detail}` : "";
     return `- \`${entry.name}\` — \`${entry.file}\`${moved}: ${entry.reason}${detail}`;
   });
+  if (result.notChecked.length > shown.length) {
+    lines.push(`- … ${result.notChecked.length - shown.length} more entries trimmed to fit the comment size limit. ` +
+      `${result.notChecked.length} entries were not checked in total; the full results referenced below have all of them.`);
+  }
   return `### Not checked in this PR\n\n${lines.join("\n")}`;
 }
 
@@ -153,6 +167,9 @@ function boundsSection(result) {
 //   headSha    the PR head SHA this body describes (P12/M1)
 //   wallRef    a link or plain statement for the full results (M7)
 //   brokeCap   red-tile blocks to include before the size ladder
+//   extraNote  a plain note placed after the full-results line,
+//              for a fact the line itself refers to (for example
+//              that the check run could not be posted)
 // The body always carries COMMENT_MARKER so the integration can
 // find its one comment again and update it in place.
 export function renderPrComment(result, options = {}) {
@@ -160,7 +177,8 @@ export function renderPrComment(result, options = {}) {
   const wallRef = options.wallRef ??
     "the full per-input results are in the Prove It check run's detail on this PR's Checks tab, " +
     "and the same run renders as a wall with `tools/run-pr-check.js`";
-  const build = ({ brokeCap, includeHeldDetail }) => {
+  const extraNote = options.extraNote ?? null;
+  const build = ({ brokeCap, includeHeldDetail, maxAllRows = Infinity, maxNotChecked = Infinity }) => {
     const parts = [
       `${COMMENT_MARKER}\n## Prove It — PR check${result.partial ? " (partial)" : ""}`,
       `Head: \`${headSha}\` · Check conclusion: ${result.conclusion} (GitHub check vocabulary)\n\n${outcomeHeading(result)}`,
@@ -175,31 +193,52 @@ export function renderPrComment(result, options = {}) {
     } else if (broke) {
       parts.push(broke);
     }
-    const all = allResultsSection(result, includeHeldDetail);
+    const all = allResultsSection(result, includeHeldDetail, maxAllRows);
     if (all) parts.push(all);
-    const notChecked = notCheckedSection(result);
+    const notChecked = notCheckedSection(result, maxNotChecked);
     if (notChecked) parts.push(notChecked);
     const bounds = boundsSection(result);
     if (bounds) parts.push(bounds);
     parts.push(`Full results: ${wallRef}.`);
+    if (extraNote) parts.push(`Note: ${extraNote}`);
     parts.push(`---\n${DISCLAIMER}`);
     return parts.join("\n\n");
   };
 
   // Deterministic size ladder: full detail, then no held-row
-  // detail, then fewer red-tile blocks, then none — the header,
-  // aggregate, table and not-checked list are never dropped.
+  // detail, then fewer red-tile blocks, then none, then capped
+  // all-results rows and not-checked entries (each list keeps its
+  // existence and its true total). The header, aggregate, table
+  // and broke list's existence are never dropped by the ladder.
   const ladder = [
     { brokeCap: options.brokeCap ?? BROKE_BLOCK_CAP, includeHeldDetail: true },
     { brokeCap: options.brokeCap ?? BROKE_BLOCK_CAP, includeHeldDetail: false },
     { brokeCap: 3, includeHeldDetail: false },
     { brokeCap: 0, includeHeldDetail: false },
+    { brokeCap: 0, includeHeldDetail: false, maxAllRows: 100, maxNotChecked: 100 },
+    { brokeCap: 0, includeHeldDetail: false, maxAllRows: 25, maxNotChecked: 25 },
+    { brokeCap: 0, includeHeldDetail: false, maxAllRows: 0, maxNotChecked: 0 },
   ];
   for (const step of ladder) {
     const body = build(step);
     if (body.length <= PAYLOAD_BUDGET) return body;
   }
-  return build(ladder[ladder.length - 1]);
+  // Last-resort trim, the equivalent of buildCheckOutput's:
+  // drop whole trailing lines until the body fits. The header,
+  // aggregate line and totals sit at the top, so the true totals
+  // survive; the trim itself is stated in the body.
+  const body = build(ladder[ladder.length - 1]);
+  const trimNote = "…the remaining detail was trimmed to fit the comment size limit; the totals above are for the full run.";
+  const lines = body.split("\n");
+  const kept = [];
+  let length = 0;
+  for (const line of lines) {
+    if (length + line.length + 1 + trimNote.length + 1 > PAYLOAD_BUDGET) break;
+    kept.push(line);
+    length += line.length + 1;
+  }
+  kept.push(trimNote);
+  return kept.join("\n");
 }
 
 // Build the check run's output object: title (P8), a short summary

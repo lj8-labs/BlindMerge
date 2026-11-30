@@ -240,7 +240,10 @@ test("the comment for a partial check is labelled partial in its header (M6)", a
 
 test("check titles use the aggregate phrasing, or a plain no-verdict statement (P8)", async () => {
   const fail = (await checkPair(BASE, HEAD_FAIL)).result;
-  assert.match(checkTitle(fail), /^Prove It — tested against \d+ inputs, \d+ of \d+ assumptions held, \d+ broke · \d+ didn't hold$/);
+  // One phrasing of the broke count, not both: the summary line
+  // already ends in "N broke" (card 47 §7.2 is either/or).
+  assert.match(checkTitle(fail), /^Prove It — tested against \d+ inputs, \d+ of \d+ assumptions held, \d+ broke$/);
+  assert.ok(!checkTitle(fail).includes("didn't hold"));
   const pass = (await checkPair(BASE, HEAD_PASS)).result;
   assert.match(checkTitle(pass), /^Prove It — tested against \d+ inputs, \d+ assumptions held$/);
   const none = (await checkPair(
@@ -268,6 +271,80 @@ test("no rendered comment or check output upgrades a count into a claim", async 
       }
     }
   }
+});
+
+test("the comment budget holds at bound scale: 50 checked functions and a 600-entry not-checked list", () => {
+  // Synthetic bound-scale result, in the shape check.js returns —
+  // the probes Reviewer ran on the previous head (50 functions x
+  // 10/15 broke inputs, and a 600-entry not-checked list) all
+  // produced bodies over GitHub's 65,536-character refusal limit.
+  const makeResult = (inputsPerFn, notCheckedCount) => {
+    const checked = [];
+    let totalBroke = 0;
+    for (let f = 0; f < 50; f += 1) {
+      const rows = [];
+      const broke = [];
+      for (let i = 0; i < inputsPerFn; i += 1) {
+        const row = {
+          caseId: `a${i}`, assumption: `returns a value for assumption number ${i} without throwing`,
+          input: `fn${f}(${i}, "a fairly long input value designed to break things", [1, 2, 3])`,
+          status: "broke", outcome: "threw", output: "threw TypeError: cannot read a property of undefined",
+        };
+        rows.push(row);
+        broke.push({ assumptionId: row.caseId, assumption: row.assumption, input: row.input, output: row.output, outcome: row.outcome, guard: null });
+        totalBroke += 1;
+      }
+      checked.push({
+        name: `fn${f}`, file: `src/module-${f}.js`, line: f + 1,
+        summary: { inputs: inputsPerFn, assumptionsTested: inputsPerFn, assumptionsHeld: 0, assumptionsBroke: inputsPerFn },
+        summaryLine: `tested against ${inputsPerFn} inputs, 0 of ${inputsPerFn} assumptions held, ${inputsPerFn} broke.`,
+        broke, rows,
+      });
+    }
+    const notChecked = Array.from({ length: notCheckedCount }, (_, i) => ({
+      name: `unchecked${i}`, file: `src/other-${i}.js`, line: i + 1,
+      reason: "not checked — PR check bound reached", kind: "bound",
+      detail: "a plain-language detail explaining why this particular function was not checked in this run",
+    }));
+    const totals = {
+      inputs: 50 * inputsPerFn, assumptionsTested: 50 * inputsPerFn,
+      assumptionsHeld: 0, assumptionsBroke: totalBroke,
+    };
+    return {
+      outcome: "failure", conclusion: "failure", outcomeReason: null, partial: notCheckedCount > 0,
+      totals,
+      summaryLine: `tested against ${totals.inputs} inputs, 0 of ${totals.assumptionsTested} assumptions held, ${totalBroke} broke.`,
+      checked, notChecked,
+      reconciliation: { changed: 50 + notCheckedCount, checked: 50, notChecked: notCheckedCount, ok: true },
+      bounds: { maxChangedFunctions: 50, batteryCap: 20 },
+    };
+  };
+  for (const [inputsPerFn, notCheckedCount] of [[10, 0], [15, 0], [10, 600]]) {
+    const result = makeResult(inputsPerFn, notCheckedCount);
+    const body = renderPrComment(result, { headSha: "boundsha" });
+    assert.ok(body.length <= PAYLOAD_BUDGET,
+      `body of ${body.length} chars exceeds the ${PAYLOAD_BUDGET} budget (${inputsPerFn} inputs/fn, ${notCheckedCount} not-checked)`);
+    // The true totals survive every trim.
+    assert.ok(body.includes(`Tested against ${result.totals.inputs} inputs across 50 changed functions`));
+    assert.ok(body.includes(`${result.totals.assumptionsBroke} didn't hold`));
+    assert.ok(body.includes("## Prove It — PR check"));
+    if (notCheckedCount > 0) {
+      assert.ok(body.includes("### Not checked in this PR"));
+      assert.ok(body.includes(`${notCheckedCount} entries were not checked in total`));
+    }
+  }
+});
+
+test("an extra note renders after the full-results line it is referred to", async () => {
+  const { result } = await checkPair(BASE, HEAD_FAIL);
+  const body = renderPrComment(result, {
+    headSha: "h",
+    wallRef: "the results are held with this run's record (see the note below)",
+    extraNote: "the check run could not be posted for this head.",
+  });
+  const fullResultsAt = body.indexOf("Full results:");
+  const noteAt = body.indexOf("Note: the check run could not be posted");
+  assert.ok(fullResultsAt >= 0 && noteAt > fullResultsAt);
 });
 
 // ---------------------------------------------------------------------------
@@ -301,6 +378,30 @@ test("a check run is one run: created in progress, then completed with the judge
   assert.equal(fetchImpl.calls[0].body.head_sha, "abc");
   assert.equal(fetchImpl.calls[1].body.status, "completed");
   assert.equal(fetchImpl.calls[1].body.conclusion, "failure");
+});
+
+test("a failed completing PATCH closes the created run as neutral, then still reports the failure", async () => {
+  let patchAttempts = 0;
+  const fetchImpl = recordingFetch(async (url, options) => {
+    if (url.endsWith("/check-runs") && options.method === "POST") return okJson({ id: 78 }, 201);
+    if (url.includes("/check-runs/78") && options.method === "PATCH") {
+      patchAttempts += 1;
+      if (patchAttempts === 1) return { ok: false, status: 500, json: async () => ({ message: "boom" }) };
+      return okJson({ id: 78 });
+    }
+    throw new Error(`unexpected ${url}`);
+  });
+  await assert.rejects(
+    () => postCheckRun({
+      headSha: "abc", conclusion: "failure",
+      output: { title: "t", summary: "s", text: "x" },
+    }, { token: "t", fetchImpl, allowRepo: "lj8-labs/prove-it" }),
+    /PATCH .* failed/);
+  // Create + failed completion + one recovery PATCH, which closes
+  // the run as completed/neutral rather than leaving it in progress.
+  assert.equal(fetchImpl.calls.length, 3);
+  assert.equal(fetchImpl.calls[2].body.status, "completed");
+  assert.equal(fetchImpl.calls[2].body.conclusion, "neutral");
 });
 
 test("the summary comment is created once and updated in place on a re-push (P12)", async () => {
