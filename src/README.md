@@ -277,6 +277,76 @@ and the wall renders what comes back.
   tiles in live, function by function, with filter chips, search
   and the failures-first / file-order sort from the design draft.
 
+## PR integration — `src/pr/`
+
+- `changed.js` — what counts as a changed function (acceptance
+  criteria §5.1 P3): a named function whose definition — signature
+  or body — was added or modified in the PR diff, compared on the
+  function's own source text as discovery slices it. A function in
+  a changed file whose definition did not change is not changed
+  and is not re-checked; a deleted function is listed as removed,
+  never counted as tested; a function that moved files with an
+  identical definition is listed as moved and not checked.
+  `changedFilesBetween` derives the same changed-file list from
+  two local trees, for fixtures.
+- `check.js` — the proof check itself (§5.2/§5.3). Each changed
+  eligible function is run through the full engine — extractor,
+  battery, sandbox, in the scan's own execution context — and the
+  outcome is judged by deterministic rule only: PASS (GitHub
+  conclusion `success`) when at least one changed function was
+  fully checked and every assumption held; FAIL (`failure`) when
+  any checked function has a broke assumption, a sandbox timeout
+  on a battery input included; NO VERDICT (`neutral`) when nothing
+  testable changed, when the tooling could not complete the
+  check, or when the bound of 50 checked changed functions left
+  functions unexamined and nothing already failed — a partial
+  check never passes, an error is never a pass, and an error in
+  the tooling is never reported as a failure of the code. Guard
+  suggestions (card 36) are attached to broke assumptions as text
+  only. The result reconciles exactly: changed functions =
+  checked + not checked, each not-checked entry with its reason.
+- `comment.js` — the summary comment (§6, M1–M8) and the check
+  run's output (P8), in that order: header with the head SHA and
+  the outcome, the aggregate line in the permitted phrasing, the
+  per-function table and every broke assumption's breaking input
+  and outcome (red blocks capped at 10), guard suggestions, the
+  not-checked list, the bounds notice when a bound was hit, and a
+  reference to the full per-input results in the check run's
+  detail text. Every payload is held to a 60,000-character budget
+  (GitHub refuses, rather than trims, anything over its caps) and
+  trimmed by a fixed ladder that never drops the header, the
+  aggregate, the totals or the not-checked list. One stated
+  difference from Design & Growth's card 47 draft: the criteria's
+  §6.1 requires a comment for all three demonstration outcomes,
+  so a nothing-testable PR still gets the comment, stating why,
+  where the draft's default there was no comment.
+- `github.js` — the only GitHub writes in the PR path, and the
+  only writes v1 permits (§5.4 P11): one check run per head SHA
+  (created in progress, then completed with the judged
+  conclusion — never left incomplete) and one summary comment per
+  PR, found again by its marker and updated in place on re-runs,
+  never reposted. Everything else is a GET under the app-token
+  identity the caller supplies. The only repo it will act on is
+  `lj8-labs/prove-it`; any other repo is refused before any
+  request. Creating a check run needs the app's checks
+  permission; a refusal is reported in plain language and never
+  routed around through another identity.
+- `run.js` — the end-to-end run: read the PR, its changed files
+  and the JavaScript trees at its base and head SHAs, check the
+  changed functions, post the check and the comment. A failure in
+  the reads or the engine still completes the check as NO VERDICT
+  with the reason stated; a refused check creation is reported to
+  the caller while the comment is still attempted.
+- `tools/run-pr-check.js <pr-number> [--dry-run]` runs that flow
+  against a real PR of this repo under the lj8-builder app token
+  (`PROVE_IT_GITHUB_TOKEN`); the dry run prints the outcome and
+  the comment it would post, without any write. The demonstration
+  set (§6.1) — a broke-assumption PR failing, an all-held PR
+  passing, a nothing-testable PR returning no verdict, and a
+  re-push updating the single comment — is exercised end-to-end
+  in `test/pr.test.js` over an injected GitHub API, and the same
+  flow is what posts to real PRs of this repo.
+
 ## Tests
 
 `npm test` covers: extractor output shape, determinism, guard
@@ -292,4 +362,9 @@ isolation (no host reach, no argument mutation, no state between
 runs), the time limit, the memory limit, a never-settling promise,
 every purity rejection, wall rendering and escaping, the summary
 phrasing, and a scan of every file in this change against the
-language rule.
+language rule; plus the PR integration — changed-function
+detection, the three check outcomes and the bound that caps a
+partial check, the summary comment's required contents, the two
+permitted writes with the comment updated in place, and an
+end-to-end run of all three outcomes plus a re-push over an
+injected GitHub API.
