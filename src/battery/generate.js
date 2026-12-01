@@ -780,7 +780,8 @@ function fallbackArgs(ctx, entry) {
 //   cap          maximum number of cases (default BATTERY_CAP)
 //   customInputs a list of argument lists supplied by the user; each
 //                becomes one case, ordered after the targeted cases
-//                and before the standard battery
+//                and before the standard battery — unless an earlier
+//                case already runs that exact call (see below)
 //
 // Returns the battery object described at the top of this file. For a
 // function the extractor turns away, the battery is empty and carries
@@ -829,19 +830,34 @@ export function generateBattery(source, options = {}) {
     });
   }
 
-  const custom = customInputs.map((input, index) => ({
-    id: `${functionName}:custom:${index + 1}`,
-    assumption: "User-supplied input",
-    args: [...input],
-    kind: "custom",
-  }));
+  // No call runs twice in one battery, whichever kind of case
+  // supplies it first: the count the wall reports is a count of
+  // distinct calls, so a user input whose args an earlier case
+  // already runs adds no case. A targeted case keeps its place
+  // over a repeating user input — it carries the assumption the
+  // input was designed to break, where the user case would only
+  // repeat the call under a plainer label — and a repeated user
+  // input keeps only its first case.
+  const seenArgs = new Set(
+    targeted.map((testCase) => argsToJson(testCase.args)),
+  );
+  const custom = [];
+  for (const input of customInputs) {
+    const args = [...input];
+    const signature = argsToJson(args);
+    if (seenArgs.has(signature)) continue;
+    seenArgs.add(signature);
+    custom.push({
+      id: `${functionName}:custom:${custom.length + 1}`,
+      assumption: "User-supplied input",
+      args,
+      kind: "custom",
+    });
+  }
 
   // The standard battery, skipping any case whose args an earlier
-  // case already supplies under a different id: the targeted case
+  // case already supplies under a different id: the earlier case
   // already runs that exact call.
-  const seenArgs = new Set(
-    [...targeted, ...custom].map((testCase) => argsToJson(testCase.args)),
-  );
   const standard = [];
   descriptors.forEach((descriptor, paramIndex) => {
     for (const kind of STANDARD_KINDS) {

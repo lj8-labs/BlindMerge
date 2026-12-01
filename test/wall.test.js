@@ -514,8 +514,10 @@ module.exports = { sumPrices };
   // not a list it can walk, so the new tile did not hold, the
   // function's N grows by one, and the scan totals follow as
   // plain sums. (An input the battery already runs — [null], say —
-  // would not grow N: the battery never runs the same call twice,
-  // so the custom case takes that case's place instead.)
+  // would not grow N: the battery never runs the same call twice.
+  // A repeat of a standard probe gives up the probe's place to the
+  // custom case; a repeat of a targeted case or of an earlier
+  // custom input adds no case at all.)
   const added = await actions.addOwnInput(ref, [{}]);
   assert.equal(added.ok, true);
   const customRow = added.fn.rows.find((r) => r.caseId === "sumPrices:custom:1");
@@ -537,6 +539,18 @@ module.exports = { sumPrices };
   const text = actions.copyResult(ref);
   assert.ok(text.includes("sumPrices({})"));
   assert.ok(text.includes("User-supplied input"));
+
+  // Adding the same input a second time runs nothing new: the
+  // battery never runs the same call twice, so N does not grow
+  // again, there is still exactly one custom tile, and the scan
+  // totals stay where the first add put them — the count remains
+  // a count of distinct calls.
+  const repeated = await actions.addOwnInput(ref, [{}]);
+  assert.equal(repeated.ok, true);
+  assert.equal(repeated.fn.summary.inputs, before.summary.inputs + 1);
+  assert.equal(
+    repeated.fn.rows.filter((r) => r.caseId.startsWith("sumPrices:custom:")).length, 1);
+  assert.equal(actions.scan.totals.inputs, scan.totals.inputs + 1);
 
   // The updated scan still renders, with the new tile on the wall.
   const html = renderScanWall(actions.scan);

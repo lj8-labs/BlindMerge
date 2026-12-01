@@ -98,7 +98,10 @@ and the wall renders what comes back.
     cases are ordered first so the cap holds back standard probes,
     never an assumption's only breaking input.
   - `options.customInputs` is a list of argument lists supplied by
-    the user; each becomes a case ordered after the targeted cases.
+    the user; each becomes a case ordered after the targeted cases,
+    unless an earlier case already runs that exact call — no call
+    runs twice in one battery, so the reported count is a count of
+    distinct calls.
   - Cases carry no expected values: pass/fail judgement stays with
     the runner's existing rule. Date-role parameters are supplied
     as fixed millisecond timestamps, the only date form that
