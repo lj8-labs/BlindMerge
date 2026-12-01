@@ -9,17 +9,25 @@
 // counts, the live (pending) tile state, and the language rule on
 // everything the wall renders. One test renders a real scanTree
 // result end to end, so the wall is checked against the shape the
-// merged scan orchestration (card 50) actually produces.
+// merged scan orchestration (card 50) actually produces. The last
+// section covers the §6.7 per-function actions (card 56): their
+// rendering, the copy-result text, the own-input parsing, and the
+// single-function re-run wiring exercised end to end against a
+// real scanTree result.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
   skipReasonFor, notScannedLine, wallEntries, filterCounts, buildGroups,
-  renderScanTile, renderScanFunction, renderScanSummary, renderFilterChips,
-  renderScanWall,
+  renderScanTile, renderScanFunction, renderFunctionActions, renderScanSummary,
+  renderFilterChips, renderScanWall,
 } from "../src/wall/scan-wall.js";
 import * as copy from "../src/wall/copy.js";
+import {
+  functionKey, findScannedFunction, parseOwnInput, copyResultText,
+  applyFunctionResult, createWallActions,
+} from "../src/wall/actions.js";
 import { scanTree } from "../src/scan/scan.js";
 
 // Rendered HTML escapes apostrophes and quotes (render.js's
@@ -152,11 +160,12 @@ test("everything held: the mandatory follow-on line renders and held functions s
   scan.totals = { inputs: 1, assumptionsTested: 1, assumptionsHeld: 1, assumptionsBroke: 0 };
   const html = plain(renderScanWall(scan));
   assert.ok(html.includes("Every assumption in this run held."));
+  // The mandatory caution is verbatim, and the follow-on's final
+  // sentence — held back in PR #9 until the §6.7 per-function
+  // actions existed — is restored now that they have landed
+  // (card 56): the invitation is rendered because it is true.
   assert.ok(html.includes(
-    "That means these functions survived this battery. It doesn't mean they handle every possible input — only the 1 that were run."));
-  // The §5.4 follow-on must not invite adding your own inputs until
-  // the §6.7 per-function actions exist (PR #9 nitpick round).
-  assert.ok(!html.includes("Add your own inputs"));
+    "That means these functions survived this battery. It doesn't mean they handle every possible input — only the 1 that were run. Add your own inputs on any function to push it harder."));
   assert.ok(!html.includes('data-status="held" open'));
 });
 
@@ -391,4 +400,150 @@ module.exports = { add, stamp };
   assert.ok(html.includes(
     `${scan.counts.scanned} function tested · ${scan.counts.ineligible} skipped · ${scan.counts.notScanned} not yet tested`));
   assert.ok(html.includes("not JavaScript: 1"));
+});
+
+// ---------------------------------------------------------------------------
+// Per-function actions (card 56, design §6.7)
+// ---------------------------------------------------------------------------
+
+test("every scanned function renders the three §6.7 actions and the own-input field", () => {
+  const html = plain(renderScanWall(workedExampleScan()));
+  assert.ok(html.includes('data-actions-for="src/checkout.js::calculateTotal::14"'));
+  assert.ok(html.includes('<button type="button" data-action="add-input">Add your own input</button>'));
+  assert.ok(html.includes('<button type="button" data-action="retest">Re-test this function</button>'));
+  assert.ok(html.includes('<button type="button" data-action="copy-result">Copy result</button>'));
+  assert.ok(html.includes('data-own-input-for="src/checkout.js::calculateTotal::14"'));
+  assert.ok(html.includes(copy.OWN_INPUT_PLACEHOLDER));
+  assert.ok(html.includes(copy.OWN_INPUT_RUN));
+});
+
+test("skipped and not-yet-tested rows carry no actions, and neither does the pending wall", () => {
+  const html = renderScanWall(mixedScan());
+  // Only the two scanned functions get an actions block.
+  assert.equal(html.match(/data-actions-for=/g).length, 2);
+  assert.ok(!html.includes('data-actions-for="src/api.js::fetchPrice::2"'));
+  assert.ok(!html.includes('data-actions-for="src/zzz.js::slowTotal::40"'));
+  const pending = renderScanWall(workedExampleScan(), { pending: true });
+  assert.ok(!pending.includes("data-actions-for="));
+});
+
+test("an own input is a JSON list of arguments, and nothing else (§6.7)", () => {
+  assert.deepEqual(parseOwnInput("[null, 10]"), { ok: true, args: [null, 10] });
+  assert.deepEqual(parseOwnInput("[]"), { ok: true, args: [] });
+  assert.deepEqual(parseOwnInput('[[1, 2], {"a": 1}]'), { ok: true, args: [[1, 2], { a: 1 }] });
+  assert.deepEqual(parseOwnInput("null"), { ok: false });
+  assert.deepEqual(parseOwnInput("10"), { ok: false });
+  assert.deepEqual(parseOwnInput("{not json"), { ok: false });
+  assert.deepEqual(parseOwnInput(""), { ok: false });
+});
+
+test("copy result: the function's summary sentence plus its red tiles (§6.7)", () => {
+  const fn = workedExampleScan().scanned[0];
+  fn.rows = fn.rows.map((r) =>
+    r.status === "broke" && r.input.includes("null")
+      ? { ...r, guard: "if (!Array.isArray(items)) return 0;" }
+      : r);
+  const text = copyResultText(fn);
+  assert.ok(text.startsWith(
+    "calculateTotal — tested against 15 inputs, 12 assumptions held · 3 didn't hold"));
+  assert.ok(text.includes("Didn't hold:"));
+  assert.ok(text.includes("- Assumes items is always a list, never null"));
+  assert.ok(text.includes(
+    "  Input: calculateTotal(null, 10) → threw TypeError: items is not iterable"));
+  assert.ok(text.includes("  Suggested guard: if (!Array.isArray(items)) return 0;"));
+  // Held tiles are not in the sharing text — the counts carry them.
+  assert.ok(!text.includes("Assumption 1"));
+});
+
+test("copy result for a fully held function is its summary sentence alone", () => {
+  const fn = scannedFn({
+    name: "addDays", file: "src/dates.js", line: 2,
+    held: [["Assumes a zero count returns the day", "addDays(4, 0)", "4"]], broke: [],
+  });
+  assert.equal(copyResultText(fn), "addDays — tested against 1 inputs, 1 assumption held");
+});
+
+test("applyFunctionResult swaps one entry and recomputes the totals as plain sums", () => {
+  const scan = mixedScan();
+  const replacement = scannedFn({
+    name: "addDays", file: "src/aaa.js", line: 5,
+    held: [
+      ["Assumes a zero count returns the day", "addDays(4, 0)", "4"],
+      ["User-supplied input", "addDays(4, 2)", "6"],
+    ],
+    broke: [],
+  });
+  const next = applyFunctionResult(scan, replacement);
+  assert.equal(next.scanned.find((f) => f.name === "addDays").summary.inputs, 2);
+  assert.deepEqual(next.totals, { inputs: 4, assumptionsTested: 4, assumptionsHeld: 3, assumptionsBroke: 1 });
+  assert.equal(next.summaryLine, "tested against 4 inputs, 3 of 4 assumptions held, 1 broke.");
+  // The scan handed in is not mutated.
+  assert.equal(scan.scanned.find((f) => f.name === "addDays").summary.inputs, 1);
+  assert.equal(scan.totals.inputs, 3);
+});
+
+test("the actions end to end: re-test reproduces, an added input lands as a tile, copy carries it", async () => {
+  const tree = [
+    { path: "src/prices.js", source: `
+function sumPrices(items) {
+  let total = 0;
+  for (const item of items) total += item.price;
+  return total;
+}
+module.exports = { sumPrices };
+` },
+  ];
+  const scan = await scanTree(tree, { repo: "example/demo", sha: "abc123", runner: { timeoutMs: 400 } });
+  assert.equal(scan.state, "complete");
+  const before = scan.scanned.find((f) => f.name === "sumPrices");
+  assert.ok(before, "sumPrices was scanned");
+  const ref = { file: before.file, name: before.name, line: before.line };
+  assert.equal(functionKey(ref), "src/prices.js::sumPrices::2");
+  assert.equal(findScannedFunction(scan, ref), before);
+
+  const actions = createWallActions(tree, scan, { runner: { timeoutMs: 400 } });
+
+  // Re-test with nothing added: the identical battery reproduces
+  // the identical result (S3e), and the scan totals do not move.
+  const retest = await actions.retestFunction(ref);
+  assert.equal(retest.ok, true);
+  assert.deepEqual(retest.fn.summary, before.summary);
+  assert.deepEqual(actions.scan.totals, scan.totals);
+
+  // Add an input the function cannot handle: a plain object is
+  // not a list it can walk, so the new tile did not hold, the
+  // function's N grows by one, and the scan totals follow as
+  // plain sums. (An input the battery already runs — [null], say —
+  // would not grow N: the battery never runs the same call twice,
+  // so the custom case takes that case's place instead.)
+  const added = await actions.addOwnInput(ref, [{}]);
+  assert.equal(added.ok, true);
+  const customRow = added.fn.rows.find((r) => r.caseId === "sumPrices:custom:1");
+  assert.ok(customRow, "the added input landed as a tile");
+  assert.equal(customRow.assumption, "User-supplied input");
+  assert.equal(customRow.input, "sumPrices({})");
+  assert.equal(customRow.status, "broke");
+  assert.equal(added.fn.summary.inputs, before.summary.inputs + 1);
+  assert.equal(actions.scan.totals.inputs, scan.totals.inputs + 1);
+  assert.deepEqual(actions.customInputs(ref), [[{}]]);
+  // The scan handed in was never mutated.
+  assert.equal(scan.scanned.find((f) => f.name === "sumPrices").rows.length, before.rows.length);
+
+  // A later re-test keeps the user input — the battery plus the
+  // added inputs — and the copy text carries the new tile.
+  const again = await actions.retestFunction(ref);
+  assert.equal(again.ok, true);
+  assert.ok(again.fn.rows.some((r) => r.caseId === "sumPrices:custom:1"));
+  const text = actions.copyResult(ref);
+  assert.ok(text.includes("sumPrices({})"));
+  assert.ok(text.includes("User-supplied input"));
+
+  // The updated scan still renders, with the new tile on the wall.
+  const html = renderScanWall(actions.scan);
+  assert.ok(html.includes("sumPrices({})"));
+
+  // Functions with no result in this scan have no actions to run.
+  const missing = { file: "src/prices.js", name: "nope", line: 99 };
+  assert.equal((await actions.retestFunction(missing)).ok, false);
+  assert.equal(actions.copyResult(missing), null);
 });

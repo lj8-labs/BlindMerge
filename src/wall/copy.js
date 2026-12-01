@@ -168,16 +168,14 @@ export function failuresLead(scan) {
 // held. The follow-on is mandatory in this state: it is where
 // over-trust happens.
 //
-// Nitpick round (PR #9): the design's follow-on ends with "Add your
-// own inputs on any function to push it harder." That sentence is
-// held back for now — it invites the §6.7 per-function actions (Add
-// your own input / Re-test this function / Copy result), which need
-// engine re-run wiring outside this card's rendering scope. Shipping
-// the invitation before the actions exist would promise
-// functionality that is not there, so the sentence returns when the
-// §6.7 actions land. The mandatory caution — the part §5.4 exists
-// for — is unchanged. Flagged on PR #9 so the design doc and the
-// shipped copy are reconciled deliberately, not silently.
+// The follow-on's final sentence — "Add your own inputs on any
+// function to push it harder." — was held back when the wall first
+// shipped (PR #9), because it invites the §6.7 per-function
+// actions and those did not exist yet; shipping the invitation
+// first would have promised functionality that was not there. The
+// §6.7 actions have now landed (card 56, src/wall/actions.js), so
+// the sentence is restored and the invitation is true. The
+// mandatory caution — the part §5.4 exists for — is unchanged.
 export function allHeldLead(scan) {
   const tested = scan.counts.scanned;
   return (
@@ -191,9 +189,24 @@ export function allHeldLead(scan) {
 export function allHeldFollowOn(scan) {
   return (
     "That means these functions survived this battery. It doesn't mean they " +
-    `handle every possible input — only the ${scan.totals.inputs} that were run.`
+    `handle every possible input — only the ${scan.totals.inputs} that were run. ` +
+    "Add your own inputs on any function to push it harder."
   );
 }
+
+// §6.7 — the per-function actions. The three labels are the
+// design's [COPY] strings, rendered on every scanned function by
+// scan-wall.js and wired to the engine by actions.js. The rest is
+// the smallest honest wording for the input field the first
+// action opens and for an input the wall cannot read: nothing
+// here claims a result that was not run.
+export const ACTION_ADD_INPUT = "Add your own input";
+export const ACTION_RETEST = "Re-test this function";
+export const ACTION_COPY_RESULT = "Copy result";
+export const OWN_INPUT_RUN = "Run this input";
+export const OWN_INPUT_PLACEHOLDER = "Arguments as a JSON list — e.g. [null, 10]";
+export const OWN_INPUT_UNREADABLE =
+  "That input couldn't be read as a JSON list of arguments. Nothing was run.";
 
 // §5.5 — the explanation under a partial scan's summary sentence.
 export function partialExplanation(scan) {
