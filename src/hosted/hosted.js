@@ -141,6 +141,13 @@ export async function startHostedScan(request = {}, options = {}) {
         "connected in this sprint, and any other repo needs Lewie's approval first",
     };
   }
+  if (request.sha && !/^[0-9a-f]{7,40}$/i.test(String(request.sha))) {
+    return {
+      started: false,
+      reason: `${request.sha} does not look like a commit — a scan needs a commit ` +
+        "SHA (7 to 40 hex characters). Nothing was scanned and nothing was changed.",
+    };
+  }
   if (!token) {
     return {
       started: false,
@@ -154,7 +161,13 @@ export async function startHostedScan(request = {}, options = {}) {
   // the same server-held identity the connect step uses.
   let sha = request.sha ?? null;
   if (!sha) {
-    const connection = await hostedConnect({ ...options, token: options.connectToken ?? token });
+    // The connect step uses its own identity (BLINDMERGE_GITHUB_TOKEN)
+    // when one is configured — the dispatch token may be a narrower,
+    // dispatch-only identity at hookup, so it is only the fallback here.
+    const connection = await hostedConnect({
+      ...options,
+      token: options.connectToken ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? token,
+    });
     if (!connection.connected) {
       return { started: false, reason: connection.reason };
     }
@@ -247,16 +260,26 @@ export async function readHeldScan(repo, sha, options = {}) {
       reason: `The held results could not be read — GitHub replied with status ${response.status}.`,
     };
   }
-  const files = unzipTextFiles(await response.arrayBuffer());
-  const text = files.get(RESULTS_FILENAME);
-  if (!text) {
+  let record;
+  try {
+    const files = unzipTextFiles(await response.arrayBuffer());
+    const text = files.get(RESULTS_FILENAME);
+    if (!text) {
+      return {
+        found: false,
+        scanId,
+        reason: "The held artefact for this scan does not contain a results file.",
+      };
+    }
+    record = JSON.parse(text);
+  } catch {
     return {
       found: false,
       scanId,
-      reason: "The held artefact for this scan does not contain a results file.",
+      reason: "The held results could not be read — the held artefact for this scan " +
+        "appears to be damaged. Nothing was changed.",
     };
   }
-  const record = JSON.parse(text);
   if (record.repo !== repo || record.sha !== sha || record.scanId !== scanId) {
     return {
       found: false,

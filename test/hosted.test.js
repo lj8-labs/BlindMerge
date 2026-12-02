@@ -173,6 +173,38 @@ test("start dispatches only repo, sha and scan_id — no visitor identity exists
   assert.deepEqual(Object.keys(dispatch.body).sort(), ["inputs", "ref"]);
 });
 
+test("start refuses a caller-supplied sha that is not a commit SHA before any request", async () => {
+  const fetchImpl = fakeGitHub();
+  const result = await startHostedScan(
+    { repo: DEMONSTRATION_REPO, sha: "not-a-commit!" }, { token: "t", fetchImpl });
+  assert.equal(result.started, false);
+  assert.match(result.reason, /does not look like a commit/);
+  assert.equal(fetchImpl.calls.length, 0);
+});
+
+test("start resolves HEAD under BLINDMERGE_GITHUB_TOKEN, not the dispatch token, when they differ", async () => {
+  const previous = process.env.BLINDMERGE_GITHUB_TOKEN;
+  process.env.BLINDMERGE_GITHUB_TOKEN = "github-token";
+  try {
+    const seen = [];
+    const base = fakeGitHub();
+    const fetchImpl = async (url, options = {}) => {
+      seen.push({ url, authorization: options.headers?.Authorization ?? null });
+      return base(url, options);
+    };
+    const result = await startHostedScan(
+      { repo: DEMONSTRATION_REPO }, { token: "dispatch-token", fetchImpl });
+    assert.equal(result.started, true);
+    const connectCall = seen.find((c) => c.url.endsWith(`/repos/${DEMONSTRATION_REPO}`));
+    assert.equal(connectCall.authorization, "Bearer github-token");
+    const dispatch = seen.find((c) => c.url.includes("/actions/workflows/"));
+    assert.equal(dispatch.authorization, "Bearer dispatch-token");
+  } finally {
+    if (previous === undefined) delete process.env.BLINDMERGE_GITHUB_TOKEN;
+    else process.env.BLINDMERGE_GITHUB_TOKEN = previous;
+  }
+});
+
 test("start resolves the commit through the same connection when none is named", async () => {
   const fetchImpl = fakeGitHub();
   const result = await startHostedScan(
@@ -201,6 +233,23 @@ test("no held wall yet reports queued, in plain language", async () => {
     { token: "t", fetchImpl: fakeGitHub() });
   assert.equal(status.state, "queued");
   assert.equal(status.scanId, scanIdFor(DEMONSTRATION_REPO, SHA));
+});
+
+test("a corrupt held artefact returns found:false in plain language, never a throw", async () => {
+  const record = resultsRecord(sampleScan, "2026-12-02T00:00:00.000Z");
+  const base = fakeGitHub({ heldRecord: record });
+  const fetchImpl = async (url, options = {}) => {
+    if (url.endsWith("/zip")) {
+      return {
+        ok: true, status: 200,
+        arrayBuffer: async () => new TextEncoder().encode("this is not a zip").buffer,
+      };
+    }
+    return base(url, options);
+  };
+  const held = await readHeldScan(DEMONSTRATION_REPO, SHA, { token: "t", fetchImpl });
+  assert.equal(held.found, false);
+  assert.match(held.reason, /could not be read/);
 });
 
 test("a record naming a different commit is never shown for this one", async () => {
