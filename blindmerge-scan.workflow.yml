@@ -1,0 +1,118 @@
+# BlindMerge hosted scan (card 37).
+#
+# PLACEMENT: this file belongs at .github/workflows/blindmerge-scan.yml
+# and is staged at the repo root under this name because the
+# lj8-builder GitHub App does not yet hold the Workflows permission
+# GitHub requires to push workflow files. When Lewie grants that
+# permission, a follow-up change moves it into .github/workflows/
+# unchanged; until then it is inert here and no scan can dispatch.
+#
+# Triggered by the hosted front door (api/scan.js) via
+# workflow_dispatch, carrying only {repo, sha, scan_id} — no
+# tokens, no code. Execution follows the hosting decision's
+# token-isolation layout:
+#
+#   fetch   — holds the read token, runs no scanned code: checks
+#             out the target repo at the exact commit and stores
+#             the snapshot as a run artefact.
+#   execute — checks out the engine from main with credentials
+#             NOT persisted, holds no secrets, downloads the
+#             snapshot, runs the scan, and publishes the results
+#             file as a run artefact named for the scan.
+#
+# That results artefact is the held wall: it is stored by GitHub
+# against this repo and the scan it belongs to, under a name
+# derived from the scanned repo + commit (src/hosted/hosted.js),
+# and the front door reads it back from the same connection —
+# the behaviour the approved §11 Option A sentence describes.
+#
+# v1 boundary: only lj8-labs/BlindMerge may be scanned (the same
+# scope rule src/connect/connect.js enforces). The guard step
+# below fails any other dispatch rather than reading a repo the
+# v1 scope does not cover.
+
+name: BlindMerge scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "Repo to scan (owner/name) — v1 boundary: lj8-labs/BlindMerge only"
+        required: true
+        default: "lj8-labs/BlindMerge"
+      sha:
+        description: "Commit to scan; empty means the repo's default-branch HEAD"
+        required: false
+        default: ""
+      scan_id:
+        description: "Scan ID derived from repo + commit by the dispatcher"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blindmerge-scan-${{ inputs.scan_id }}
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Enforce the v1 boundary
+        run: |
+          if [ "${{ inputs.repo }}" != "lj8-labs/BlindMerge" ]; then
+            echo "Refused: ${{ inputs.repo }} is outside the v1 scope — only lj8-labs/BlindMerge can be connected in this sprint."
+            exit 1
+          fi
+      - name: Check out the target repo at the scan commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.sha }}
+          path: target
+          persist-credentials: false
+      - name: Resolve the exact commit
+        id: resolve
+        run: echo "sha=$(git -C target rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Store the snapshot for the execute job
+        uses: actions/upload-artifact@v4
+        with:
+          name: blindmerge-snapshot-${{ inputs.scan_id }}
+          path: target
+          include-hidden-files: true
+          retention-days: 1
+
+  execute:
+    needs: fetch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the engine from main (credentials not persisted)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: engine
+          persist-credentials: false
+      - name: Download the snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: blindmerge-snapshot-${{ inputs.scan_id }}
+          path: target
+      - name: Run the scan (no secrets in this job's environment)
+        run: >
+          node engine/tools/run-hosted-scan.js
+          --root target
+          --repo "${{ inputs.repo }}"
+          --sha "${{ needs.fetch.outputs.sha }}"
+          --out results/scan-results.json
+      - name: Publish the held wall for this scan
+        uses: actions/upload-artifact@v4
+        with:
+          name: blindmerge-${{ inputs.scan_id }}
+          path: results/scan-results.json
+          retention-days: 90

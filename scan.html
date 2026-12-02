@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BlindMerge — Connect a repo</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; padding: 2rem 1rem; max-width: 960px; margin: 0 auto; }
+    header { margin-bottom: 2rem; }
+    h1 { font-size: 2rem; line-height: 1.15; margin-bottom: 0.75rem; }
+    h2 { font-size: 1.25rem; margin-bottom: 1rem; }
+    h3 { font-size: 1.05rem; margin-bottom: 0.5rem; }
+    p { margin-bottom: 0.75rem; }
+    ul { margin-left: 1.25rem; margin-bottom: 0.75rem; }
+    li { margin-bottom: 0.35rem; }
+    section { margin-bottom: 2.5rem; }
+    button { padding: 0.6rem 1.25rem; border: 1px solid currentColor; border-radius: 6px; background: none; font: inherit; font-weight: 600; cursor: pointer; }
+    button.primary { background: CanvasText; color: Canvas; border: none; }
+    button[disabled] { opacity: 0.45; cursor: default; }
+    .note { font-size: 0.875rem; opacity: 0.7; margin-top: 0.5rem; }
+    .repo-row { display: flex; gap: 1rem; align-items: center; justify-content: space-between; border: 1px solid currentColor; border-radius: 8px; padding: 1rem; }
+    .repo-name { font-weight: 700; }
+    .controls { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; align-items: center; }
+    .controls input[type="search"] { flex: 1 1 200px; padding: 0.6rem 0.75rem; border: 1px solid currentColor; border-radius: 6px; font: inherit; }
+    .sort-toggle button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
+    .chips { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    .chip { padding: 0.35rem 0.9rem; border-radius: 999px; font-size: 0.9rem; font-weight: 400; }
+    .chip[aria-pressed="true"] { font-weight: 700; outline: 2px solid currentColor; outline-offset: 1px; }
+    .scan-summary { border: 1px solid currentColor; border-radius: 8px; padding: 1rem; margin-bottom: 2rem; }
+    .scan-summary .scan-repo { font-weight: 700; margin-bottom: 0.5rem; }
+    .scan-summary .partial-banner { display: inline-block; font-weight: 700; border: 1px solid currentColor; border-radius: 999px; padding: 0.1rem 0.6rem; margin-bottom: 0.5rem; }
+    .scan-summary .summary { font-size: 1.05rem; font-weight: 600; margin-bottom: 0.5rem; }
+    .scan-summary .counts, .scan-summary .accounting { font-size: 0.95rem; margin-bottom: 0.5rem; }
+    .scan-summary .lead { margin-bottom: 0.5rem; }
+    .scan-summary .disclaimer { font-size: 0.875rem; opacity: 0.7; }
+    .scan-failure { font-weight: 600; }
+    .showing { font-size: 0.9rem; opacity: 0.8; margin-bottom: 1rem; }
+    .file-group { margin-bottom: 2rem; }
+    .file-name { font-size: 1.05rem; margin-bottom: 0.75rem; }
+    details.function { border: 1px solid currentColor; border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 0.75rem; }
+    details.function summary { cursor: pointer; }
+    .fn-name { font-weight: 700; }
+    .fn-source { font-size: 0.85rem; opacity: 0.7; }
+    .fn-row { padding: 0.5rem 0; }
+    .fn-row .skip-reason { display: block; font-size: 0.95rem; opacity: 0.85; }
+    .fn-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-top: 0.75rem; }
+    .fn-actions button { padding: 0.35rem 0.9rem; font-size: 0.9rem; }
+    .fn-own-input { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; flex-basis: 100%; margin-top: 0.25rem; }
+    .fn-own-input[hidden] { display: none; }
+    .fn-own-input input[type="text"] { flex: 1 1 240px; padding: 0.4rem 0.6rem; border: 1px solid currentColor; border-radius: 6px; font: inherit; }
+    .wall { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 1rem; margin: 1rem 0 0.5rem; }
+    .tile { border: 1px solid currentColor; border-radius: 8px; padding: 1rem; }
+    .tile .assumption { font-weight: 600; margin-bottom: 0.5rem; }
+    .tile code { display: block; font-size: 0.82rem; word-break: break-word; margin-bottom: 0.35rem; }
+    .tile .result { font-size: 0.95rem; min-height: 1.5em; }
+    .tile .status { display: inline-block; font-size: 0.8rem; font-weight: 700; border: 1px solid currentColor; border-radius: 999px; padding: 0.1rem 0.6rem; margin-bottom: 0.5rem; }
+    .tile.held { background: rgba(22, 163, 74, 0.14); }
+    .tile.broke { background: rgba(220, 38, 38, 0.16); }
+    .tile .guard code { display: inline; }
+    .tile .why, .tile .guard-note { font-size: 0.9rem; margin-top: 0.35rem; }
+    .confirm { border: 1px solid currentColor; border-radius: 8px; padding: 1rem; }
+    footer { text-align: center; font-size: 0.875rem; opacity: 0.6; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Connect a repo</h1>
+    <p>BlindMerge reads your JavaScript, finds the pure functions, and tests what each one quietly assumes — empty lists, nulls, negative numbers, inputs it never expected.</p>
+  </header>
+
+  <main id="app">
+    <section id="connect-view" aria-labelledby="connect-heading">
+      <h2 id="connect-heading">What gets tested</h2>
+      <ul>
+        <li>JavaScript pure functions — functions that take inputs and return a result.</li>
+        <li>Functions that touch the DOM, the network, files, randomness or the clock are skipped, with the reason shown.</li>
+        <li>Other languages are not tested yet. Files in other languages are listed as skipped, not ignored.</li>
+      </ul>
+      <p><button type="button" class="primary" id="connect-btn">Connect with GitHub</button></p>
+      <p class="note">Read-only access. BlindMerge never writes to your repo, never edits code, and never applies a fix.</p>
+      <p class="note">Your first scan is free and needs no signup. One repo is connected at a time — connecting a second repo replaces the first.</p>
+      <div id="connect-status" role="status"></div>
+    </section>
+
+    <section id="picker-view" aria-labelledby="picker-heading" hidden>
+      <h2 id="picker-heading">Choose a repo to scan</h2>
+      <p>BlindMerge will walk the codebase, list the testable functions it finds, then run the first scan. Nothing is changed in the repo.</p>
+      <div class="repo-row">
+        <span class="repo-name" id="repo-name"></span>
+        <button type="button" class="primary" id="scan-btn">Scan this repo</button>
+      </div>
+      <p class="note" id="connected-as"></p>
+    </section>
+
+    <section id="scanning-view" aria-labelledby="scanning-heading" hidden>
+      <h2 id="scanning-heading">Scanning</h2>
+      <p id="scan-phase">Your scan is queued. It will start automatically — you don't need to stay on this page.</p>
+      <p>Read-only. Nothing in your repo is being changed. You can leave this page — the scan keeps running and the wall will be here when you come back.</p>
+      <p class="note">Running for <span id="elapsed">0:00</span></p>
+    </section>
+
+    <section id="failed-view" aria-labelledby="failed-heading" hidden>
+      <h2 id="failed-heading">Couldn't reach GitHub</h2>
+      <p>The connection didn't complete. Your repos and code are unchanged. Try again in a moment.</p>
+      <p><button type="button" id="retry-btn">Try again</button></p>
+    </section>
+
+    <section id="wall-view" aria-labelledby="wall-heading" hidden>
+      <h2 id="wall-heading">Scan results wall</h2>
+      <p class="note" id="rescan-banner" hidden>Scanning again… The wall below is the previous scan until the new one finishes.</p>
+      <div class="controls">
+        <button type="button" id="rescan-btn">Scan again</button>
+        <span class="sort-toggle" role="group" aria-label="Sort">
+          Sort:
+          <button type="button" id="sort-failures" aria-pressed="true">Failures first</button>
+          <button type="button" id="sort-file" aria-pressed="false">File order</button>
+        </span>
+        <input type="search" id="search" placeholder="Search functions…" aria-label="Search functions" />
+        <button type="button" id="disconnect-btn">Disconnect</button>
+      </div>
+      <div id="disconnect-confirm" class="confirm" hidden>
+        <h3 id="disconnect-heading">Disconnect</h3>
+        <p id="disconnect-body"></p>
+        <p>
+          <button type="button" id="disconnect-yes">Disconnect</button>
+          <button type="button" id="disconnect-no">Keep connected</button>
+        </p>
+      </div>
+      <div id="chips-root"></div>
+      <div id="wall-root"></div>
+    </section>
+  </main>
+
+  <footer>
+    <p>BlindMerge — That's the whole promise.</p>
+  </footer>
+
+  <script type="module">
+    import { renderScanWall, renderFilterChips } from "./src/wall/scan-wall.js";
+
+    var views = ["connect-view", "picker-view", "scanning-view", "failed-view", "wall-view"];
+    var state = { repo: null, sha: null, scan: null, view: { filter: "all", query: "", sort: "failures" }, timer: null, startedAt: null };
+
+    function show(id) {
+      views.forEach(function (v) { document.getElementById(v).hidden = v !== id; });
+      if (id === "wall-view") document.getElementById("wall-view").hidden = false;
+    }
+    function showWall() {
+      show("wall-view");
+      document.getElementById("chips-root").innerHTML = renderFilterChips(state.scan, state.view.filter);
+      document.getElementById("wall-root").innerHTML = renderScanWall(state.scan, state.view);
+    }
+    function json(res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok && !data.reason && !data.found) throw new Error("request failed");
+        return data;
+      });
+    }
+    function tick() {
+      var s = Math.floor((Date.now() - state.startedAt) / 1000);
+      document.getElementById("elapsed").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    }
+    function poll() {
+      fetch("/api/scan?repo=" + encodeURIComponent(state.repo) + "&sha=" + encodeURIComponent(state.sha))
+        .then(json)
+        .then(function (status) {
+          if (status.state === "complete") {
+            clearInterval(state.timer);
+            state.scan = status.record.scan;
+            state.scan.scannedAt = new Date(status.record.completedAt).toLocaleString();
+            document.getElementById("rescan-banner").hidden = true;
+            showWall();
+          }
+        })
+        .catch(function () { /* a failed poll changes nothing; the next one retries */ });
+    }
+    function startScan() {
+      show("scanning-view");
+      document.getElementById("scanning-heading").textContent = "Scanning " + state.repo;
+      state.startedAt = Date.now();
+      tick();
+      return fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo: state.repo }),
+      }).then(json).then(function (result) {
+        if (!result.started) throw new Error(result.reason || "start failed");
+        state.sha = result.sha;
+        clearInterval(state.timer);
+        state.timer = setInterval(function () { tick(); poll(); }, 5000);
+        poll();
+      });
+    }
+    function connect() {
+      var status = document.getElementById("connect-status");
+      status.innerHTML = "<p>Connecting to GitHub…</p><p>Waiting for GitHub to confirm access. This usually takes a few seconds.</p>";
+      document.getElementById("connect-btn").disabled = true;
+      fetch("/api/connect", { method: "POST" }).then(json).then(function (result) {
+        if (!result.connected) throw new Error(result.reason || "connect failed");
+        state.repo = result.repo;
+        state.sha = result.headSha;
+        document.getElementById("repo-name").textContent = result.repo;
+        show("picker-view");
+      }).catch(function () {
+        show("failed-view");
+      }).finally(function () {
+        document.getElementById("connect-btn").disabled = false;
+        status.innerHTML = "";
+      });
+    }
+
+    document.getElementById("connect-btn").addEventListener("click", connect);
+    document.getElementById("retry-btn").addEventListener("click", function () { show("connect-view"); });
+    document.getElementById("scan-btn").addEventListener("click", function () {
+      startScan().catch(function () { show("failed-view"); });
+    });
+    document.getElementById("rescan-btn").addEventListener("click", function () {
+      document.getElementById("rescan-banner").hidden = false;
+      state.startedAt = Date.now();
+      fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo: state.repo }),
+      }).then(json).then(function (result) {
+        if (!result.started) throw new Error(result.reason || "start failed");
+        state.sha = result.sha;
+        clearInterval(state.timer);
+        state.timer = setInterval(function () { poll(); }, 5000);
+        poll();
+      }).catch(function () {
+        document.getElementById("rescan-banner").hidden = true;
+      });
+    });
+    document.getElementById("disconnect-btn").addEventListener("click", function () {
+      document.getElementById("disconnect-heading").textContent = "Disconnect " + state.repo + "?";
+      document.getElementById("disconnect-body").textContent =
+        "BlindMerge will stop checking PRs in this repo straight away. The last scan stays readable until you leave, but no new scans or PR checks will run. Your repo is not changed in any way.";
+      document.getElementById("disconnect-confirm").hidden = false;
+    });
+    document.getElementById("disconnect-no").addEventListener("click", function () {
+      document.getElementById("disconnect-confirm").hidden = true;
+    });
+    document.getElementById("disconnect-yes").addEventListener("click", function () {
+      document.getElementById("disconnect-confirm").hidden = true;
+      clearInterval(state.timer);
+      show("connect-view");
+    });
+    document.getElementById("chips-root").addEventListener("click", function (event) {
+      var button = event.target.closest("[data-filter]");
+      if (!button || !state.scan) return;
+      state.view.filter = button.getAttribute("data-filter");
+      showWall();
+    });
+    document.getElementById("search").addEventListener("input", function (event) {
+      if (!state.scan) return;
+      state.view.query = event.target.value;
+      showWall();
+    });
+    function setSort(sort) {
+      state.view.sort = sort;
+      document.getElementById("sort-failures").setAttribute("aria-pressed", sort === "failures" ? "true" : "false");
+      document.getElementById("sort-file").setAttribute("aria-pressed", sort === "file" ? "true" : "false");
+      if (state.scan) showWall();
+    }
+    document.getElementById("sort-failures").addEventListener("click", function () { setSort("failures"); });
+    document.getElementById("sort-file").addEventListener("click", function () { setSort("file"); });
+
+    // A wall held against a repo and commit (§11 Option A) can be
+    // opened again from the same connection: /scan?repo=…&sha=…
+    // loads the held results directly, with no new scan.
+    var params = new URLSearchParams(location.search);
+    if (params.get("repo") && params.get("sha")) {
+      state.repo = params.get("repo");
+      state.sha = params.get("sha");
+      fetch("/api/wall?repo=" + encodeURIComponent(state.repo) + "&sha=" + encodeURIComponent(state.sha))
+        .then(json)
+        .then(function (held) {
+          if (held.found) {
+            state.scan = held.record.scan;
+            state.scan.scannedAt = new Date(held.record.completedAt).toLocaleString();
+            showWall();
+          }
+        })
+        .catch(function () { /* no held wall: the connect flow stands */ });
+    }
+  </script>
+</body>
+</html>
