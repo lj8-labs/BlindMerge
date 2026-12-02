@@ -1,7 +1,7 @@
-// Scan orchestration across a codebase for Prove It (card 50).
+// Scan orchestration across a codebase for BlindMerge (card 50).
 //
 // Implements §4 of the v1 acceptance criteria
-// (~/workspace/prove-it/v1-acceptance-criteria.md):
+// (~/workspace/blindmerge/v1-acceptance-criteria.md):
 //
 //   - A function counts as scanned (S1) only when the full engine
 //     has run on it at the scan's recorded SHA: assumptions extracted

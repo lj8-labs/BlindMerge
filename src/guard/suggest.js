@@ -1,4 +1,4 @@
-// Guard suggester for the Prove It engine.
+// Guard suggester for the BlindMerge engine.
 //
 //   suggestForResult(source, result, options) -> suggestions for the
 //     broke assumptions in one runner result (no execution)

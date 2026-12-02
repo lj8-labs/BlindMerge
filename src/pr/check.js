@@ -2,7 +2,7 @@
 // pure functions and judge the outcome.
 //
 // Implements §5.2–§5.3 of the v1 acceptance criteria
-// (~/workspace/prove-it/v1-acceptance-criteria.md):
+// (~/workspace/blindmerge/v1-acceptance-criteria.md):
 //
 //   - PASS (check conclusion "success", P5): at least one changed
 //     function was eligible and fully checked, and every assumption
@@ -345,7 +345,7 @@ export function couldNotRunResult(detail) {
   return {
     outcome: OUTCOME.neutral,
     conclusion: OUTCOME.neutral,
-    outcomeReason: `Prove It could not test this PR: ${detail}. Nothing in this PR was tested, and this result says nothing about the code in it.`,
+    outcomeReason: `BlindMerge could not test this PR: ${detail}. Nothing in this PR was tested, and this result says nothing about the code in it.`,
     partial: false,
     totals: { inputs: 0, assumptionsTested: 0, assumptionsHeld: 0, assumptionsBroke: 0 },
     summaryLine: null,

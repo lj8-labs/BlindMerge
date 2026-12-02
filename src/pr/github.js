@@ -9,12 +9,12 @@
 //
 // Identity (§1.6): every request carries the app token the caller
 // supplies — in production the lj8-builder app token, minted by
-// the caller and passed in or set as PROVE_IT_GITHUB_TOKEN. If a
+// the caller and passed in or set as BLINDMERGE_GITHUB_TOKEN. If a
 // request is refused, the failure is reported in plain language
 // and nothing falls back to any other identity.
 //
 // Scope (P2): the only repo this module will act on is the
-// demonstration repo, lj8-labs/prove-it. Any other repo is refused
+// demonstration repo, lj8-labs/BlindMerge. Any other repo is refused
 // before any request is made; acting on one would need Lewie's
 // approval first. (Tests may name a fixture repo through the
 // allowRepo option, exactly as the connect module allows.)
@@ -30,7 +30,7 @@ import { DEMONSTRATION_REPO } from "../connect/connect.js";
 import { COMMENT_MARKER } from "./comment.js";
 
 const API_BASE = "https://api.github.com";
-export const CHECK_NAME = "Prove It";
+export const CHECK_NAME = "BlindMerge";
 
 function headers(token) {
   return {
@@ -74,10 +74,10 @@ function context(options) {
   const allowed = options.allowRepo ?? DEMONSTRATION_REPO;
   if (repo !== allowed) {
     throw new Error(
-      `${repo} is outside the v1 scope — only ${allowed} gets Prove It checks and comments ` +
+      `${repo} is outside the v1 scope — only ${allowed} gets BlindMerge checks and comments ` +
       "in this sprint, and any other repo needs Lewie's approval first");
   }
-  const token = options.token ?? process.env.PROVE_IT_GITHUB_TOKEN ?? null;
+  const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
   if (!token) throw new Error("no app token was supplied, so no GitHub call could be attempted");
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   if (typeof fetchImpl !== "function") throw new Error("no fetch implementation is available");
@@ -182,7 +182,7 @@ export async function postCheckRun({ headSha, conclusion, output, detailsUrl }, 
           status: "completed",
           conclusion: "neutral",
           output: {
-            title: "Prove It — check run could not be completed as judged",
+            title: "BlindMerge — check run could not be completed as judged",
             summary: "The check run was created but completing it with the judged result failed, " +
               "so it has been closed as neutral rather than left in progress. " +
               "The summary comment on the pull request carries the run's result.",
@@ -212,7 +212,7 @@ export async function findSummaryComment(prNumber, options = {}) {
 }
 
 // Post the summary comment, or update the existing one in place
-// (P12: exactly one Prove It comment per PR, however many pushes).
+// (P12: exactly one BlindMerge comment per PR, however many pushes).
 export async function postOrUpdateSummaryComment(prNumber, body, options = {}) {
   const { repo, token, fetchImpl } = context(options);
   const existing = await findSummaryComment(prNumber, options);

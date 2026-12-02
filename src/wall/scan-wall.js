@@ -5,7 +5,7 @@
 // per-function wall grouped by file, with skipped and not-yet-
 // tested functions listed alongside what was tested. It follows
 // Design & Growth's repo-scan draft (card 47,
-// ~/workspace/prove-it/design/repo-scan-flow-and-copy.md §5–§6):
+// ~/workspace/blindmerge/design/repo-scan-flow-and-copy.md §5–§6):
 // the tile is the demo wall's tile (render.js, card 33), unchanged;
 // this module adds the summary block, grouping, ordering, filters
 // and the outcome states around it.

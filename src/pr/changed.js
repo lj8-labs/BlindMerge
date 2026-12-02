@@ -1,7 +1,7 @@
 // Changed-function detection for the PR integration (card 53).
 //
 // Implements §5.1 P3 of the v1 acceptance criteria
-// (~/workspace/prove-it/v1-acceptance-criteria.md):
+// (~/workspace/blindmerge/v1-acceptance-criteria.md):
 //
 //   - A function counts as changed when its definition — signature
 //     or body — was added or modified in the PR. Comparison is on

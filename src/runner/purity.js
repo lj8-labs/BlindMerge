@@ -1,6 +1,6 @@
 // Deterministic purity screen for the sandbox runner.
 //
-// Prove It only runs pure functions: a result that depends only on the
+// BlindMerge only runs pure functions: a result that depends only on the
 // arguments, with no side effects. This screen is a fixed set of rules —
 // the same source always gets the same answer, and nothing here guesses.
 // A function that trips a rule is not run at all; it is handed back with a
@@ -402,7 +402,7 @@ const RULES = [
   {
     code: "uses-timers",
     pattern: /\b(?:setTimeout|setInterval|setImmediate|queueMicrotask)\b/,
-    reason: "It schedules work for later, which is a side effect Prove It cannot test on inputs alone.",
+    reason: "It schedules work for later, which is a side effect BlindMerge cannot test on inputs alone.",
   },
   {
     code: "touches-dom",
@@ -432,7 +432,7 @@ const RULES = [
     // Console in any form: dot call, bracket call, or the object taken
     // as a value under another name.
     pattern: /\bconsole\b/,
-    reason: "It writes output as it runs, which is a side effect Prove It cannot test on inputs alone.",
+    reason: "It writes output as it runs, which is a side effect BlindMerge cannot test on inputs alone.",
   },
   {
     code: "dynamic-code",
@@ -480,7 +480,7 @@ export function analyseSource(source) {
   return {
     ok: false,
     code: "unsupported-shape",
-    reason: "Prove It could not lift this function out to test it on its own yet.",
+    reason: "BlindMerge could not lift this function out to test it on its own yet.",
   };
 }
 

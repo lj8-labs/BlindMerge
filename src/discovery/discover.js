@@ -1,7 +1,7 @@
-// Codebase function discovery for Prove It (card 49).
+// Codebase function discovery for BlindMerge (card 49).
 //
 // Implements §3 of the v1 acceptance criteria
-// (~/workspace/prove-it/v1-acceptance-criteria.md):
+// (~/workspace/blindmerge/v1-acceptance-criteria.md):
 //
 //   - The walk visits files in lexicographic path order and functions
 //     within a file in source order (D1), so the same tree at the same

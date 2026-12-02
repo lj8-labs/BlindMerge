@@ -273,8 +273,8 @@ test("the default bounds are the §4 numbers", () => {
 // 45 corpus completes with reconciled accounting and per-function
 // held/broke results. The corpus lives outside this repo, so the
 // test skips when it is not on disk.
-const corpusRoot = process.env.PROVE_IT_CORPUS_DIR ??
-  join(homedir(), "workspace", "prove-it", "scan-corpus");
+const corpusRoot = process.env.BLINDMERGE_CORPUS_DIR ??
+  join(homedir(), "workspace", "blindmerge", "scan-corpus");
 const corpusPresent = existsSync(join(corpusRoot, "v1", "manifest.json")) &&
   existsSync(join(corpusRoot, "v2", "manifest.json"));
 
@@ -293,7 +293,7 @@ test("end-to-end scan of the card 45 corpus reconciles, with per-function result
       }
     }
     const scan = await scanTree(files, {
-      repo: "prove-it scan corpus (local fixture)",
+      repo: "BlindMerge scan corpus (local fixture)",
       batteryCap: 6, runner: FAST,
     });
     // Ground truth (corpus README): 99 listed functions — 80

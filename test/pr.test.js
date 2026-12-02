@@ -208,7 +208,7 @@ test("the comment carries the header, aggregate, per-function results, guards, n
   const { result } = await checkPair(BASE, HEAD_FAIL);
   const body = renderPrComment(result, { headSha: "headsha1" });
   assert.ok(body.includes(COMMENT_MARKER));
-  assert.ok(body.includes("## Prove It — PR check"));
+  assert.ok(body.includes("## BlindMerge — PR check"));
   assert.ok(body.includes("`headsha1`"));
   assert.ok(body.includes("Check conclusion: failure"));
   // M2 aggregate, M3 table + broke detail.
@@ -219,7 +219,7 @@ test("the comment carries the header, aggregate, per-function results, guards, n
   assert.ok(body.includes("All results — every function, every assumption"));
   // M7 full-results reference and the standing disclaimer.
   assert.ok(body.includes("Full results:"));
-  assert.ok(body.includes("Prove It never edits code."));
+  assert.ok(body.includes("BlindMerge never edits code."));
   assert.ok(body.length <= PAYLOAD_BUDGET);
 });
 
@@ -233,7 +233,7 @@ test("the comment for a partial check is labelled partial in its header (M6)", a
   }];
   const { result } = await checkPair(BASE, head, { maxFunctions: 1 });
   const body = renderPrComment(result, { headSha: "h" });
-  assert.ok(body.includes("## Prove It — PR check (partial)"));
+  assert.ok(body.includes("## BlindMerge — PR check (partial)"));
   assert.ok(body.includes("### Partial check"));
   assert.ok(body.includes("### Not checked in this PR"));
 });
@@ -242,13 +242,13 @@ test("check titles use the aggregate phrasing, or a plain no-verdict statement (
   const fail = (await checkPair(BASE, HEAD_FAIL)).result;
   // One phrasing of the broke count, not both: the summary line
   // already ends in "N broke" (card 47 §7.2 is either/or).
-  assert.match(checkTitle(fail), /^Prove It — tested against \d+ inputs, \d+ of \d+ assumptions held, \d+ broke$/);
+  assert.match(checkTitle(fail), /^BlindMerge — tested against \d+ inputs, \d+ of \d+ assumptions held, \d+ broke$/);
   assert.ok(!checkTitle(fail).includes("didn't hold"));
   const pass = (await checkPair(BASE, HEAD_PASS)).result;
-  assert.match(checkTitle(pass), /^Prove It — tested against \d+ inputs, \d+ assumptions held$/);
+  assert.match(checkTitle(pass), /^BlindMerge — tested against \d+ inputs, \d+ assumptions held$/);
   const none = (await checkPair(
     [{ path: "README.md", source: "# a\n" }], [{ path: "README.md", source: "# b\n" }])).result;
-  assert.equal(checkTitle(none), "Prove It — no testable functions changed in this PR");
+  assert.equal(checkTitle(none), "BlindMerge — no testable functions changed in this PR");
   const output = buildCheckOutput(fail, {});
   assert.ok(output.summary.length <= PAYLOAD_BUDGET);
   assert.ok(output.text.length <= PAYLOAD_BUDGET);
@@ -327,7 +327,7 @@ test("the comment budget holds at bound scale: 50 checked functions and a 600-en
     // The true totals survive every trim.
     assert.ok(body.includes(`Tested against ${result.totals.inputs} inputs across 50 changed functions`));
     assert.ok(body.includes(`${result.totals.assumptionsBroke} didn't hold`));
-    assert.ok(body.includes("## Prove It — PR check"));
+    assert.ok(body.includes("## BlindMerge — PR check"));
     if (notCheckedCount > 0) {
       assert.ok(body.includes("### Not checked in this PR"));
       assert.ok(body.includes(`${notCheckedCount} entries were not checked in total`));
@@ -371,7 +371,7 @@ test("a check run is one run: created in progress, then completed with the judge
   const run = await postCheckRun({
     headSha: "abc", conclusion: "failure",
     output: { title: "t", summary: "s", text: "x" },
-  }, { token: "t", fetchImpl, allowRepo: "lj8-labs/prove-it" });
+  }, { token: "t", fetchImpl, allowRepo: "lj8-labs/BlindMerge" });
   assert.equal(run.id, 77);
   assert.equal(fetchImpl.calls.length, 2);
   assert.equal(fetchImpl.calls[0].body.status, "in_progress");
@@ -395,7 +395,7 @@ test("a failed completing PATCH closes the created run as neutral, then still re
     () => postCheckRun({
       headSha: "abc", conclusion: "failure",
       output: { title: "t", summary: "s", text: "x" },
-    }, { token: "t", fetchImpl, allowRepo: "lj8-labs/prove-it" }),
+    }, { token: "t", fetchImpl, allowRepo: "lj8-labs/BlindMerge" }),
     /PATCH .* failed/);
   // Create + failed completion + one recovery PATCH, which closes
   // the run as completed/neutral rather than leaving it in progress.
@@ -419,8 +419,8 @@ test("the summary comment is created once and updated in place on a re-push (P12
     }
     throw new Error(`unexpected ${url}`);
   });
-  const options = { token: "t", fetchImpl, allowRepo: "lj8-labs/prove-it" };
-  const body = `${COMMENT_MARKER}\n## Prove It — PR check`;
+  const options = { token: "t", fetchImpl, allowRepo: "lj8-labs/BlindMerge" };
+  const body = `${COMMENT_MARKER}\n## BlindMerge — PR check`;
   const first = await postOrUpdateSummaryComment(9, body, options);
   const second = await postOrUpdateSummaryComment(9, `${body}\nupdated`, options);
   assert.equal(first.action, "created");
@@ -498,7 +498,7 @@ test("end to end: FAIL, PASS and NO VERDICT runs post one check and one comment 
   const baseSource = BASE[0].source;
   const headRef = { sha: "head-fail", source: HEAD_FAIL[0].source };
   const { fetchImpl, state } = fakeGitHub({ baseSource, headSourceRef: headRef });
-  const options = { token: "t", fetchImpl, allowRepo: "lj8-labs/prove-it", signature: "Builder agent",
+  const options = { token: "t", fetchImpl, allowRepo: "lj8-labs/BlindMerge", signature: "Builder agent",
     checkOptions: { runner: FAST } };
 
   const failRun = await runPrCheck(10, options);

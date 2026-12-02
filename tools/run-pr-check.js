@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Run the Prove It PR check end-to-end on a PR of the
-// demonstration repo (lj8-labs/prove-it) and post its two
+// Run the BlindMerge PR check end-to-end on a PR of the
+// demonstration repo (lj8-labs/BlindMerge) and post its two
 // permitted writes: one check run for the PR's head SHA and the
 // one summary comment, updated in place on re-runs.
 //
-//   PROVE_IT_GITHUB_TOKEN=<lj8-builder app token> \
+//   BLINDMERGE_GITHUB_TOKEN=<lj8-builder app token> \
 //     node tools/run-pr-check.js <pr-number> [--dry-run]
 //
 // --dry-run reads the PR and runs the check, then prints the

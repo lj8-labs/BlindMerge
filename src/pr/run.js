@@ -84,7 +84,7 @@ export async function runPrCheck(prNumber, options = {}) {
   const body = renderPrComment(result, {
     headSha: pr.headSha,
     wallRef: checkRun
-      ? "the full per-input results are in the Prove It check run's detail on this PR's Checks tab"
+      ? "the full per-input results are in the BlindMerge check run's detail on this PR's Checks tab"
       : "the full per-input results are held with this run's record (the check run could not be posted — see the note below)",
     // The note the wallRef above points at: without it the
     // reference dangles, and the full-results statement has to
@@ -92,7 +92,7 @@ export async function runPrCheck(prNumber, options = {}) {
     // comment's own All results section, when one was produced.
     extraNote: checkRun
       ? null
-      : "the Prove It check run could not be posted for this head, so there is no check-run detail " +
+      : "the BlindMerge check run could not be posted for this head, so there is no check-run detail " +
         "on the Checks tab for this run. " +
         (result.checked.length > 0
           ? "The full per-input results for this run are in the All results section above."

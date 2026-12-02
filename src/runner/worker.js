@@ -26,7 +26,7 @@ const { source, kind, name, argsJson, timeoutMs } = workerData;
 // arguments, calls the function, and turns the outcome into JSON text.
 const RUNNER_PROGRAM = `
 "use strict";
-const TAG = "__proveItType";
+const TAG = "__blindMergeType";
 function setOwn(obj, key, val) {
   // Plain assignment would send a "__proto__" key to the prototype
   // instead of holding it as data, and the key would silently vanish.

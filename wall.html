@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Prove It — Live proof wall</title>
+  <title>BlindMerge — Live proof wall</title>
   <style>
     :root { color-scheme: light dark; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -52,7 +52,7 @@
   </section>
 
   <footer>
-    <p>Prove It — tested against N inputs, X assumptions held. That count is the whole claim.</p>
+    <p>BlindMerge — tested against N inputs, X assumptions held. That count is the whole claim.</p>
   </footer>
 
   <script type="module">
@@ -112,7 +112,7 @@
             holder.innerHTML = renderRow(row);
             shells[idx].replaceWith(holder.firstChild);
             if (idx === result.rows.length - 1) {
-              summary.textContent = "Prove It — " + summaryLineForResults(results);
+              summary.textContent = "BlindMerge — " + summaryLineForResults(results);
             }
           }, 180 * step);
         });
