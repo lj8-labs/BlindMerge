@@ -201,7 +201,7 @@ test("the cap bounds the battery and the cap and count are visible", () => {
 
 test("users can add their own inputs", () => {
   const battery = generateBattery(FIXTURES[1], {
-    customInputs: [["custom words here"], [""]],
+    customInputs: [["custom words here"], ["second custom input"]],
   });
   const custom = battery.cases.filter((c) => c.kind === "custom");
   assert.equal(custom.length, 2);
@@ -215,6 +215,40 @@ test("users can add their own inputs", () => {
     () => generateBattery(FIXTURES[1], { customInputs: ["not-a-list"] }),
     TypeError,
   );
+});
+
+test("no call runs twice: user inputs dedupe against targeted cases and each other", () => {
+  const assertNoDuplicateCalls = (battery) => {
+    const signatures = battery.cases.map((c) => argsToJson(c.args));
+    assert.equal(new Set(signatures).size, battery.cases.length);
+  };
+
+  // The same user input twice keeps only its first case, so the
+  // count stays a count of distinct calls.
+  const twice = generateBattery(FIXTURES[1], {
+    customInputs: [["probe words"], ["probe words"]],
+  });
+  assert.equal(twice.counts.custom, 1);
+  assertNoDuplicateCalls(twice);
+
+  // A user input repeating a targeted case's args adds no case:
+  // the targeted case already runs that exact call, and it keeps
+  // its place — it carries the assumption the input was designed
+  // to break. (For countWords, the empty-text targeted case runs
+  // [""].)
+  const baseline = generateBattery(FIXTURES[1]);
+  const repeatsTargeted = generateBattery(FIXTURES[1], { customInputs: [[""]] });
+  assert.equal(repeatsTargeted.counts.custom, 0);
+  assert.equal(repeatsTargeted.counts.targeted, baseline.counts.targeted);
+  assert.equal(repeatsTargeted.total, baseline.total);
+  assertNoDuplicateCalls(repeatsTargeted);
+
+  // A user input repeating a standard probe still takes the
+  // probe's place, as before: one case, and it is the user's.
+  const repeatsStandard = generateBattery(FIXTURES[1], { customInputs: [[null]] });
+  assert.equal(repeatsStandard.counts.custom, 1);
+  assert.equal(repeatsStandard.total, baseline.total);
+  assertNoDuplicateCalls(repeatsStandard);
 });
 
 test("generated cases carry no expected values", () => {

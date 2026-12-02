@@ -435,6 +435,124 @@ export function buildExecutionSource(target, context) {
 }
 
 // ---------------------------------------------------------------------------
+// One function, run in full
+// ---------------------------------------------------------------------------
+
+// Run the full engine on ONE eligible function: build its
+// execution source, extract its assumptions, generate the battery
+// (with any user-supplied inputs ordered into it by the battery
+// itself, after the targeted cases), execute every case in the
+// sandbox, and record the per-assumption held/broke result — the
+// S1 standard for a single function. This is the one place that
+// standard is implemented: scanTree runs it for every function in
+// a repo scan, and the wall's per-function actions (card 56,
+// design §6.7) run it to re-test a single function, so a re-test
+// is the same run a scan performs, not a second engine.
+//
+// fn is a discovery record carrying its source; context is the
+// tree context buildExecutionSource needs ({ fileMap,
+// functionsByFile }). Options: batteryCap (S3c), runner (the
+// sandbox limits), customInputs (argument lists a user supplied
+// for this function — design §6.7's added inputs).
+//
+// Returns { scanned: entry } in the shape scanTree's scanned list
+// carries, or { notScanned: entry } with one of the S4 reasons —
+// the same accounting a whole scan records for the function.
+export async function scanFunction(fn, context, options = {}) {
+  const batteryCap = options.batteryCap ?? BATTERY_CAP;
+  const customInputs = options.customInputs ?? [];
+  const notScannedEntry = (reason, detail) => ({
+    name: fn.name, file: fn.file, line: fn.line, reason, detail,
+  });
+
+  const { source: executionSource, support } = buildExecutionSource(fn, context);
+
+  const extraction = extractAssumptions(fn.source);
+  if (!extraction.testable) {
+    return {
+      notScanned: notScannedEntry(NOT_SCANNED.error,
+        extraction.rejectionReason ?? "the extractor could not list assumptions for this function"),
+    };
+  }
+  const battery = generateBattery(fn.source, { extraction, cap: batteryCap, customInputs });
+  if (!battery.testable || battery.total === 0) {
+    return {
+      notScanned: notScannedEntry(NOT_SCANNED.error,
+        battery.testable
+          ? "the battery generated no inputs for this function"
+          : (battery.rejectionReason ?? "the battery could not be built for this function")),
+    };
+  }
+
+  let result;
+  try {
+    result = await runCases(executionSource, battery.cases, options.runner ?? {});
+  } catch (err) {
+    return {
+      notScanned: notScannedEntry(NOT_SCANNED.error,
+        `execution stopped — ${err && err.message ? err.message : String(err)}`),
+    };
+  }
+  if (result.rejected) {
+    return {
+      notScanned: notScannedEntry(NOT_SCANNED.error,
+        result.rejectionReason ?? "the runner turned this function away"),
+    };
+  }
+  if (result.rows.length > 0 &&
+    result.rows.every((row) => row.outcome === "timed-out" || row.outcome === "limit-exceeded")) {
+    return {
+      notScanned: notScannedEntry(NOT_SCANNED.timedOut,
+        "no input finished executing inside the sandbox limits"),
+    };
+  }
+
+  // Per-assumption results, in battery order: an assumption held
+  // only when every row that tested it held.
+  const assumptions = [];
+  const byId = new Map();
+  for (const testCase of battery.cases) {
+    if (!byId.has(testCase.id)) {
+      const entry = { id: testCase.id, assumption: testCase.assumption, held: true };
+      byId.set(testCase.id, entry);
+      assumptions.push(entry);
+    }
+  }
+  for (const row of result.rows) {
+    const entry = byId.get(row.caseId);
+    if (entry && row.status !== "held") entry.held = false;
+  }
+
+  const summary = {
+    inputs: result.summary.inputs,
+    assumptionsTested: result.summary.assumptionsTested,
+    assumptionsHeld: result.summary.assumptionsHeld,
+    assumptionsBroke: result.summary.assumptionsTested - result.summary.assumptionsHeld,
+  };
+
+  return {
+    scanned: {
+      name: fn.name,
+      file: fn.file,
+      line: fn.line,
+      exported: fn.exported,
+      battery: {
+        cap: battery.cap, total: battery.total,
+        generated: battery.generated, truncated: battery.truncated,
+      },
+      assumptions,
+      rows: result.rows.map((row) => ({
+        caseId: row.caseId, assumption: row.assumption, input: row.input,
+        status: row.status, outcome: row.outcome, output: row.output,
+      })),
+      summary,
+      summaryLine: scanSummaryLine(summary),
+      support,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // The scan itself
 // ---------------------------------------------------------------------------
 
@@ -493,97 +611,16 @@ export async function scanTree(files, options = {}) {
       continue;
     }
 
-    const { source: executionSource, support } = buildExecutionSource(fn, { fileMap, functionsByFile });
-
-    const extraction = extractAssumptions(fn.source);
-    if (!extraction.testable) {
-      notScanned.push({
-        name: fn.name, file: fn.file, line: fn.line, reason: NOT_SCANNED.error,
-        detail: extraction.rejectionReason ?? "the extractor could not list assumptions for this function",
-      });
+    const outcome = await scanFunction(fn, { fileMap, functionsByFile },
+      { batteryCap, runner: options.runner });
+    if (outcome.notScanned) {
+      notScanned.push(outcome.notScanned);
       continue;
     }
-    const battery = generateBattery(fn.source, { extraction, cap: batteryCap });
-    if (!battery.testable || battery.total === 0) {
-      notScanned.push({
-        name: fn.name, file: fn.file, line: fn.line, reason: NOT_SCANNED.error,
-        detail: battery.testable
-          ? "the battery generated no inputs for this function"
-          : (battery.rejectionReason ?? "the battery could not be built for this function"),
-      });
-      continue;
-    }
-
-    let result;
-    try {
-      result = await runCases(executionSource, battery.cases, options.runner ?? {});
-    } catch (err) {
-      notScanned.push({
-        name: fn.name, file: fn.file, line: fn.line, reason: NOT_SCANNED.error,
-        detail: `execution stopped — ${err && err.message ? err.message : String(err)}`,
-      });
-      continue;
-    }
-    if (result.rejected) {
-      notScanned.push({
-        name: fn.name, file: fn.file, line: fn.line, reason: NOT_SCANNED.error,
-        detail: result.rejectionReason ?? "the runner turned this function away",
-      });
-      continue;
-    }
-    if (result.rows.length > 0 &&
-      result.rows.every((row) => row.outcome === "timed-out" || row.outcome === "limit-exceeded")) {
-      notScanned.push({
-        name: fn.name, file: fn.file, line: fn.line, reason: NOT_SCANNED.timedOut,
-        detail: "no input finished executing inside the sandbox limits",
-      });
-      continue;
-    }
-
-    // Per-assumption results, in battery order: an assumption held
-    // only when every row that tested it held.
-    const assumptions = [];
-    const byId = new Map();
-    for (const testCase of battery.cases) {
-      if (!byId.has(testCase.id)) {
-        const entry = { id: testCase.id, assumption: testCase.assumption, held: true };
-        byId.set(testCase.id, entry);
-        assumptions.push(entry);
-      }
-    }
-    for (const row of result.rows) {
-      const entry = byId.get(row.caseId);
-      if (entry && row.status !== "held") entry.held = false;
-    }
-
-    const summary = {
-      inputs: result.summary.inputs,
-      assumptionsTested: result.summary.assumptionsTested,
-      assumptionsHeld: result.summary.assumptionsHeld,
-      assumptionsBroke: result.summary.assumptionsTested - result.summary.assumptionsHeld,
-    };
-    totals.inputs += summary.inputs;
-    totals.assumptionsTested += summary.assumptionsTested;
-    totals.assumptionsHeld += summary.assumptionsHeld;
-
-    scanned.push({
-      name: fn.name,
-      file: fn.file,
-      line: fn.line,
-      exported: fn.exported,
-      battery: {
-        cap: battery.cap, total: battery.total,
-        generated: battery.generated, truncated: battery.truncated,
-      },
-      assumptions,
-      rows: result.rows.map((row) => ({
-        caseId: row.caseId, assumption: row.assumption, input: row.input,
-        status: row.status, outcome: row.outcome, output: row.output,
-      })),
-      summary,
-      summaryLine: scanSummaryLine(summary),
-      support,
-    });
+    totals.inputs += outcome.scanned.summary.inputs;
+    totals.assumptionsTested += outcome.scanned.summary.assumptionsTested;
+    totals.assumptionsHeld += outcome.scanned.summary.assumptionsHeld;
+    scanned.push(outcome.scanned);
   }
 
   const counts = {

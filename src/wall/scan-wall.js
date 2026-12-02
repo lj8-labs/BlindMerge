@@ -167,11 +167,38 @@ function sourceRef(fn) {
   return `${fn.file}:${fn.line}`;
 }
 
+// The per-function actions (§6.7): three buttons keyed by the
+// same identity the tile grid carries, plus the input field the
+// first action opens. This module renders them; the engine wiring
+// behind them is actions.js (card 56) — a host page routes a
+// click by data-action and data-actions-for, runs the action, and
+// re-renders from the scan the action returns. The field takes
+// the input as a JSON list of arguments, which parseOwnInput in
+// actions.js reads; an input it cannot read runs nothing.
+export function renderFunctionActions(fn) {
+  const key = escapeHtml(`${fn.file}::${fn.name}::${fn.line}`);
+  return (
+    `<div class="fn-actions" data-actions-for="${key}">` +
+    `<button type="button" data-action="add-input">${copy.ACTION_ADD_INPUT}</button> ` +
+    `<button type="button" data-action="retest">${copy.ACTION_RETEST}</button> ` +
+    `<button type="button" data-action="copy-result">${copy.ACTION_COPY_RESULT}</button>` +
+    `<form class="fn-own-input" data-own-input-for="${key}" hidden>` +
+    `<label>${copy.ACTION_ADD_INPUT} ` +
+    `<input type="text" name="own-input" placeholder="${escapeHtml(copy.OWN_INPUT_PLACEHOLDER)}" />` +
+    `</label> ` +
+    `<button type="submit">${copy.OWN_INPUT_RUN}</button>` +
+    `</form>` +
+    `</div>`
+  );
+}
+
 // A scanned function: a row carrying its own summary line (§6.1),
-// expanding to its tile grid. Functions with a tile that did not
-// hold start expanded; fully held functions start collapsed
-// (§5.2/§5.4). In pending (live) mode everything starts expanded
-// so the flips are visible as they land.
+// expanding to its tile grid and its per-function actions (§6.7).
+// Functions with a tile that did not hold start expanded; fully
+// held functions start collapsed (§5.2/§5.4). In pending (live)
+// mode everything starts expanded so the flips are visible as
+// they land, and the actions are held back — there is no finished
+// result to act on yet.
 export function renderScanFunction(fn, options = {}) {
   const status = fn.summary.assumptionsBroke > 0 ? "broke" : "held";
   const open = options.pending || status === "broke" ? " open" : "";
@@ -184,6 +211,7 @@ export function renderScanFunction(fn, options = {}) {
     `<span class="fn-source">${escapeHtml(sourceRef(fn))}</span>` +
     `</summary>` +
     `<div class="wall" data-wall-for="${key}">${renderScanTiles(fn, options)}</div>` +
+    (options.pending ? "" : renderFunctionActions(fn)) +
     `</details>`
   );
 }

@@ -41,6 +41,11 @@
     .fn-source { font-size: 0.85rem; opacity: 0.7; }
     .fn-row { padding: 0.5rem 0; }
     .fn-row .skip-reason { display: block; font-size: 0.95rem; opacity: 0.85; }
+    .fn-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-top: 0.75rem; }
+    .fn-actions button { padding: 0.35rem 0.9rem; border: 1px solid currentColor; border-radius: 6px; background: none; font: inherit; font-size: 0.9rem; cursor: pointer; }
+    .fn-own-input { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; flex-basis: 100%; margin-top: 0.25rem; }
+    .fn-own-input[hidden] { display: none; }
+    .fn-own-input input[type="text"] { flex: 1 1 240px; padding: 0.4rem 0.6rem; border: 1px solid currentColor; border-radius: 6px; font: inherit; }
     .wall { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 1rem; margin: 1rem 0 0.5rem; }
     .tile { border: 1px solid currentColor; border-radius: 8px; padding: 1rem; opacity: 0.45; transition: opacity 0.25s ease, background-color 0.25s ease; }
     .tile .assumption { font-weight: 600; margin-bottom: 0.5rem; }
