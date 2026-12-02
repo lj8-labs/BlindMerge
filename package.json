@@ -1,10 +1,10 @@
 {
-  "description": "Prove It \u2014 paste AI-generated code and watch its hidden assumptions tested live.",
+  "description": "BlindMerge \u2014 paste AI-generated code and watch its hidden assumptions tested live.",
   "engines": {
     "node": ">=18"
   },
   "license": "UNLICENSED",
-  "name": "prove-it",
+  "name": "blindmerge",
   "private": true,
   "scripts": {
     "start": "node --version",

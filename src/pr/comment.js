@@ -37,29 +37,29 @@
 // drops the header, the aggregate line, the totals table or the
 // broke list's existence (see the check-run API spike).
 
-export const COMMENT_MARKER = "<!-- prove-it-pr-check -->";
+export const COMMENT_MARKER = "<!-- blindmerge-pr-check -->";
 export const PAYLOAD_BUDGET = 60000;
 export const BROKE_BLOCK_CAP = 10;
 
 const DISCLAIMER =
-  "Prove It tests changed pure functions against inputs designed to break what they assume, " +
+  "BlindMerge tests changed pure functions against inputs designed to break what they assume, " +
   "and reports the count. A held assumption survived this run's inputs; it is not a guarantee " +
-  "about inputs that weren't run. Prove It never edits code.";
+  "about inputs that weren't run. BlindMerge never edits code.";
 
 // The check title (P8): the aggregate phrasing, or — for a
 // no-verdict outcome — a plain statement of the reason, never the
 // aggregate phrasing with N = 0 dressed up as a result.
 export function checkTitle(result) {
   if (result.outcome === "neutral") {
-    if (result.couldNotRun) return "Prove It — couldn't test this PR";
-    if (result.checked.length === 0) return "Prove It — no testable functions changed in this PR";
-    if (result.partial) return `Prove It — partial check: ${result.summaryLine.replace(/\.$/, "")}`;
-    return "Prove It — couldn't test every changed function in this PR";
+    if (result.couldNotRun) return "BlindMerge — couldn't test this PR";
+    if (result.checked.length === 0) return "BlindMerge — no testable functions changed in this PR";
+    if (result.partial) return `BlindMerge — partial check: ${result.summaryLine.replace(/\.$/, "")}`;
+    return "BlindMerge — couldn't test every changed function in this PR";
   }
   // The summary line already ends in "N broke" on a failure, so
   // the title does not append a second phrasing of the same count
   // (card 47 §7.2's pattern is one or the other, not both).
-  return `Prove It — ${result.summaryLine.replace(/\.$/, "")}`;
+  return `BlindMerge — ${result.summaryLine.replace(/\.$/, "")}`;
 }
 
 function outcomeHeading(result) {
@@ -175,12 +175,12 @@ function boundsSection(result) {
 export function renderPrComment(result, options = {}) {
   const headSha = options.headSha ?? "unknown";
   const wallRef = options.wallRef ??
-    "the full per-input results are in the Prove It check run's detail on this PR's Checks tab, " +
+    "the full per-input results are in the BlindMerge check run's detail on this PR's Checks tab, " +
     "and the same run renders as a wall with `tools/run-pr-check.js`";
   const extraNote = options.extraNote ?? null;
   const build = ({ brokeCap, includeHeldDetail, maxAllRows = Infinity, maxNotChecked = Infinity }) => {
     const parts = [
-      `${COMMENT_MARKER}\n## Prove It — PR check${result.partial ? " (partial)" : ""}`,
+      `${COMMENT_MARKER}\n## BlindMerge — PR check${result.partial ? " (partial)" : ""}`,
       `Head: \`${headSha}\` · Check conclusion: ${result.conclusion} (GitHub check vocabulary)\n\n${outcomeHeading(result)}`,
       aggregateLine(result),
     ];

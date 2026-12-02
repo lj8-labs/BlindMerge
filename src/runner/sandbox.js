@@ -1,4 +1,4 @@
-// Sandbox runner — the public surface of the Prove It engine core.
+// Sandbox runner — the public surface of the BlindMerge engine core.
 //
 //   runSingle(source, args, options)  -> one row
 //   runCases(source, cases, options)  -> a function result the wall renders

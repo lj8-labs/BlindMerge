@@ -1,4 +1,4 @@
-// Deterministic assumption extractor for the Prove It engine.
+// Deterministic assumption extractor for the BlindMerge engine.
 //
 //   extractAssumptions(source) -> result for one function
 //   extractAll(source)         -> results for every top-level function
@@ -1386,7 +1386,7 @@ export function extractAssumptions(source) {
   const view = buildCodeView(source);
   const start = view.search(/\S/);
   const ctx = functionContext(source, start === -1 ? 0 : start);
-  if (!ctx) return cantTest(screen.name, { code: "unsupported-shape", reason: "Prove It could not lift this function out to test it on its own yet." });
+  if (!ctx) return cantTest(screen.name, { code: "unsupported-shape", reason: "BlindMerge could not lift this function out to test it on its own yet." });
   return {
     functionName: ctx.name,
     testable: true,

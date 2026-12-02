@@ -1,4 +1,4 @@
-// Repo connect for Prove It v1 (card 49).
+// Repo connect for BlindMerge v1 (card 49).
 //
 // Implements §2 of the v1 acceptance criteria: a repo is connected
 // when it is identified by its full name (owner/name) with the
@@ -12,11 +12,11 @@
 // connected.
 //
 // Scope boundary (C6/C7): for this sprint the only repo that may be
-// connected is lj8-labs/prove-it. Any other repo is refused in plain
+// connected is lj8-labs/BlindMerge. Any other repo is refused in plain
 // language before any request is made; connecting one would need
 // Lewie's explicit approval first. The identity is the existing
 // app-token setup (C8): the caller passes the lj8-builder app token
-// (or sets PROVE_IT_GITHUB_TOKEN); the token is used only in the
+// (or sets BLINDMERGE_GITHUB_TOKEN); the token is used only in the
 // Authorization header, never recorded in the connection state and
 // never logged. If a read fails, connect fails visibly, names the
 // failing step, and leaves no half-connected state (C2).
@@ -25,7 +25,7 @@
 // with no network. Deterministic: the same repo state always records
 // the same connection.
 
-export const DEMONSTRATION_REPO = "lj8-labs/prove-it";
+export const DEMONSTRATION_REPO = "lj8-labs/BlindMerge";
 const API_BASE = "https://api.github.com";
 
 let current = null; // { repo, headSha, defaultBranch, connectedAt* }
@@ -75,12 +75,12 @@ async function getJson(fetchImpl, token, url, step) {
 // callers leave it unset and only DEMONSTRATION_REPO is accepted.
 export async function connectRepo(repo, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const token = options.token ?? process.env.PROVE_IT_GITHUB_TOKEN ?? null;
+  const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
   const allowed = options.allowRepo ?? DEMONSTRATION_REPO;
 
   if (typeof repo !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     return plainFailure("identify the repo",
-      "a repo is named as owner/name, for example lj8-labs/prove-it");
+      "a repo is named as owner/name, for example lj8-labs/BlindMerge");
   }
   if (repo !== allowed) {
     return plainFailure("identify the repo",

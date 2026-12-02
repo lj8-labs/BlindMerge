@@ -1,4 +1,4 @@
-// Input battery generator for the Prove It engine.
+// Input battery generator for the BlindMerge engine.
 //
 //   generateBattery(source, options) -> a capped, deterministic list
 //     of runner cases for one function

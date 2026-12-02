@@ -6,7 +6,7 @@
 // the worker rebuilds every argument inside its own realm from this text,
 // and rebuilds the result text inside its own realm before sending it back.
 
-const TAG = "__proveItType";
+const TAG = "__blindMergeType";
 
 function setOwn(obj, key, val) {
   // Plain assignment would send a "__proto__" key to the prototype

@@ -49,7 +49,7 @@ if (versions.length > 0) {
 }
 
 const scan = await scanTree(files, {
-  repo: "prove-it scan corpus (local fixture)",
+  repo: "BlindMerge scan corpus (local fixture)",
   batteryCap: option("--cap"),
   maxFunctions: option("--max-functions"),
 });

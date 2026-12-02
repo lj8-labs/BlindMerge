@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Prove It — Demo proof wall</title>
+  <title>BlindMerge — Demo proof wall</title>
   <style>
     :root { color-scheme: light dark; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -67,7 +67,7 @@
   </section>
 
   <footer>
-    <p>Prove It — tested against N inputs, X assumptions held. It never reports code as proven or correct.</p>
+    <p>BlindMerge — tested against N inputs, X assumptions held. It never reports code as proven or correct.</p>
   </footer>
 
   <script>
@@ -185,7 +185,7 @@
           if (ok) held++;
           setTile(idx, ok ? "held" : "broke", guarded ? t.after : t.before, t.why);
           if (idx === TESTS.length - 1) {
-            summary.textContent = "Prove It — tested against " + TESTS.length +
+            summary.textContent = "BlindMerge — tested against " + TESTS.length +
               " inputs, " + held + " assumptions held.";
             if (!guarded) guardBtn.disabled = false;
             if (done) done();

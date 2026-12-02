@@ -175,7 +175,7 @@ and the wall renders what comes back.
   fails visibly, names the failing step, and leaves no half-connected
   state. All requests are GETs under the app-token identity — read
   access only, no writes of any kind. For this sprint the only repo
-  that may be connected is `lj8-labs/prove-it`; any other repo is
+  that may be connected is `lj8-labs/BlindMerge`; any other repo is
   refused in plain language before any request. `disconnect()` stops
   all further reads; `readConnectedTree()` returns the connected
   repo's files at the recorded SHA in the `{ path, source }` shape
@@ -349,7 +349,7 @@ and the wall renders what comes back.
   PR, found again by its marker and updated in place on re-runs,
   never reposted. Everything else is a GET under the app-token
   identity the caller supplies. The only repo it will act on is
-  `lj8-labs/prove-it`; any other repo is refused before any
+  `lj8-labs/BlindMerge`; any other repo is refused before any
   request. Creating a check run needs the app's checks
   permission; a refusal is reported in plain language and never
   routed around through another identity.
@@ -361,7 +361,7 @@ and the wall renders what comes back.
   the caller while the comment is still attempted.
 - `tools/run-pr-check.js <pr-number> [--dry-run]` runs that flow
   against a real PR of this repo under the lj8-builder app token
-  (`PROVE_IT_GITHUB_TOKEN`); the dry run prints the outcome and
+  (`BLINDMERGE_GITHUB_TOKEN`); the dry run prints the outcome and
   the comment it would post, without any write. The demonstration
   set (§6.1) — a broke-assumption PR failing, an all-held PR
   passing, a nothing-testable PR returning no verdict, and a

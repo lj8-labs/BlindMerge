@@ -3,7 +3,7 @@
 // Every user-facing string the scan wall renders lives in this one
 // module, so a wording pass touches one file. The strings are the
 // [COPY] / [PATTERN] strings from Design & Growth's repo-scan flow
-// draft (card 47, ~/workspace/prove-it/design/repo-scan-flow-and-copy.md
+// draft (card 47, ~/workspace/blindmerge/design/repo-scan-flow-and-copy.md
 // §§5–6 and §8), with the bracketed values substituted at runtime.
 //
 // Language rule (acceptance criteria §1.4): the wall reports counts
@@ -65,9 +65,9 @@ export const SKIP_REASONS = Object.freeze({
     "Skipped: uses randomness or the current time, so its results change between runs.",
   state:
     "Skipped: changes state outside itself, so it can't be tested on inputs alone.",
-  notJavaScript: "Skipped: not JavaScript — Prove It tests JavaScript only, for now.",
+  notJavaScript: "Skipped: not JavaScript — BlindMerge tests JavaScript only, for now.",
   unsupported:
-    "Skipped: Prove It couldn't lift this function out to test it on its own yet.",
+    "Skipped: BlindMerge couldn't lift this function out to test it on its own yet.",
 });
 
 // §6.6 — filter chips and the empty-search line.
@@ -114,12 +114,12 @@ export function summarySentence(scan) {
     : `${tested} ${plural(tested, "function", "functions")}`;
   if (assumptionsBroke > 0) {
     return (
-      `Prove It — tested against ${inputs} inputs across ${across}, ` +
+      `BlindMerge — tested against ${inputs} inputs across ${across}, ` +
       `${assumptionsHeld} of ${assumptionsTested} assumptions held, ${assumptionsBroke} broke.`
     );
   }
   return (
-    `Prove It — tested against ${inputs} inputs across ${across}, ` +
+    `BlindMerge — tested against ${inputs} inputs across ${across}, ` +
     `${assumptionsHeld} assumptions held.`
   );
 }
@@ -224,15 +224,15 @@ export function noTestableHeading(scan) {
 }
 
 export const NO_TESTABLE_BODY =
-  "Prove It tests JavaScript pure functions — functions that take inputs and " +
+  "BlindMerge tests JavaScript pure functions — functions that take inputs and " +
   "return a result, without touching the DOM, the network, files, randomness " +
   "or the clock. This scan didn't find any that fit. That usually means one " +
   "of these:";
 
 export const NO_TESTABLE_REASONS = Object.freeze([
-  "The code is in another language — Prove It tests JavaScript only, for now.",
+  "The code is in another language — BlindMerge tests JavaScript only, for now.",
   "The functions mostly do I/O, render UI, or call services, rather than transforming inputs into a result.",
-  "The logic lives inside classes, callbacks or framework hooks in a shape Prove It can't lift out and test yet.",
+  "The logic lives inside classes, callbacks or framework hooks in a shape BlindMerge can't lift out and test yet.",
 ]);
 
 export function noTestableSeenLine(scan) {

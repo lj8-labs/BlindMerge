@@ -129,7 +129,7 @@ function mixedScan() {
 test("worked example (§9): summary sentence, lead line and function row match the design", () => {
   const html = plain(renderScanWall(workedExampleScan()));
   assert.ok(html.includes(
-    "Prove It — tested against 15 inputs across 1 function, 12 of 15 assumptions held, 3 broke."));
+    "BlindMerge — tested against 15 inputs across 1 function, 12 of 15 assumptions held, 3 broke."));
   assert.ok(html.includes(
     "3 assumptions didn't hold, in 1 function. Each red tile shows the exact input that broke it and what the function did."));
   assert.ok(html.includes("calculateTotal"));
