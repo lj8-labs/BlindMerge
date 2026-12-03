@@ -289,6 +289,14 @@ test("run-hosted-scan writes a results record for a real tree", async () => {
   assert.equal(record.scanId, scanIdFor(DEMONSTRATION_REPO, SHA));
   assert.equal(record.scan.counts.scanned, 1);
   assert.ok(record.scan.totals.inputs > 0);
+  // Card 63: the record carries its counts-only metrics and the
+  // runner's start stamp, so the time to this completed scan is
+  // arithmetic on the record itself.
+  assert.equal(record.metrics.completed, true);
+  assert.equal(record.metrics.functions.scanned, 1);
+  assert.equal(typeof record.metrics.durationMs, "number");
+  assert.ok(record.startedAt);
+  assert.ok(!JSON.stringify(record.metrics).includes("math.js"));
 });
 
 // ---------------------------------------------------------------------------

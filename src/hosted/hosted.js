@@ -38,6 +38,7 @@
 
 import { connectRepo, DEMONSTRATION_REPO } from "../connect/connect.js";
 import { unzipTextFiles } from "./zip.js";
+import { summariseScan } from "./metrics.js";
 
 export const SERVICE_REPO = "lj8-labs/BlindMerge";
 export const SCAN_WORKFLOW_FILE = "blindmerge-scan.yml";
@@ -70,14 +71,47 @@ export function artefactNameFor(scanId) {
 // holding identity — repo, commit and scan ID — recorded alongside
 // it so a reader can verify the file it opened is the wall it asked
 // for, not merely a file with a matching name.
-export function resultsRecord(scan, completedAt) {
+//
+// The record also carries the scan's launch-readiness metrics
+// (card 63, C-B4): a counts-only summary derived by
+// src/hosted/metrics.js, plus the runner's start stamp when the
+// caller supplies one, so the time to this completed scan is
+// arithmetic on the record itself. The metrics ride inside the
+// record the artefact store already holds — no second store.
+export function resultsRecord(scan, completedAt, options = {}) {
+  const startedAt = options.startedAt ?? null;
+  let durationMs = options.durationMs ?? null;
+  if (durationMs === null && startedAt) {
+    const elapsed = Date.parse(completedAt) - Date.parse(startedAt);
+    if (Number.isFinite(elapsed) && elapsed >= 0) durationMs = elapsed;
+  }
   return {
     scanId: scanIdFor(scan.repo, scan.sha),
     repo: scan.repo,
     sha: scan.sha,
+    ...(startedAt ? { startedAt } : {}),
     completedAt,
+    metrics: summariseScan(scan, { durationMs }),
     scan,
   };
+}
+
+// Scans started, counted at the dispatch source (card 63): every
+// successful startHostedScan dispatch creates exactly one run of
+// the scan workflow, so the workflow-runs total is the started
+// count. Caveat for whoever reads the number: a manual re-run of
+// an existing scan run counts here too, so this is workflow runs,
+// not distinct dispatches — it can overstate scans started,
+// never understate them. Returns null when no identity is
+// configured — an uncountable started count is reported as null,
+// never estimated from completed records.
+export async function countScanStarts(options = {}) {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
+  if (!token) return null;
+  const data = await getJson(fetchImpl, token,
+    `${API_BASE}/repos/${SERVICE_REPO}/actions/workflows/${SCAN_WORKFLOW_FILE}/runs?per_page=1`);
+  return typeof data.total_count === "number" ? data.total_count : null;
 }
 
 function headers(token) {
