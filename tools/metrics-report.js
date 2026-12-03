@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+// Launch-readiness metrics readout for the hosted free tier
+// (card 63, C-B4; the readout Design & Growth's C-D4 template
+// consumes).
+//
+//   node tools/metrics-report.js <record.json> [<record.json> ...]
+//   node tools/metrics-report.js --api
+//
+// With record files: each file is one held results record (the
+// scan-results.json an artefact holds), aggregated exactly as
+// written. With --api: the held records are read back from the
+// Actions artefact store through src/hosted/hosted.js, under
+// BLINDMERGE_GITHUB_TOKEN, and the scans-started count is read
+// from the scan workflow's runs — the dispatch source. Without
+// --api the started count is unknown and reported as null: it is
+// never reconstructed from completed records.
+//
+// Output is counts and rates with their denominators, JSON on
+// stdout. Counts only — a record's metrics summary is all this
+// tool reads; scan contents never reach the output.
+
+import { readFileSync } from "node:fs";
+import { aggregateMetrics } from "../src/hosted/metrics.js";
+import {
+  SERVICE_REPO, countScanStarts, RESULTS_FILENAME,
+} from "../src/hosted/hosted.js";
+import { unzipTextFiles } from "../src/hosted/zip.js";
+
+const args = process.argv.slice(2);
+
+function report(records, scansStarted) {
+  const aggregate = aggregateMetrics(records, { scansStarted });
+  console.log(JSON.stringify(aggregate, null, 2));
+}
+
+if (args.includes("--api")) {
+  const token = process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
+  if (!token) {
+    console.error("BLINDMERGE_GITHUB_TOKEN is not set — the artefact store cannot be read.");
+    process.exit(2);
+  }
+  // Artefacts are listed with the same bounded paging the wall
+  // reader uses; every held-scan artefact's record is downloaded
+  // and parsed here (the hosted reader addresses one scan at a
+  // time; a readout needs them all, so the listing is repeated
+  // here against the same API shape).
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+  const records = [];
+  let page = 1;
+  let done = false;
+  while (page <= 10 && !done) {
+    const res = await fetch(
+      `https://api.github.com/repos/${SERVICE_REPO}/actions/artifacts?per_page=100&page=${page}`,
+      { headers });
+    if (!res.ok) {
+      console.error(`GitHub replied with status ${res.status} listing artefacts.`);
+      process.exit(1);
+    }
+    const data = await res.json();
+    const list = data.artifacts ?? [];
+    for (const artefact of list) {
+      if (artefact.expired || !artefact.name.startsWith("blindmerge-scan-")) continue;
+      const zipRes = await fetch(
+        `https://api.github.com/repos/${SERVICE_REPO}/actions/artifacts/${artefact.id}/zip`,
+        { headers });
+      if (!zipRes.ok) continue;
+      try {
+        const files = unzipTextFiles(await zipRes.arrayBuffer());
+        const text = files.get(RESULTS_FILENAME);
+        if (text) records.push(JSON.parse(text));
+      } catch { /* a damaged artefact is skipped, never guessed at */ }
+    }
+    if (list.length < 100) done = true;
+    page += 1;
+  }
+  report(records, await countScanStarts({ token }));
+} else {
+  if (args.length === 0) {
+    console.error("usage: node tools/metrics-report.js <record.json> [...] | --api");
+    process.exit(2);
+  }
+  const records = args.map((path) => JSON.parse(readFileSync(path, "utf8")));
+  report(records, null);
+}

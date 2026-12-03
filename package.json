@@ -8,7 +8,7 @@
   "private": true,
   "scripts": {
     "start": "node --version",
-    "test": "node --test test/runner.test.js test/extractor.test.js test/battery.test.js test/discovery.test.js test/connect.test.js test/scan.test.js test/guard.test.js test/wall.test.js test/pr.test.js test/hosted.test.js"
+    "test": "node --test test/runner.test.js test/extractor.test.js test/battery.test.js test/discovery.test.js test/connect.test.js test/scan.test.js test/guard.test.js test/wall.test.js test/pr.test.js test/hosted.test.js test/metrics.test.js"
   },
   "type": "module",
   "version": "0.1.0"
