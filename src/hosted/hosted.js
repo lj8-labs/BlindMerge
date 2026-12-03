@@ -99,9 +99,12 @@ export function resultsRecord(scan, completedAt, options = {}) {
 // Scans started, counted at the dispatch source (card 63): every
 // successful startHostedScan dispatch creates exactly one run of
 // the scan workflow, so the workflow-runs total is the started
-// count. Returns null when no identity is configured — an
-// uncountable started count is reported as null, never estimated
-// from completed records.
+// count. Caveat for whoever reads the number: a manual re-run of
+// an existing scan run counts here too, so this is workflow runs,
+// not distinct dispatches — it can overstate scans started,
+// never understate them. Returns null when no identity is
+// configured — an uncountable started count is reported as null,
+// never estimated from completed records.
 export async function countScanStarts(options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;

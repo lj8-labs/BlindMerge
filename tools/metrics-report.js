@@ -11,9 +11,12 @@
 // written. With --api: the held records are read back from the
 // Actions artefact store through src/hosted/hosted.js, under
 // BLINDMERGE_GITHUB_TOKEN, and the scans-started count is read
-// from the scan workflow's runs — the dispatch source. Without
-// --api the started count is unknown and reported as null: it is
-// never reconstructed from completed records.
+// from the scan workflow's runs — the dispatch source. Caveat on
+// that count: it is workflow runs, so a manual re-run of an
+// existing scan run inflates it relative to actual dispatches —
+// read "started" as runs, not distinct scans. Without --api the
+// started count is unknown and reported as null: it is never
+// reconstructed from completed records.
 //
 // Output is counts and rates with their denominators, JSON on
 // stdout. Counts only — a record's metrics summary is all this
@@ -43,7 +46,9 @@ if (args.includes("--api")) {
   // reader uses; every held-scan artefact's record is downloaded
   // and parsed here (the hosted reader addresses one scan at a
   // time; a readout needs them all, so the listing is repeated
-  // here against the same API shape).
+  // here against the same API shape). The paging is capped at 10
+  // pages (1,000 artefacts); hitting the cap with a full page is
+  // reported on stderr below, never silently undercounted.
   const headers = {
     Authorization: `Bearer ${token}`,
     Accept: "application/vnd.github+json",
@@ -76,6 +81,11 @@ if (args.includes("--api")) {
     }
     if (list.length < 100) done = true;
     page += 1;
+  }
+  if (!done) {
+    console.error("warning: the artefact listing stopped at the 10-page cap " +
+      "(1,000 artefacts) on a full page — if more held records exist beyond " +
+      "the cap, they are not counted in this readout.");
   }
   report(records, await countScanStarts({ token }));
 } else {

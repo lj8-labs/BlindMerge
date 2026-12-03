@@ -21,7 +21,8 @@ import { promisify } from "node:util";
 
 import { scanTree } from "../src/scan/scan.js";
 import {
-  summariseScan, aggregateMetrics, skipBucketFor, METRICS_VERSION,
+  summariseScan, aggregateMetrics, skipBucketFor, notScannedBucketFor,
+  METRICS_VERSION,
 } from "../src/hosted/metrics.js";
 import { resultsRecord, countScanStarts } from "../src/hosted/hosted.js";
 import { DEMONSTRATION_REPO } from "../src/connect/connect.js";
@@ -103,6 +104,19 @@ test("a partial scan is labelled partial and its not-scanned reasons are counted
   assert.equal(metrics.partial, true);
   assert.equal(metrics.durationMs, null);
   assert.deepEqual(metrics.notScannedByReason, { "scan bound reached": 1 });
+});
+
+test("a not-scanned reason outside the frozen vocabulary is bucketed, not copied", () => {
+  assert.equal(notScannedBucketFor("scan bound reached"), "scan bound reached");
+  assert.equal(notScannedBucketFor("gave up on a free-text whim"), "other");
+  const metrics = summariseScan(syntheticScan({
+    counts: { discovered: 3, eligible: 2, ineligible: 1, scanned: 1, notScanned: 1 },
+    notScanned: [
+      { name: "h", file: "src/h.js", line: 1, reason: "gave up on secretName after 3 tries" },
+    ],
+  }));
+  assert.deepEqual(metrics.notScannedByReason, { other: 1 });
+  assert.ok(!JSON.stringify(metrics).includes("secretName"));
 });
 
 test("an ineligible reason embedding an identifier is bucketed, not copied", () => {

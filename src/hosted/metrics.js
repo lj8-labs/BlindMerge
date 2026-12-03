@@ -35,8 +35,12 @@
 // ("Mutates its input argument (items)"), so they are bucketed
 // into the same fixed categories the wall maps them to for display
 // (src/wall/scan-wall.js skipReasonFor) before they are counted.
-// Not-scanned reasons and skipped-file categories are already
-// fixed vocabularies in the engine, so they are counted as-is.
+// Not-scanned reasons are counted against the engine's frozen
+// NOT_SCANNED vocabulary (src/scan/scan.js); a reason outside it
+// falls under a fixed fallback key, so a future engine change
+// putting free text in a not-scanned reason cannot flow into a
+// held record verbatim. Skipped-file categories are already a
+// fixed vocabulary in the engine, so they are counted as-is.
 //
 // Where the counts live: inside the scan's existing results record
 // (src/hosted/hosted.js resultsRecord), which the scan workflow
@@ -48,6 +52,9 @@
 // Scans started: a successful dispatch creates exactly one scan
 // workflow run, so the started count is the workflow-runs count
 // for the scan workflow (countScanStarts in hosted.js reads it).
+// Caveat: a manual re-run of an existing scan run also counts
+// there, so the number is workflow runs, not distinct dispatches
+// — it can only overstate started, never understate it.
 // A scan that starts but never produces a record is exactly the
 // gap between that count and the completed count — which is why
 // started is counted at the dispatch source, not reconstructed
@@ -69,6 +76,8 @@
 // computed from nothing. Guard suggestions themselves ARE counted
 // from the record (rows carrying a guard), so if copy reporting
 // is ever wired, the denominator already exists.
+
+import { NOT_SCANNED } from "../scan/scan.js";
 
 export const METRICS_VERSION = 1;
 
@@ -93,6 +102,20 @@ export function skipBucketFor(engineReason) {
   if (/mutat|module-level|external state|\(this\)/i.test(reason)) return "state";
   if (/not javascript|another language/i.test(reason)) return "not-javascript";
   return "unsupported";
+}
+
+// The fixed vocabulary a not-scanned reason is counted under: the
+// engine's frozen NOT_SCANNED reasons, verbatim. A reason outside
+// the vocabulary counts under NOT_SCANNED_FALLBACK instead of
+// flowing into the held record as-is — the same defensive posture
+// as the ineligible path above, so the counts-only guarantee does
+// not rest on the engine's vocabulary never changing.
+export const NOT_SCANNED_REASONS = Object.freeze(Object.values(NOT_SCANNED));
+export const NOT_SCANNED_FALLBACK = "other";
+
+export function notScannedBucketFor(engineReason) {
+  const reason = String(engineReason ?? "");
+  return NOT_SCANNED_REASONS.includes(reason) ? reason : NOT_SCANNED_FALLBACK;
 }
 
 function countBy(items, keyFor) {
@@ -152,7 +175,7 @@ export function summariseScan(scan, timing = {}) {
       notScanned: scan.counts?.notScanned ?? 0,
     },
     ineligibleByReason: countBy(scan.ineligible ?? [], (fn) => skipBucketFor(fn.reason)),
-    notScannedByReason: countBy(scan.notScanned ?? [], (fn) => String(fn.reason ?? "unknown")),
+    notScannedByReason: countBy(scan.notScanned ?? [], (fn) => notScannedBucketFor(fn.reason)),
     filesSkippedByCategory: { ...(scan.files?.skippedByCategory ?? {}) },
     guards: {
       suggested: guardSuggested,
