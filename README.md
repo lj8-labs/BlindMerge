@@ -91,9 +91,7 @@ src/
                             metrics, and the GitHub App token minting
 tools/                      Command-line entry points (see above)
 test/                       Test suite (node --test)
-blindmerge-scan.workflow.yml  The scan workflow, staged at the repo root; it
-                            moves into .github/workflows/ when the builder
-                            app holds the Workflows permission
+.github/workflows/blindmerge-scan.yml  The scan workflow (GitHub Actions)
 vercel.json                 Vercel config (clean URLs, no build command)
 ```
 
