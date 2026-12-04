@@ -9,8 +9,10 @@
 // With record files: each file is one held results record (the
 // scan-results.json an artefact holds), aggregated exactly as
 // written. With --api: the held records are read back from the
-// Actions artefact store through src/hosted/hosted.js, under
-// BLINDMERGE_GITHUB_TOKEN, and the scans-started count is read
+// Actions artefact store through src/hosted/hosted.js, under a
+// short-lived installation token minted from the BlindMerge
+// GitHub App (env contract in src/hosted/app-token.js), and
+// the scans-started count is read
 // from the scan workflow's runs — the dispatch source. Caveat on
 // that count: it is workflow runs, so a manual re-run of an
 // existing scan run inflates it relative to actual dispatches —
@@ -27,6 +29,7 @@ import { aggregateMetrics } from "../src/hosted/metrics.js";
 import {
   SERVICE_REPO, countScanStarts, RESULTS_FILENAME,
 } from "../src/hosted/hosted.js";
+import { mintInstallationToken } from "../src/hosted/app-token.js";
 import { unzipTextFiles } from "../src/hosted/zip.js";
 
 const args = process.argv.slice(2);
@@ -37,11 +40,16 @@ function report(records, scansStarted) {
 }
 
 if (args.includes("--api")) {
-  const token = process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
-  if (!token) {
-    console.error("BLINDMERGE_GITHUB_TOKEN is not set — the artefact store cannot be read.");
+  // One minted installation token for this readout run (card
+  // 80): the tool holds no standing token, and the minted one
+  // is used only in the Authorization headers below and in the
+  // countScanStarts call — never printed.
+  const minted = await mintInstallationToken();
+  if (!minted.configured) {
+    console.error(minted.reason);
     process.exit(2);
   }
+  const token = minted.token;
   // Artefacts are listed with the same bounded paging the wall
   // reader uses; every held-scan artefact's record is downloaded
   // and parsed here (the hosted reader addresses one scan at a
