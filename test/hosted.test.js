@@ -416,10 +416,10 @@ test("scan page carries the connect, queued and disconnect wording", () => {
 });
 
 test("the workflow publishes the held wall under the derived artefact name", () => {
-  // The workflow is staged at the repo root (blindmerge-scan.workflow.yml)
-  // until the lj8-builder app holds the Workflows permission needed to
-  // push it into .github/workflows/ — see the file's own header.
-  const yml = readFileSync(join(repoRoot, "blindmerge-scan.workflow.yml"), "utf8");
+  // The workflow lives at .github/workflows/blindmerge-scan.yml — it was
+  // staged at the repo root until the lj8-builder app held the Workflows
+  // permission needed to push it there (card 82).
+  const yml = readFileSync(join(repoRoot, ".github/workflows/blindmerge-scan.yml"), "utf8");
   assert.ok(yml.includes("workflow_dispatch"));
   assert.ok(yml.includes("name: blindmerge-${{ inputs.scan_id }}"));
   assert.ok(yml.includes("retention-days: 90"));

@@ -16,8 +16,8 @@
 //   - start scan: a workflow_dispatch into this repo's
 //     blindmerge-scan workflow, carrying only {repo, sha, scan_id}.
 //     The workflow runs the engine and publishes the results file
-//     as a run artefact (see the scan workflow — staged as
-//     blindmerge-scan.workflow.yml for .github/workflows/ — and
+//     as a run artefact (see the scan workflow at
+//     .github/workflows/blindmerge-scan.yml and
 //     tools/run-hosted-scan.js).
 //   - wall: the results file is read back from the artefact store.
 //
