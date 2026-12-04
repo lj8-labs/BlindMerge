@@ -21,10 +21,11 @@ import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { generateKeyPairSync } from "node:crypto";
 
 import {
   scanIdFor, artefactNameFor, resultsRecord, startHostedScan,
-  readHeldScan, hostedScanStatus, PRIVACY_SENTENCE_A,
+  readHeldScan, hostedScanStatus, hostedConnect, PRIVACY_SENTENCE_A,
 } from "../src/hosted/hosted.js";
 import { unzipTextFiles } from "../src/hosted/zip.js";
 import { DEMONSTRATION_REPO } from "../src/connect/connect.js";
@@ -182,27 +183,109 @@ test("start refuses a caller-supplied sha that is not a commit SHA before any re
   assert.equal(fetchImpl.calls.length, 0);
 });
 
-test("start resolves HEAD under BLINDMERGE_GITHUB_TOKEN, not the dispatch token, when they differ", async () => {
-  const previous = process.env.BLINDMERGE_GITHUB_TOKEN;
-  process.env.BLINDMERGE_GITHUB_TOKEN = "github-token";
-  try {
-    const seen = [];
-    const base = fakeGitHub();
-    const fetchImpl = async (url, options = {}) => {
-      seen.push({ url, authorization: options.headers?.Authorization ?? null });
-      return base(url, options);
-    };
-    const result = await startHostedScan(
-      { repo: DEMONSTRATION_REPO }, { token: "dispatch-token", fetchImpl });
-    assert.equal(result.started, true);
-    const connectCall = seen.find((c) => c.url.endsWith(`/repos/${DEMONSTRATION_REPO}`));
-    assert.equal(connectCall.authorization, "Bearer github-token");
-    const dispatch = seen.find((c) => c.url.includes("/actions/workflows/"));
-    assert.equal(dispatch.authorization, "Bearer dispatch-token");
-  } finally {
-    if (previous === undefined) delete process.env.BLINDMERGE_GITHUB_TOKEN;
-    else process.env.BLINDMERGE_GITHUB_TOKEN = previous;
-  }
+test("start uses one hosted identity for HEAD resolution and dispatch (card 80)", async () => {
+  // Since card 80 there is a single identity — a short-lived
+  // installation token minted from the BlindMerge GitHub App —
+  // where the earlier split (a read token for connect, a
+  // separate dispatch token) used to be. One resolution serves
+  // both calls.
+  let providerCalls = 0;
+  const seen = [];
+  const base = fakeGitHub();
+  const fetchImpl = async (url, options = {}) => {
+    seen.push({ url, authorization: options.headers?.Authorization ?? null });
+    return base(url, options);
+  };
+  const result = await startHostedScan(
+    { repo: DEMONSTRATION_REPO },
+    {
+      tokenProvider: async () => { providerCalls += 1; return "app-token"; },
+      fetchImpl,
+    });
+  assert.equal(result.started, true);
+  assert.equal(providerCalls, 1);
+  const connectCall = seen.find((c) => c.url.endsWith(`/repos/${DEMONSTRATION_REPO}`));
+  assert.equal(connectCall.authorization, "Bearer app-token");
+  const dispatch = seen.find((c) => c.url.includes("/actions/workflows/"));
+  assert.equal(dispatch.authorization, "Bearer app-token");
+});
+
+// ---------------------------------------------------------------------------
+// Card 80: the hosted functions mint from the BlindMerge app
+// ---------------------------------------------------------------------------
+
+// A throwaway keypair for the minting path, generated inside
+// this test run only — not the app's real key (none exists
+// yet), never written anywhere.
+const throwawayKey = generateKeyPairSync("rsa", { modulusLength: 2048 })
+  .privateKey.export({ type: "pkcs8", format: "pem" });
+
+// The fake GitHub above, plus the app token exchange: a POST to
+// the installation endpoint (recognised before the workflow
+// dispatch POST) is answered with a fixed minted token, and the
+// app JWT it carried is recorded for inspection.
+function fakeGitHubWithMint() {
+  const base = fakeGitHub();
+  const exchanges = [];
+  const impl = async (url, options = {}) => {
+    if ((options.method ?? "GET") === "POST" && url.includes("/app/installations/")) {
+      exchanges.push({ url, authorization: options.headers?.Authorization ?? null });
+      return {
+        ok: true, status: 201,
+        json: async () => ({ token: "minted-token", expires_at: "2026-12-04T14:00:00Z" }),
+      };
+    }
+    return base(url, options);
+  };
+  impl.calls = base.calls;
+  impl.exchanges = exchanges;
+  return impl;
+}
+
+test("start mints its token from the app env contract when no token is supplied", async () => {
+  const fetchImpl = fakeGitHubWithMint();
+  const result = await startHostedScan(
+    { repo: DEMONSTRATION_REPO, sha: SHA },
+    { env: { BLINDMERGE_APP_PRIVATE_KEY: throwawayKey }, fetchImpl });
+  assert.equal(result.started, true);
+  assert.equal(fetchImpl.exchanges.length, 1);
+  assert.equal(fetchImpl.exchanges[0].url,
+    "https://api.github.com/app/installations/189016655/access_tokens");
+  const jwt = fetchImpl.exchanges[0].authorization.replace("Bearer ", "");
+  const payload = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString("utf8"));
+  assert.equal(payload.iss, "6058513");
+  const dispatch = fetchImpl.calls.find((c) => c.method === "POST");
+  assert.ok(dispatch.url.includes("/actions/workflows/"));
+});
+
+test("the dispatch itself carries the minted token", async () => {
+  const seen = [];
+  const base = fakeGitHubWithMint();
+  const fetchImpl = async (url, options = {}) => {
+    seen.push({ url, method: options.method ?? "GET", authorization: options.headers?.Authorization ?? null });
+    return base(url, options);
+  };
+  const result = await startHostedScan(
+    { repo: DEMONSTRATION_REPO, sha: SHA },
+    { env: { BLINDMERGE_APP_PRIVATE_KEY: throwawayKey }, fetchImpl });
+  assert.equal(result.started, true);
+  const dispatch = seen.find((c) => c.method === "POST" && c.url.includes("/actions/workflows/"));
+  assert.equal(dispatch.authorization, "Bearer minted-token");
+});
+
+test("with the app identity not configured, every hosted entry point fails cleanly and calls nothing", async () => {
+  const noCall = async () => { throw new Error("no GitHub call may be made"); };
+  const env = {}; // no BLINDMERGE_APP_PRIVATE_KEY — the not-configured state
+  const started = await startHostedScan(
+    { repo: DEMONSTRATION_REPO, sha: SHA }, { env, fetchImpl: noCall });
+  assert.equal(started.started, false);
+  assert.match(started.reason, /not configured/);
+  const connection = await hostedConnect({ env, fetchImpl: noCall });
+  assert.equal(connection.connected, false);
+  assert.match(connection.reason, /not configured/);
+  const held = await readHeldScan(DEMONSTRATION_REPO, SHA, { env, fetchImpl: noCall });
+  assert.equal(held.found, false);
+  assert.match(held.reason, /not configured/);
 });
 
 test("start resolves the commit through the same connection when none is named", async () => {

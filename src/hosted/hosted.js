@@ -7,9 +7,12 @@
 // Vercel functions in api/ wrap:
 //
 //   - connect: the v1 boundary repo (src/connect/connect.js) is
-//     connected server-side under the app-token identity held in
-//     the function's environment. A visitor needs no account and
-//     no signup — there is no user record anywhere in this flow.
+//     connected server-side under the BlindMerge GitHub App's
+//     identity: a short-lived installation token minted per use
+//     from the app's private key (src/hosted/app-token.js, card
+//     80) — the functions hold no standing token. A visitor
+//     needs no account and no signup — there is no user record
+//     anywhere in this flow.
 //   - start scan: a workflow_dispatch into this repo's
 //     blindmerge-scan workflow, carrying only {repo, sha, scan_id}.
 //     The workflow runs the engine and publishes the results file
@@ -39,6 +42,7 @@
 import { connectRepo, DEMONSTRATION_REPO } from "../connect/connect.js";
 import { unzipTextFiles } from "./zip.js";
 import { summariseScan } from "./metrics.js";
+import { mintInstallationToken, NOT_CONFIGURED_REASON } from "./app-token.js";
 
 export const SERVICE_REPO = "lj8-labs/BlindMerge";
 export const SCAN_WORKFLOW_FILE = "blindmerge-scan.yml";
@@ -96,18 +100,54 @@ export function resultsRecord(scan, completedAt, options = {}) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// The hosted identity — minted per use from the BlindMerge app
+// ---------------------------------------------------------------------------
+
+// Resolve the GitHub token for one hosted call. The hosted
+// functions hold no standing token: the token is a short-lived
+// installation token minted per use from the dedicated
+// BlindMerge GitHub App (src/hosted/app-token.js — App ID and
+// installation ID from the env contract there, the private key
+// from BLINDMERGE_APP_PRIVATE_KEY in the function's environment
+// only). Two injection seams exist for tests and tools, in the
+// style of the rest of this module: options.token supplies a
+// token directly, and options.tokenProvider supplies one
+// (sync or async, returning a token string or a mint result).
+// Production calls pass neither and mint. When the app identity
+// is not configured, this returns { token: null, reason } with
+// the plain-language not-configured state — there is no
+// fallback to any other identity, by design (card 80).
+async function resolveHostedToken(options = {}) {
+  if (typeof options.token === "string" && options.token) {
+    return { token: options.token };
+  }
+  if (typeof options.tokenProvider === "function") {
+    const provided = await options.tokenProvider();
+    if (typeof provided === "string" && provided) return { token: provided };
+    if (provided?.token) return { token: provided.token };
+    return { token: null, reason: provided?.reason ?? NOT_CONFIGURED_REASON };
+  }
+  const minted = await mintInstallationToken({
+    fetchImpl: options.fetchImpl ?? globalThis.fetch,
+    env: options.env,
+  });
+  if (!minted.configured) return { token: null, reason: minted.reason };
+  return { token: minted.token };
+}
+
 // Scans started, counted at the dispatch source (card 63): every
 // successful startHostedScan dispatch creates exactly one run of
 // the scan workflow, so the workflow-runs total is the started
 // count. Caveat for whoever reads the number: a manual re-run of
 // an existing scan run counts here too, so this is workflow runs,
 // not distinct dispatches — it can overstate scans started,
-// never understate them. Returns null when no identity is
-// configured — an uncountable started count is reported as null,
-// never estimated from completed records.
+// never understate them. Returns null when the app identity is
+// not configured — an uncountable started count is reported as
+// null, never estimated from completed records.
 export async function countScanStarts(options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
+  const { token } = await resolveHostedToken(options);
   if (!token) return null;
   const data = await getJson(fetchImpl, token,
     `${API_BASE}/repos/${SERVICE_REPO}/actions/workflows/${SCAN_WORKFLOW_FILE}/runs?per_page=1`);
@@ -136,17 +176,14 @@ async function getJson(fetchImpl, token, url) {
 // Connect — no signup, no visitor account
 // ---------------------------------------------------------------------------
 
-// Connect the v1 boundary repo under the server-held identity.
-// The visitor supplies nothing: no account, no token, no form.
-// `token` is the app token from the function's environment.
+// Connect the v1 boundary repo under the hosted identity: a
+// short-lived installation token minted per use from the
+// BlindMerge GitHub App. The visitor supplies nothing: no
+// account, no token, no form.
 export async function hostedConnect(options = {}) {
-  const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
+  const { token, reason } = await resolveHostedToken(options);
   if (!token) {
-    return {
-      connected: false,
-      reason: "The hosted service has no GitHub identity configured yet, " +
-        "so it cannot read any repo. Nothing was scanned and nothing was changed.",
-    };
+    return { connected: false, reason: reason ?? NOT_CONFIGURED_REASON };
   }
   return connectRepo(DEMONSTRATION_REPO, {
     token,
@@ -165,7 +202,6 @@ export async function hostedConnect(options = {}) {
 // no signup to check against.
 export async function startHostedScan(request = {}, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const token = options.token ?? process.env.BLINDMERGE_DISPATCH_TOKEN ?? null;
   const repo = request.repo ?? DEMONSTRATION_REPO;
 
   if (repo !== DEMONSTRATION_REPO) {
@@ -182,26 +218,26 @@ export async function startHostedScan(request = {}, options = {}) {
         "SHA (7 to 40 hex characters). Nothing was scanned and nothing was changed.",
     };
   }
-  if (!token) {
-    return {
-      started: false,
-      reason: "The hosted service cannot start scans yet: its dispatch identity " +
-        "is not configured. Nothing was scanned and nothing was changed.",
-    };
+  // One identity for the whole start: a short-lived installation
+  // token minted per use from the BlindMerge GitHub App (card
+  // 80). The earlier split — a read token for connect and a
+  // separate dispatch token — is gone: the app's installation
+  // token carries both, because the app itself holds Actions
+  // write and Contents read. If the app identity is not
+  // configured, the start fails cleanly here, before any
+  // request, and never falls back to another identity.
+  const resolved = await resolveHostedToken(options);
+  if (!resolved.token) {
+    return { started: false, reason: resolved.reason ?? NOT_CONFIGURED_REASON };
   }
+  const token = resolved.token;
 
   // Resolve the commit the scan will be held against: the caller
   // may name one; otherwise the repo's current HEAD, read under
-  // the same server-held identity the connect step uses.
+  // the same minted app identity the dispatch below uses.
   let sha = request.sha ?? null;
   if (!sha) {
-    // The connect step uses its own identity (BLINDMERGE_GITHUB_TOKEN)
-    // when one is configured — the dispatch token may be a narrower,
-    // dispatch-only identity at hookup, so it is only the fallback here.
-    const connection = await hostedConnect({
-      ...options,
-      token: options.connectToken ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? token,
-    });
+    const connection = await hostedConnect({ ...options, token, fetchImpl });
     if (!connection.connected) {
       return { started: false, reason: connection.reason };
     }
@@ -238,7 +274,7 @@ export async function startHostedScan(request = {}, options = {}) {
 // name, in this repo's Actions artefact store.
 export async function findScanArtefact(scanId, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
+  const { token } = await resolveHostedToken(options);
   if (!token) return null;
   const wanted = artefactNameFor(scanId);
   let page = 1;
@@ -265,13 +301,10 @@ export async function findScanArtefact(scanId, options = {}) {
 // Returns { found: true, record } or { found: false, reason }.
 export async function readHeldScan(repo, sha, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
+  const resolved = await resolveHostedToken(options);
+  const token = resolved.token;
   if (!token) {
-    return {
-      found: false,
-      reason: "The hosted service has no GitHub identity configured yet, " +
-        "so held walls cannot be read. Nothing was changed.",
-    };
+    return { found: false, reason: resolved.reason ?? NOT_CONFIGURED_REASON };
   }
   const scanId = scanIdFor(repo, sha);
   const artefact = await findScanArtefact(scanId, { fetchImpl, token });
