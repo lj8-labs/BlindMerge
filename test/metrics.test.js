@@ -156,12 +156,16 @@ test("started scans are counted from the scan workflow's runs", async () => {
 });
 
 test("started count is null with no identity configured", async () => {
-  const previous = process.env.BLINDMERGE_GITHUB_TOKEN;
-  delete process.env.BLINDMERGE_GITHUB_TOKEN;
+  // Since card 80 the hosted identity is the BlindMerge GitHub
+  // App: with no app private key configured, no token can be
+  // minted, no call is made, and the count is null — never a
+  // guess, and never a fallback to a standing token.
+  const previous = process.env.BLINDMERGE_APP_PRIVATE_KEY;
+  delete process.env.BLINDMERGE_APP_PRIVATE_KEY;
   try {
     assert.equal(await countScanStarts({ fetchImpl: async () => { throw new Error("no call"); } }), null);
   } finally {
-    if (previous !== undefined) process.env.BLINDMERGE_GITHUB_TOKEN = previous;
+    if (previous !== undefined) process.env.BLINDMERGE_APP_PRIVATE_KEY = previous;
   }
 });
 
