@@ -428,7 +428,7 @@ test("landing page labels the example wall and backs the problem with sourced fi
 });
 
 test("Blackout pages share the design system, favicon and site navigation", () => {
-  for (const page of ["index.html", "scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html", "compare.html"]) {
+  for (const page of ["index.html", "scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html", "compare.html", "changelog.html"]) {
     const html = readFileSync(join(repoRoot, page), "utf8");
     assert.ok(html.includes('href="/assets/blackout.css"'), `${page} is missing the Blackout stylesheet`);
     assert.ok(html.includes('href="/assets/blindmerge-mark.png"'), `${page} is missing the mark favicon`);
@@ -440,6 +440,7 @@ test("Blackout pages share the design system, favicon and site navigation", () =
     assert.ok(html.includes('href="/demo"'), `${page} is missing the footer Demo link`);
     assert.ok(html.includes("<h4>Proof</h4>"), `${page} is missing the footer Proof group`);
     assert.ok(html.includes('href="/compare"'), `${page} is missing the footer Compare link`);
+    assert.ok(html.includes('href="/changelog"'), `${page} is missing the footer Changelog link`);
     assert.ok(html.includes("https://github.com/lj8-labs/BlindMerge"), `${page} is missing the GitHub link`);
     assert.ok(html.includes('<script src="/assets/motion.js"></script>'), `${page} is missing the motion script`);
     assert.ok(!html.includes('href="https://github.com/lj8-labs"'), `${page} still links to the GitHub org`);
@@ -473,6 +474,29 @@ test("FAQ page carries the approved questions and the privacy sentence", () => {
     assert.ok(html.includes(line), `faq.html is missing: ${line}`);
   }
   assert.ok(html.includes(PRIVACY_SENTENCE_A));
+});
+
+test("changelog page leads with what is next and traces every entry to a merged PR", () => {
+  const html = readFileSync(join(repoRoot, "changelog.html"), "utf8");
+  assert.ok(html.includes("What is next"));
+  assert.ok(html.includes("direction, not a schedule"));
+  for (const line of [
+    "5 December 2026",
+    "4 December 2026",
+    "3 December 2026",
+    "2 December 2026",
+    "30 November 2026",
+    "29 November 2026",
+  ]) {
+    assert.ok(html.includes(line), `changelog.html is missing the date group: ${line}`);
+  }
+  for (const pr of [2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]) {
+    assert.ok(
+      html.includes(`https://github.com/lj8-labs/BlindMerge/pull/${pr}`),
+      `changelog.html is missing the link to PR #${pr}`,
+    );
+  }
+  assert.ok(html.includes("Run your first scan"));
 });
 
 test("compare page concedes where the alternatives win and states BlindMerge's limits", () => {
