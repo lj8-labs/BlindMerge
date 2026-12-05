@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BlindMerge: Compare</title>
+  <link rel="icon" type="image/png" href="/assets/blindmerge-mark.png" />
+  <link rel="stylesheet" href="/assets/blackout.css" />
+</head>
+<body>
+<nav>
+  <div class="nav-in">
+    <a class="brand" href="/"><img class="brand-mark" src="/assets/blindmerge-mark.png" alt="" aria-hidden="true" />BlindMerge</a>
+    <div class="nav-links">
+      <a href="/">Home</a>
+      <a href="/scan">Scan</a>
+      <a href="/how">How it works</a>
+      <a href="/faq">FAQ</a>
+    </div>
+    <div class="nav-right">
+      <a class="gh" href="https://github.com/lj8-labs/BlindMerge">GitHub</a>
+      <a class="cta" href="/scan">Run a scan</a>
+    </div>
+  </div>
+</nav>
+<main>
+  <section class="stub">
+    <div class="wrap">
+      <div class="kicker">Compare</div>
+      <h1 class="stub-h">Three ways to check AI-written code</h1>
+      <p class="body-copy">When an AI writes a function for you, there are three realistic ways to check it before you ship it: read it yourself, ask an AI chatbot what it thinks, or run it against inputs chosen to stress it and look at what actually happens. BlindMerge is the third. This page compares the three as methods, not products, and it says plainly where BlindMerge loses.</p>
+
+      <div class="method">
+        <h3>Reading it yourself</h3>
+        <p class="mlead">The oldest method, and still the only one that understands what the code is for.</p>
+        <div class="mrows">
+          <div class="mrow"><h4>What it checks</h4><p>Everything a careful reader brings to it: the logic, the intent, the fit with the rest of the codebase, whether the function should exist at all.</p></div>
+          <div class="mrow"><h4>Does it run the code?</h4><p>No. Reading is not executing. Unless you stop and write tests of your own, nothing runs, and the inputs you picture are mostly the ones you already expect.</p></div>
+          <div class="mrow"><h4>The evidence it leaves</h4><p>Your judgement, and comments if you write them down. There is nothing to re-run: a second reader, or the same reader on a tired afternoon, can reach a different conclusion from the same code.</p></div>
+          <div class="mrow"><h4>What it costs</h4><p>The most time of the three. Developers report spending a median of 11.4 hours a week reviewing AI-generated code (survey of 2,847 developers, Q1 2026), and careful reading does not scale to every function an AI can write in an afternoon.</p></div>
+          <div class="mrow"><h4>Where it wins</h4><p>Intent and context. Only a reader can say this solves the wrong problem, duplicates something the codebase already has, or will confuse the next person who touches it. No tool on this page can do that.</p></div>
+          <div class="mrow"><h4>Where it is weak</h4><p>The quiet cases. A function that silently assumes a list is never empty reads perfectly well. The breakage lives in the inputs, not in the text, and reading text is a poor way to find it.</p></div>
+        </div>
+      </div>
+
+      <div class="method">
+        <h3>Asking an AI chatbot</h3>
+        <p class="mlead">Paste the function in, ask whether it is right, get an answer in seconds.</p>
+        <div class="mrows">
+          <div class="mrow"><h4>What it checks</h4><p>The code as text. A chatbot can explain what a function does, recognise patterns it has seen before, and suggest edge cases drawn from similar code.</p></div>
+          <div class="mrow"><h4>Does it run the code?</h4><p>No. A chat answer is reasoned from the text in front of the model. It is an opinion about the code, not a record of the code running.</p></div>
+          <div class="mrow"><h4>The evidence it leaves</h4><p>A confident explanation, and nothing you can re-run. Ask the same question again and the wording changes. Sometimes the verdict does too.</p></div>
+          <div class="mrow"><h4>What it costs</h4><p>Seconds to ask. The real cost moves downstream: someone still has to decide whether the answer is right, and the answer arrives with the same confidence whether it is right or not.</p></div>
+          <div class="mrow"><h4>Where it wins</h4><p>Speed, breadth and conversation. Any language, any style of question, a plain explanation of code you do not understand, at any hour. For understanding code, nothing else on this page comes close.</p></div>
+          <div class="mrow"><h4>Where it is weak</h4><p>It shares the blind spots of the AI that wrote the code. The assumptions a model makes silently while writing are the ones it tends to make silently while reviewing, and an unstated assumption is exactly what a text review cannot see.</p></div>
+        </div>
+      </div>
+
+      <div class="method">
+        <h3>BlindMerge</h3>
+        <p class="mlead">The narrow one. BlindMerge does not read your code and does not have an opinion about it. It runs it.</p>
+        <div class="mrows">
+          <div class="mrow"><h4>What it checks</h4><p>One specific thing: the unstated assumptions inside JavaScript pure functions, and whether they hold against the inputs most likely to break them.</p></div>
+          <div class="mrow"><h4>Does it run the code?</h4><p>Yes. It generates inputs for each function, executes the function in a sandbox, and records the real outputs, input by input.</p></div>
+          <div class="mrow"><h4>The evidence it leaves</h4><p>A wall of input and output pairs that you can re-run, ending in one count: tested against N inputs, X of Y assumptions held. A red tile names the exact input that broke an assumption and suggests a one-line guard.</p></div>
+          <div class="mrow"><h4>What it costs</h4><p>Minutes per scan, capped in v1 at 1,000 files, 200 functions and 10 minutes. A bigger repo finishes as a labelled partial scan, never presented as a complete one. Your reading time goes on the red tiles, not on everything.</p></div>
+          <div class="mrow"><h4>Where it wins</h4><p>Executed evidence about hidden assumptions, the specific failure the other two methods are worst at catching, produced the same way every time: the same repo at the same commit gives the same wall.</p></div>
+          <div class="mrow"><h4>Where it is weak</h4><p>Plenty, and it matters. BlindMerge cannot judge intent, design or naming, and it cannot tell you whether a function should exist. It covers JavaScript pure functions only; anything that touches the DOM, the network, files, randomness or the clock is skipped with a reason, not checked. And a wall where everything held means the assumptions survived the inputs that were run. It says nothing about inputs that were not run.</p></div>
+        </div>
+      </div>
+
+      <div class="scope">
+        <h3>Which one should you use?</h3>
+        <p class="body-copy">All three, for different questions. If the question is whether this code does the right thing, read it. If the question is what this code does, ask a chatbot. If the question is where this code breaks on inputs nobody thought of, that is the one question BlindMerge answers, and it answers it by running the code rather than by having an opinion about it.</p>
+        <div class="actions-row"><a class="cta-big inline" href="/scan">Run your first scan</a></div>
+        <p class="proof-line">The rest of the evidence so far: <a href="/how">how it works</a> and <a href="/faq">straight answers in the FAQ</a>.</p>
+        <p class="meta-line">Written December 2026, against BlindMerge v1.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="brand foot-brand" href="/"><img class="brand-mark" src="/assets/blindmerge-mark.png" alt="" aria-hidden="true" />BlindMerge</a>
+        <p class="foot-line">BlindMerge: tested against N inputs, X assumptions held. That's the whole promise.</p>
+      </div>
+      <div class="foot-col"><h4>Product</h4><a href="/scan">Run a scan</a><a href="/demo">Demo</a><a href="/how">How it works</a><a href="/faq">FAQ</a></div>
+      <div class="foot-col"><h4>Proof</h4><a href="/benchmark">Benchmark</a><a href="/compare">Compare</a></div>
+      <div class="foot-col"><h4>Project</h4><a href="https://github.com/lj8-labs/BlindMerge">GitHub repo</a></div>
+    </div>
+    <div class="foot-base"><span>Read-only by design.</span><span>Example wall shown with demonstration data.</span></div>
+  </div>
+</footer>
+  <script src="/assets/motion.js"></script>
+</body>
+</html>
