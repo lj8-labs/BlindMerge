@@ -1,21 +1,17 @@
 # BlindMerge hosted scan (card 37).
 #
-# PLACEMENT: this file belongs at .github/workflows/blindmerge-scan.yml
-# and is staged at the repo root under this name because the
-# lj8-builder GitHub App does not yet hold the Workflows permission
-# GitHub requires to push workflow files. When Lewie grants that
-# permission, a follow-up change moves it into .github/workflows/
-# unchanged; until then it is inert here and no scan can dispatch.
+# This file lives at .github/workflows/blindmerge-scan.yml and is
+# the live scan workflow for the hosted free tier.
 #
 # Triggered by the hosted front door (api/scan.js) via
-# workflow_dispatch, carrying only {repo, sha, scan_id} — no
+# workflow_dispatch, carrying only {repo, sha, scan_id}: no
 # tokens, no code. Execution follows the hosting decision's
 # token-isolation layout:
 #
-#   fetch   — holds the read token, runs no scanned code: checks
+#   fetch   - holds the read token, runs no scanned code: checks
 #             out the target repo at the exact commit and stores
 #             the snapshot as a run artefact.
-#   execute — checks out the engine from main with credentials
+#   execute - checks out the engine from main with credentials
 #             NOT persisted, holds no secrets, downloads the
 #             snapshot, runs the scan, and publishes the results
 #             file as a run artefact named for the scan.
@@ -23,8 +19,9 @@
 # That results artefact is the held wall: it is stored by GitHub
 # against this repo and the scan it belongs to, under a name
 # derived from the scanned repo + commit (src/hosted/hosted.js),
-# and the front door reads it back from the same connection —
-# the behaviour the approved §11 Option A sentence describes.
+# and the front door reads it back from the same connection.
+# That is the behaviour the approved §11 Option A sentence
+# describes.
 #
 # v1 boundary: only lj8-labs/BlindMerge may be scanned (the same
 # scope rule src/connect/connect.js enforces). The guard step
