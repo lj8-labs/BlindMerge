@@ -139,10 +139,9 @@ export function renderScanTile(row, options = {}) {
   if (options.pending) {
     return (
       `<article class="tile pending">` +
-      `<span class="status">Not run yet</span>` +
-      (row.assumption ? `<p class="assumption">${escapeHtml(row.assumption)}</p>` : "") +
-      (row.input ? `<code>${escapeHtml(row.input)}</code>` : "") +
-      `<p class="result">&rarr; not run yet</p>` +
+      (row.input ? `<div class="io">${escapeHtml(row.input)} <span class="arr">&rarr;</span></div>` : "") +
+      `<div class="out">not run yet</div>` +
+      `<div class="st"><span class="dot"></span>Not run yet</div>` +
       `</article>`
     );
   }
