@@ -10,7 +10,11 @@
    normally wider than the viewport (the sides crop, which keeps the
    eye big behind the text); while the reveal band is centred the
    canvas eases down to fit the viewport width, so the band shows the
-   whole eye there too.
+   whole eye there too. While that band is centred on a small screen
+   the eye also strengthens: the iris switches to a brighter, heavier
+   character ramp and the quiet-zone feather around the eye line
+   tightens, so the fitted eye reads boldly on a phone instead of as
+   a faint outline. Desktop rendering is unchanged.
 
    Readability is protected two ways, and both are required:
    1. Opaque surfaces (wall tiles, cards, the stats plate, the footer)
@@ -42,6 +46,9 @@
   function hexRgb(h) {
     return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   }
+  function mixArr(c1, c2, t) {
+    return [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)];
+  }
   function mix(c1, c2, t) {
     return "rgb(" + Math.round(lerp(c1[0], c2[0], t)) + "," +
       Math.round(lerp(c1[1], c2[1], t)) + "," + Math.round(lerp(c1[2], c2[2], t)) + ")";
@@ -72,6 +79,8 @@
     this.baseW = 0;
     this.fitW = 0;
     this.fit = 0;
+    this.compact = false;
+    this.bandBoost = 0;
     this.appliedW = 0;
     this.baseDim = -1;
     this.rects = [];
@@ -84,6 +93,7 @@
 
   FixedEye.prototype.setup = function () {
     var compact = window.innerWidth < 560;
+    this.compact = compact;
     this.cols = compact ? 60 : 112;
     this.rows = compact ? 20 : 38;
     var fs = compact ? 15 : 16;
@@ -133,6 +143,7 @@
     }
     this.baseBlink = -1;
     this.baseDim = -1;
+    this.bandBoost = 0;
     this.baseRectKey = "";
     this.rectsDirty = true;
   };
@@ -198,6 +209,26 @@
     return d < vh * 0.6 ? 1 : 0;
   };
 
+  /* Whether the mobile reveal strengthening should currently apply:
+     only on small screens, and only while the reveal band is centred
+     (the same condition that fits the canvas to the viewport width).
+     On desktop this is always 0, so desktop rendering never changes. */
+  FixedEye.prototype.boostTargetNow = function () {
+    if (!this.compact) return 0;
+    return this.fitTargetNow();
+  };
+
+  /* The quiet-zone feather in force right now. While the mobile
+     reveal boost is active the feather tightens to 55% of its normal
+     width (floored at 14px, so the eye line always keeps a real quiet
+     zone), which stops the eye line's feather from washing out the
+     fitted eye on a phone. */
+  FixedEye.prototype.effectiveFeather = function () {
+    var f = this.feather || 90;
+    if (this.bandBoost > 0) f = Math.max(14, Math.round(f * (1 - 0.45 * this.bandBoost)));
+    return f;
+  };
+
   /* Apply the display width for the current fit value. The grid is not
      rebuilt: the canvas element simply scales, and the quiet rects are
      re-measured because the canvas geometry changed. */
@@ -223,7 +254,7 @@
       var d = Math.sqrt(dx * dx + dy * dy);
       if (d < dMin) dMin = d;
     }
-    var t = clamp(dMin / (this.feather || 90), 0, 1);
+    var t = clamp(dMin / this.effectiveFeather(), 0, 1);
     t = t * t * (3 - 2 * t);
     var a = 0.08 + 0.92 * t;
     return a * this.dim;
@@ -274,7 +305,7 @@
      part of the key: it changes when the canvas is fitted or resized,
      and the cached base must not outlive it. */
   FixedEye.prototype.rectKey = function () {
-    var s = "f" + (this.feather || 90) + ";";
+    var s = "f" + this.effectiveFeather() + "b" + Math.round(this.bandBoost * 20) + ";";
     for (var i = 0; i < this.rects.length; i++) {
       var q = this.rects[i];
       s += Math.round(q.x0 / 6) + "," + Math.round(q.y0 / 6) + "," +
@@ -311,8 +342,14 @@
           continue;
         }
         var spokes = 0.62 + 0.34 * Math.abs(Math.sin(Math.atan2(ey, ex) * 14)) + (0.40 - d) * 0.5;
-        var ch = RAMP[5 + Math.min(3, Math.floor(clamp(spokes, 0, 1) * 4))];
+        var spokeIdx = Math.min(3, Math.floor(clamp(spokes, 0, 1) * 4));
+        /* Mobile reveal boost: a brighter, heavier ramp for the iris
+           (x % # @ instead of + x % #) and colours lifted toward the
+           brightest iris tone, eased by bandBoost. At bandBoost 0 the
+           ramp and colours are exactly the original ones. */
+        var ch = this.bandBoost > 0.5 ? "x%#@"[spokeIdx] : RAMP[5 + spokeIdx];
         var base = d > 0.355 ? IRIS_EDGE : (d > 0.24 ? IRIS_MID : IRIS_IN);
+        if (this.bandBoost > 0) base = mixArr(base, IRIS_IN, this.bandBoost * 0.38);
         /* The iris fades exactly as the sclera does: at the quiet-zone
            floor a glyph keeps only the floor fraction of its colour, so
            the pupil can sit behind a text block without tinting it. */
@@ -385,6 +422,11 @@
       this.fit += (this.fitTargetNow() - this.fit) * 0.06;
       this.applyWidth();
     }
+    /* Mobile reveal boost eases with the fit: the iris ramp, iris
+       brightness and the tighter feather all follow bandBoost, and
+       the rect key carries it so the cached base re-renders as it
+       changes. */
+    this.bandBoost += (this.boostTargetNow() - this.bandBoost) * 0.06;
     /* Scroll dim: full strength through the hero and the reveal band,
        half strength after the band, eased at about 6% of the remaining
        distance per frame. Rects are refreshed first when dirty so the
@@ -408,6 +450,7 @@
          current scroll position calls for. */
       this.fit = this.fitTargetNow();
       this.applyWidth();
+      this.bandBoost = this.boostTargetNow();
       this.dim = window.scrollY > this.dimStart() ? 0.5 : 1;
       this.paint();
       return;
@@ -481,6 +524,7 @@
         scrollTick = false;
         eye.fit = eye.fitTargetNow();
         eye.applyWidth();
+        eye.bandBoost = eye.boostTargetNow();
         eye.dim = window.scrollY > eye.dimStart() ? 0.5 : 1;
         eye.paint();
       });
