@@ -598,26 +598,21 @@ test("FAQ page carries the approved questions and the privacy sentence", () => {
   assert.ok(html.includes(PRIVACY_SENTENCE_A));
 });
 
-test("changelog page leads with what is next and traces every entry to a merged PR", () => {
+test("changelog page lists version releases only, with 0.1.0 as the first public release", () => {
   const html = readFileSync(join(repoRoot, "changelog.html"), "utf8");
   assert.ok(html.includes("What is next"));
   assert.ok(html.includes("direction, not a schedule"));
-  for (const line of [
-    "5 December 2026",
-    "4 December 2026",
-    "3 December 2026",
-    "2 December 2026",
-    "30 November 2026",
-    "29 November 2026",
-  ]) {
-    assert.ok(html.includes(line), `changelog.html is missing the date group: ${line}`);
-  }
-  for (const pr of [2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]) {
-    assert.ok(
-      html.includes(`https://github.com/lj8-labs/BlindMerge/pull/${pr}`),
-      `changelog.html is missing the link to PR #${pr}`,
-    );
-  }
+  assert.ok(html.includes("Version 1.0.0 is reserved"));
+  assert.ok(html.includes("0.1.0: the first public release"));
+  assert.ok(html.includes("5 December 2026"));
+  // Exactly one release entry at launch: a single version heading, and no
+  // per-PR entries of the kind the page carried before the rewrite.
+  const versionHeadings = html.match(/<h3>\d+\.\d+\.\d+/g) || [];
+  assert.equal(versionHeadings.length, 1);
+  assert.ok(
+    !html.includes("github.com/lj8-labs/BlindMerge/pull/"),
+    "changelog.html must not trace entries to individual PRs",
+  );
   assert.ok(html.includes("Run your first scan"));
 });
 
