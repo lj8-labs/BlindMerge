@@ -43,16 +43,22 @@ const STATUS_LABEL = {
 export function renderRow(row) {
   const status = row.status === "held" ? "held" : row.status === "rejected" ? "rejected" : "broke";
   const label = STATUS_LABEL[row.status] ?? STATUS_LABEL.broke;
-  const assumption = row.assumption
-    ? `<p class="assumption">${escapeHtml(row.assumption)}</p>`
+  // Blackout tile anatomy: input and outcome first, the assumption
+  // sentence only on a tile that did not hold (or could not be
+  // tested), then the status line with its dot. Held tiles stay
+  // compact, as designed.
+  const assumption = row.assumption && status !== "held"
+    ? `<p class="assume">${escapeHtml(row.assumption)}</p>`
     : "";
-  const input = row.input ? `<code>${escapeHtml(row.input)}</code>` : "";
+  const input = row.input
+    ? `<div class="io">${escapeHtml(row.input)} <span class="arr">&rarr;</span></div>`
+    : "";
   return (
     `<article class="tile ${status}">` +
-    `<span class="status">${escapeHtml(label)}</span>` +
-    assumption +
     input +
-    `<p class="result">&rarr; ${escapeHtml(row.output ?? "")}</p>` +
+    `<div class="out">${escapeHtml(row.output ?? "")}</div>` +
+    assumption +
+    `<div class="st"><span class="dot"></span>${escapeHtml(label)}</div>` +
     `</article>`
   );
 }
