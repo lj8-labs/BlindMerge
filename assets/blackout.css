@@ -281,24 +281,24 @@
   }
   .hero .sub { animation-delay: .06s; }
   .hero .hero-cta { animation-delay: .12s; }
-  .hero + .wall-zone .tile {
+  .eye-reveal + .wall-zone .tile {
     animation: gentle-rise .5s ease-out both;
   }
-  .hero + .wall-zone .tile:nth-child(1) { animation-delay: .08s; }
-  .hero + .wall-zone .tile:nth-child(2) { animation-delay: .11s; }
-  .hero + .wall-zone .tile:nth-child(3) { animation-delay: .14s; }
-  .hero + .wall-zone .tile:nth-child(4) { animation-delay: .17s; }
-  .hero + .wall-zone .tile:nth-child(5) { animation-delay: .2s; }
-  .hero + .wall-zone .tile:nth-child(6) { animation-delay: .23s; }
-  .hero + .wall-zone .tile:nth-child(7) { animation-delay: .26s; }
-  .hero + .wall-zone .tile:nth-child(8) { animation-delay: .29s; }
-  .hero + .wall-zone .tile:nth-child(9) { animation-delay: .32s; }
-  .hero + .wall-zone .tile:nth-child(10) { animation-delay: .35s; }
-  .hero + .wall-zone .tile:nth-child(11) { animation-delay: .38s; }
-  .hero + .wall-zone .tile:nth-child(12) { animation-delay: .41s; }
-  .hero + .wall-zone .tile:nth-child(13) { animation-delay: .44s; }
-  .hero + .wall-zone .tile:nth-child(14) { animation-delay: .47s; }
-  .hero + .wall-zone .tile:nth-child(15) { animation-delay: .5s; }
+  .eye-reveal + .wall-zone .tile:nth-child(1) { animation-delay: .08s; }
+  .eye-reveal + .wall-zone .tile:nth-child(2) { animation-delay: .11s; }
+  .eye-reveal + .wall-zone .tile:nth-child(3) { animation-delay: .14s; }
+  .eye-reveal + .wall-zone .tile:nth-child(4) { animation-delay: .17s; }
+  .eye-reveal + .wall-zone .tile:nth-child(5) { animation-delay: .2s; }
+  .eye-reveal + .wall-zone .tile:nth-child(6) { animation-delay: .23s; }
+  .eye-reveal + .wall-zone .tile:nth-child(7) { animation-delay: .26s; }
+  .eye-reveal + .wall-zone .tile:nth-child(8) { animation-delay: .29s; }
+  .eye-reveal + .wall-zone .tile:nth-child(9) { animation-delay: .32s; }
+  .eye-reveal + .wall-zone .tile:nth-child(10) { animation-delay: .35s; }
+  .eye-reveal + .wall-zone .tile:nth-child(11) { animation-delay: .38s; }
+  .eye-reveal + .wall-zone .tile:nth-child(12) { animation-delay: .41s; }
+  .eye-reveal + .wall-zone .tile:nth-child(13) { animation-delay: .44s; }
+  .eye-reveal + .wall-zone .tile:nth-child(14) { animation-delay: .47s; }
+  .eye-reveal + .wall-zone .tile:nth-child(15) { animation-delay: .5s; }
 
   /* ---------- scroll reveals and tile refinement ---------- */
   html.motion .reveal { opacity: 0; }
@@ -412,6 +412,18 @@
   .eye-backdrop ~ main, .eye-backdrop ~ footer{position:relative;z-index:1}
   .eye-line{margin-top:24px;font-family:var(--mono);font-size:14.5px;color:#C9C9CE;text-shadow:0 2px 20px rgba(0,0,0,.95);display:flex;gap:11px;align-items:center}
   .eye-dot{width:8px;height:8px;border-radius:99px;background:var(--green);flex:none;box-shadow:0 0 12px rgba(53,208,127,.8)}
+  /* Reveal band: a deliberate open pause between the hero and the wall
+     where nothing covers the backdrop, so the whole eye shows with only
+     the eye line over it. A full viewport tall, so when the band is
+     centred on screen the eye (capped by the renderer at 92% of the
+     viewport height) sits entirely inside it. The line keeps its quiet
+     zone; the rest of the eye in the band stays at full strength. */
+  .eye-reveal{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:0 24px}
+  .eye-reveal .eye-line{margin-top:0;justify-content:center;text-align:center;font-size:17px}
+  @media (max-width:620px){
+    .eye-reveal{min-height:88vh}
+    .eye-reveal .eye-line{font-size:15px}
+  }
   /* Second line of readability defence on pages with the backdrop: open
      text keeps a soft dark shadow, and the hero sub brightens a step.
      Scoped by the backdrop sibling, so other pages are untouched. */

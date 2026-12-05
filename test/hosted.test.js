@@ -497,6 +497,18 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   assert.ok(html.includes("<h1 data-quiet>"));
   assert.ok(html.includes('class="wall-head" data-quiet'));
   assert.ok(html.includes('<div class="statsband">'));
+  // The eye line lives in the open reveal band between the hero and the
+  // wall: one stretch of page where nothing covers the backdrop, so the
+  // whole eye shows there. It no longer sits in the hero.
+  const heroAt = html.indexOf('<section class="hero">');
+  const revealAt = html.indexOf('<section class="eye-reveal">');
+  const wallAt = html.indexOf('<section class="wall-zone">');
+  assert.ok(heroAt > -1 && revealAt > heroAt && wallAt > revealAt,
+    "the reveal band must sit between the hero and the wall");
+  assert.ok(html.slice(revealAt, wallAt).includes("An extra pair of eyes, the kind that runs the code."),
+    "the eye line must be inside the reveal band");
+  assert.ok(!html.slice(heroAt, revealAt).includes("eye-line"),
+    "the eye line must not stay in the hero");
   for (const page of ["scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html", "compare.html", "changelog.html"]) {
     const other = readFileSync(join(repoRoot, page), "utf8");
     assert.ok(!other.includes("eyeBackdrop"), `${page} must not carry the eye backdrop`);
@@ -508,9 +520,22 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   assert.ok(css.includes(".eye-backdrop ~ main"));
   assert.ok(css.includes(".statsband{"));
   assert.ok(css.includes("rgba(9,9,11,.86)"));
+  assert.ok(css.includes(".eye-reveal{min-height:100vh"));
   const eye = readFileSync(join(repoRoot, "assets/eye.js"), "utf8");
   assert.ok(eye.includes('document.querySelectorAll("[data-quiet]")'));
   assert.ok(eye.includes("dimTarget"));
+  // The dim waits for the reveal band, and the display height is capped
+  // so the whole eye fits the viewport.
+  assert.ok(eye.includes("bandBottom"));
+  assert.ok(eye.includes("dimStart"));
+  assert.ok(eye.includes("* 0.92"));
+  // On narrow screens the canvas also eases to a fitted width while the
+  // band is centred, so the whole eye fits the width there too.
+  assert.ok(eye.includes("fitTargetNow"));
+  assert.ok(eye.includes("fitW"));
+  // The quiet-zone feather scales with the canvas height, so the band
+  // line's quiet zone cannot blanket the whole fitted eye on a phone.
+  assert.ok(eye.includes("this.feather"));
   // Reduced motion means one still frame: the script checks the setting,
   // and its reduced path paints once without starting the animation loop.
   assert.ok(eye.includes('window.matchMedia("(prefers-reduced-motion: reduce)")'));

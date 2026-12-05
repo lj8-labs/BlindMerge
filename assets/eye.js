@@ -2,7 +2,15 @@
    behind the page content for the whole page. It follows the visitor's
    pointer, blinks every few seconds, drifts with small saccades when the
    pointer is idle, and eases to half strength once the visitor has
-   scrolled past the hero.
+   scrolled past the reveal band that follows the hero. That band is a
+   deliberate open stretch of page with nothing over the backdrop, so
+   the whole eye shows there at full strength; the renderer's display
+   height is capped at 92% of the viewport height so the whole eye fits
+   the screen at any window size. On narrow screens the canvas is
+   normally wider than the viewport (the sides crop, which keeps the
+   eye big behind the text); while the reveal band is centred the
+   canvas eases down to fit the viewport width, so the band shows the
+   whole eye there too.
 
    Readability is protected two ways, and both are required:
    1. Opaque surfaces (wall tiles, cards, the stats plate, the footer)
@@ -58,6 +66,13 @@
     this.reduced = false;
     this.dim = 1;
     this.dimTarget = 1;
+    this.bandBottom = 0;
+    this.bandCenter = 0;
+    this.feather = 90;
+    this.baseW = 0;
+    this.fitW = 0;
+    this.fit = 0;
+    this.appliedW = 0;
     this.baseDim = -1;
     this.rects = [];
     this.rectsDirty = true;
@@ -84,6 +99,24 @@
     var targetW = compact
       ? Math.round(window.innerWidth * 1.55)
       : Math.min(1240, Math.round(window.innerWidth * 1.04));
+    /* Cap the display height at 92% of the viewport height. Uncapped,
+       the eye is taller than short viewports and its top and bottom
+       crop against the screen edges, so there is no scroll position
+       where the whole eye shows. The width gives up whatever the cap
+       needs; on tall viewports nothing changes. */
+    var maxH = (window.innerHeight || 800) * 0.92;
+    if (targetW * this.cv.height / this.cv.width > maxH) {
+      targetW = Math.round(maxH * this.cv.width / this.cv.height);
+    }
+    /* baseW is the everyday display width. fitW is the width the canvas
+       eases to while the reveal band is centred, so the whole eye fits
+       the screen there: on narrow screens the everyday width is wider
+       than the viewport and the eye's sides crop. On wide screens the
+       two are the same and nothing ever resizes. */
+    this.baseW = targetW;
+    this.fitW = compact ? Math.min(targetW, Math.round(window.innerWidth * 0.96)) : targetW;
+    this.fit = 0;
+    this.appliedW = targetW;
     this.cv.style.width = targetW + "px";
     this.cv.style.height = "auto";
     this.yRange = (this.rows * this.charH) / (this.cols * this.charW);
@@ -107,6 +140,27 @@
   FixedEye.prototype.refreshRects = function () {
     var geom = this.cv.getBoundingClientRect();
     this.geom = geom;
+    /* The quiet-zone feather scales with the canvas display height:
+       90px on desktop, where the eye is nearly 800px tall, but a fixed
+       90px feather around the reveal band's line would blanket the
+       whole eye on a phone, where the fitted eye is only about 240px
+       tall. 11% of the height, floored at 26px so text always keeps a
+       real quiet zone, capped at the desktop 90px. */
+    this.feather = Math.max(26, Math.min(90, Math.round(geom.height * 0.11)));
+    /* The reveal band's position, in document coordinates: the dim
+       does not start until the band has passed the centre of the
+       viewport (see dimStart), and the canvas fit is driven by the
+       band's centre (see fitTargetNow). Measured here, with the quiet
+       rects, so it is never read in the frame loop. */
+    var band = document.querySelector(".eye-reveal");
+    if (band) {
+      var br = band.getBoundingClientRect();
+      this.bandBottom = br.bottom + window.scrollY;
+      this.bandCenter = (br.top + br.bottom) / 2 + window.scrollY;
+    } else {
+      this.bandBottom = 0;
+      this.bandCenter = 0;
+    }
     var els = document.querySelectorAll("[data-quiet]");
     var out = [];
     for (var i = 0; i < els.length; i++) {
@@ -121,9 +175,45 @@
     this.rectsDirty = false;
   };
 
+  /* Scroll position where the dim to half strength begins. The plain
+     rule is 0.75 viewport heights, but the reveal band after the hero
+     is the eye's showcase: the dim never starts before the band's
+     bottom edge has passed the centre of the viewport, so the eye is
+     at full strength for the whole time the band is centred. */
+  FixedEye.prototype.dimStart = function () {
+    var vh = window.innerHeight || 800;
+    var start = vh * 0.75;
+    if (this.bandBottom) start = Math.max(start, this.bandBottom - vh * 0.5);
+    return start;
+  };
+
+  /* Whether the canvas should currently be at its fitted width: yes
+     while the reveal band's centre is within 0.6 viewport heights of
+     the viewport's centre, so the fit has eased in by the time the
+     band is centred and eases back out as it leaves. */
+  FixedEye.prototype.fitTargetNow = function () {
+    if (!this.bandCenter || this.fitW >= this.baseW) return 0;
+    var vh = window.innerHeight || 800;
+    var d = Math.abs(this.bandCenter - (window.scrollY + vh / 2));
+    return d < vh * 0.6 ? 1 : 0;
+  };
+
+  /* Apply the display width for the current fit value. The grid is not
+     rebuilt: the canvas element simply scales, and the quiet rects are
+     re-measured because the canvas geometry changed. */
+  FixedEye.prototype.applyWidth = function () {
+    var w = Math.round(lerp(this.baseW, this.fitW, this.fit));
+    if (w !== this.appliedW) {
+      this.appliedW = w;
+      this.cv.style.width = w + "px";
+      this.rectsDirty = true;
+    }
+  };
+
   /* Attenuation for a point in canvas display pixels. 1 is full
      strength; inside a quiet rectangle glyphs fade to a 0.08 floor,
-     feathered over 90px. The scroll dim multiplies the result. */
+     feathered over this.feather px. The scroll dim multiplies the
+     result. */
   FixedEye.prototype.attPx = function (px, py) {
     var dMin = 1e9;
     for (var i = 0; i < this.rects.length; i++) {
@@ -133,7 +223,7 @@
       var d = Math.sqrt(dx * dx + dy * dy);
       if (d < dMin) dMin = d;
     }
-    var t = clamp(dMin / 90, 0, 1);
+    var t = clamp(dMin / (this.feather || 90), 0, 1);
     t = t * t * (3 - 2 * t);
     var a = 0.08 + 0.92 * t;
     return a * this.dim;
@@ -180,9 +270,11 @@
   };
 
   /* Rect positions quantised to 6px steps: small scroll deltas reuse the
-     cached base, and the 90px feather hides the lag. */
+     cached base, and the feather hides the lag. The feather itself is
+     part of the key: it changes when the canvas is fitted or resized,
+     and the cached base must not outlive it. */
   FixedEye.prototype.rectKey = function () {
-    var s = "";
+    var s = "f" + (this.feather || 90) + ";";
     for (var i = 0; i < this.rects.length; i++) {
       var q = this.rects[i];
       s += Math.round(q.x0 / 6) + "," + Math.round(q.y0 / 6) + "," +
@@ -286,10 +378,19 @@
     }
     this.gaze.x += (this.target.x - this.gaze.x) * 0.13;
     this.gaze.y += (this.target.y - this.gaze.y) * 0.13;
-    /* Scroll dim: full strength in the hero, half strength after it,
-       eased at about 6% of the remaining distance per frame. */
-    var vh = window.innerHeight || 800;
-    this.dimTarget = window.scrollY > vh * 0.75 ? 0.5 : 1;
+    /* Reveal fit: on narrow screens the canvas eases to its fitted
+       width as the reveal band approaches the centre of the viewport,
+       and back out as it leaves, at the same ease as the dim. */
+    if (this.fitW < this.baseW) {
+      this.fit += (this.fitTargetNow() - this.fit) * 0.06;
+      this.applyWidth();
+    }
+    /* Scroll dim: full strength through the hero and the reveal band,
+       half strength after the band, eased at about 6% of the remaining
+       distance per frame. Rects are refreshed first when dirty so the
+       band position behind dimStart and the fit is current. */
+    if (this.rectsDirty) this.refreshRects();
+    this.dimTarget = window.scrollY > this.dimStart() ? 0.5 : 1;
     this.dim += (this.dimTarget - this.dim) * 0.06;
     this.paint();
   };
@@ -302,7 +403,12 @@
       this.gaze = { x: 0.30, y: 0.02 };
       this.blink = 0;
       this.baseBlink = -1;
-      this.dim = window.scrollY > (window.innerHeight || 800) * 0.75 ? 0.5 : 1;
+      this.refreshRects();
+      /* No loop to ease the fit in reduced mode: snap to the width the
+         current scroll position calls for. */
+      this.fit = this.fitTargetNow();
+      this.applyWidth();
+      this.dim = window.scrollY > this.dimStart() ? 0.5 : 1;
       this.paint();
       return;
     }
@@ -373,7 +479,9 @@
       scrollTick = true;
       requestAnimationFrame(function () {
         scrollTick = false;
-        eye.dim = window.scrollY > (window.innerHeight || 800) * 0.75 ? 0.5 : 1;
+        eye.fit = eye.fitTargetNow();
+        eye.applyWidth();
+        eye.dim = window.scrollY > eye.dimStart() ? 0.5 : 1;
         eye.paint();
       });
     }
