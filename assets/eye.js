@@ -29,7 +29,13 @@
       page background within a feathered distance of any rectangle, iris
       included, so the pupil can never park a bright character behind a
       letter. Any future open text block added to this page must either
-      sit on an opaque surface or carry data-quiet.
+      sit on an opaque surface or carry data-quiet. One exception: text
+      inside the hero band registers no quiet zone. The band's tint is
+      the readability protection there, and fading the eye behind the
+      hero text would leave calmer, darker patches inside the band,
+      breaking the band's one consistent colour; so the eye renders at
+      the same strength behind the hero text as everywhere else in the
+      band, and the tint is strong enough to carry the text on its own.
 
    Performance: frames are capped at about 30fps, the sclera is cached on
    an offscreen canvas and re-rendered only when the blink phase, the
@@ -180,6 +186,11 @@
     var els = document.querySelectorAll("[data-quiet]");
     var out = [];
     for (var i = 0; i < els.length; i++) {
+      /* Hero text registers no quiet zone: the hero band's tint is the
+         readability protection there (see the header note), and a faded
+         patch behind the hero text would break the band's consistent
+         colour. Quiet zones everywhere else on the page are unchanged. */
+      if (els[i].closest(".hero")) continue;
       var b = els[i].getBoundingClientRect();
       if (b.bottom < -80 || b.top > window.innerHeight + 80) continue;
       out.push({

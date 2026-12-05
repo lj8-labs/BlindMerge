@@ -40,10 +40,17 @@
      the band. The tint is a single uniform background, the same
      darkness behind the headline, the paragraph and the empty space;
      nothing is fitted darker behind individual text blocks, here or
-     anywhere else on the page. At .55 the band is dark enough for the
-     hero text to stand out strongly, while the eye still shows
-     through it, calmed. */
-  .hero{padding:64px 0 56px;text-align:left;background:rgba(9,9,11,.55);border-top:1px solid rgba(63,63,70,.6);border-bottom:1px solid rgba(63,63,70,.6)}
+     anywhere else on the page. The strength matters as much as the
+     uniformity: the eye's brightness varies a lot across the band, so
+     a weak tint lets the band read lighter where the iris sits behind
+     it and darker elsewhere. At .86, the same value the stats plate
+     uses, the composited band measures as one consistent colour
+     across its width and height, the hero text stands out strongly,
+     and the eye is still slightly visible behind it as a faint ghost
+     rather than a clear shape. The renderer helps: hero text
+     registers no quiet zone (see eye.js), so no calmer patch is faded
+     into the band behind the words. */
+  .hero{padding:64px 0 56px;text-align:left;background:rgba(9,9,11,.86);border-top:1px solid rgba(63,63,70,.6);border-bottom:1px solid rgba(63,63,70,.6)}
   .kicker{font-family:var(--mono);font-size:12.5px;letter-spacing:.18em;color:var(--faint);text-transform:uppercase;margin-bottom:26px}
   .kicker b{color:var(--red);font-weight:600}
   h1{font-size:76px;line-height:.98;letter-spacing:-.045em;font-weight:800;max-width:900px}
