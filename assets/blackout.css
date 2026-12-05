@@ -326,7 +326,21 @@
     .gh { display: none; }
     h1 { font-size: 42px; }
     .hero { padding-top: 44px; }
-    .wall { grid-template-columns: 1fr; }
+    /* The wall stays a wall on phones: two compact columns instead of one
+       long column of full-size tiles, so far more tiles fit per screen.
+       Same content and order, just tighter type, padding and gaps. */
+    .wall { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .wall-head { padding: 24px 0 12px; }
+    .wall-meta { gap: 8px 14px; margin-top: 10px; }
+    .tile { padding: 9px 10px 8px; min-height: 0; gap: 5px; border-radius: 10px; }
+    .tile .io, .tile .out, .tile code, .tile .result { font-size: 10.5px; line-height: 1.4; }
+    .tile .assume, .tile .assumption, .tile .why, .tile .guard, .tile .guard-note { font-size: 10.5px; line-height: 1.4; }
+    .tile .st, .tile .status { padding-top: 6px; font-size: 9.5px; letter-spacing: .1em; gap: 5px; }
+    .tile .dot { width: 6px; height: 6px; }
+    .tile .fix-toggle { font-size: 10.5px; line-height: 1.4; }
+    .tile .fix pre { padding: 6px 8px; }
+    .tile .fix code { font-size: 10px; line-height: 1.45; }
+    .file-group { margin-bottom: 24px; }
     .evidence-grid { grid-template-columns: 1fr; }
     .wall-count { margin-left: 0; }
     .bignum { gap: 28px; }
