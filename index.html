@@ -27,12 +27,14 @@
 <main>
   <section class="hero">
     <div class="wrap">
+      <div class="tint-box tint-hero">
       <h1 data-quiet>Your AI wrote it.<br><span class="dim">Did anyone check it?</span></h1>
       <p class="sub" data-quiet>Connect a repo and BlindMerge scans its JavaScript, finds the pure functions, and tests what each one quietly assumes: empty lists, nulls, negative numbers, inputs it never expected, until the weak spots show up on the wall, one by one.</p>
       <p class="visually-hidden">Decorative animation: an eye drawn from text characters. It carries no information; everything it suggests is written in the page text.</p>
       <div class="hero-cta">
         <a class="cta-big" href="/scan">Run your first scan</a>
         <p class="smallprint" data-quiet>Free: your first repo scan, no account needed. One connected repo, read-only. BlindMerge never writes to your repo.</p>
+      </div>
       </div>
     </div>
   </section>
@@ -43,7 +45,7 @@
 
   <section class="wall-zone">
     <div class="wrap">
-      <div class="wall-head" data-quiet>
+      <div class="wall-head tint-box" data-quiet>
         <h2 class="wall-title">Example wall</h2>
         <div class="wall-meta">
           <span class="wall-fn">calculateTotal(items, taxRate)</span>
@@ -74,15 +76,15 @@
           <div><div class="n red" data-count-up>3</div><div class="l">Broke</div></div>
         </div>
       </div>
-      <p class="wall-note" data-quiet>That is the whole result format: the function, the inputs that were run, and what actually happened on each one. No score, no badge: the count and the evidence. Example data, from the shipped demonstration.</p>
-      <p class="wall-demo-link" data-quiet><a href="/demo">See the demo page</a></p>
+      <p class="wall-note tint-box" data-quiet>That is the whole result format: the function, the inputs that were run, and what actually happened on each one. No score, no badge: the count and the evidence. Example data, from the shipped demonstration.</p>
+      <p class="wall-demo-link tint-box" data-quiet><a href="/demo">See the demo page</a></p>
     </div>
   </section>
 
   <section class="band evidence-band">
     <div class="wrap">
-      <h2 data-quiet>The problem is not writing code. It is checking it.</h2>
-      <p class="body-copy evidence-intro" data-quiet>AI-written code is now a large part of everyday software development, while the work of checking it still falls on developers. BlindMerge exists to check AI-written code by running it against real inputs and showing where its assumptions hold and where they break.</p>
+      <h2 class="tint-box" data-quiet>The problem is not writing code. It is checking it.</h2>
+      <p class="body-copy evidence-intro tint-box" data-quiet>AI-written code is now a large part of everyday software development, while the work of checking it still falls on developers. BlindMerge exists to check AI-written code by running it against real inputs and showing where its assumptions hold and where they break.</p>
       <div class="evidence-grid">
         <div class="stat-card">
           <div class="stat-number" data-count-up>66%</div>
@@ -116,7 +118,7 @@
 
   <section class="band">
     <div class="wrap">
-      <h2 data-quiet>How it works</h2>
+      <h2 class="tint-box" data-quiet>How it works</h2>
       <div class="steps">
         <div class="step"><div class="snum">01</div><h3>Connect the repo</h3><p>Connect one repo with GitHub. BlindMerge reads the code at a recorded commit. It never edits code, never applies a fix, and never writes to the repo.</p></div>
         <div class="step"><div class="snum">02</div><h3>Watch the wall</h3><p>BlindMerge walks the codebase, lists the testable pure functions it finds, and tests each one's assumptions against the inputs most likely to break them. Held assumptions stay green. Ones that did not hold flip red, with the exact input that broke them. Functions it cannot test are listed as skipped, with the reason, never silently dropped.</p></div>
@@ -143,15 +145,15 @@
 
   <section class="band">
     <div class="wrap">
-      <h2 data-quiet>Free: the full first scan</h2>
-      <ul class="free-list" data-quiet>
+      <h2 class="tint-box" data-quiet>Free: the full first scan</h2>
+      <ul class="free-list tint-box" data-quiet>
         <li>Your first repo scan, end to end, with no signup.</li>
         <li>One connected repo at a time, scanned at a recorded commit.</li>
         <li>The full wall: every tested function, every skipped function with its reason, and the count: tested against N inputs, X assumptions held.</li>
         <li>Scans walk at most 1,000 files and test at most 200 eligible functions, within a 10-minute limit. If a bound is reached, the scan is labelled partial and everything not scanned is listed by name.</li>
         <li>Read-only. BlindMerge never writes to your repo; its only writes anywhere are the check and the one summary comment on a pull request.</li>
       </ul>
-      <p class="body-copy" data-quiet>Free is the complete first scan, not a teaser. There is no paid tier yet. If one is ever added, it will be the workflow around the scan, never the scan itself rationed.</p>
+      <p class="body-copy tint-box" data-quiet>Free is the complete first scan, not a teaser. There is no paid tier yet. If one is ever added, it will be the workflow around the scan, never the scan itself rationed.</p>
     </div>
   </section>
 </main>
