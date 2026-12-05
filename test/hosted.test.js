@@ -493,17 +493,24 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   assert.ok(html.includes('<script src="/assets/eye.js"></script>'));
   assert.ok(html.includes("An extra pair of eyes, the kind that runs the code."));
   // Open text blocks are registered as quiet zones for the renderer, and
-  // the big numbers sit on the stats plate.
+  // the big numbers sit on the stats plate. (The hero's registrations
+  // are skipped by the renderer; the band's tint protects hero text.
+  // See the renderer pins below.)
   assert.ok(html.includes("<h1 data-quiet>"));
-  assert.ok(html.includes('class="wall-head tint-box" data-quiet'));
+  assert.ok(html.includes('class="wall-head" data-quiet'));
   assert.ok(html.includes('<div class="statsband">'));
-  // Open text blocks sit on tint plates: the hero text on one shared
-  // plate, the other registered blocks on their own. The reveal band's
-  // line is not plated; the band stays the eye's showcase.
-  assert.ok(html.includes('<div class="tint-box tint-hero">'));
-  assert.ok(html.includes('class="free-list tint-box" data-quiet'));
-  assert.ok(!html.includes("eye-line tint-box") && !html.includes("tint-box eye-line"),
-    "the eye line in the reveal band must not carry a tint plate");
+  // The hero is ONE tinted band that spans the full width of the
+  // page: the tint lives on the hero section itself, not on a boxed
+  // panel inside the content column. No other open text block
+  // carries a plate: the per-block tint plates from PR #32 are gone,
+  // in the markup and in the stylesheet. The reveal band's line is
+  // not tinted either; that band stays the eye's showcase.
+  assert.ok(html.includes('<section class="hero">'));
+  assert.ok(!html.includes("hero-panel"),
+    "the hero must not go back to a boxed panel inside the content column");
+  assert.ok(!html.includes("tint-box"),
+    "no per-block tint plate classes may remain in the landing markup");
+  assert.ok(html.includes('class="free-list" data-quiet'));
   // The eye line lives in the open reveal band between the hero and the
   // wall: one stretch of page where nothing covers the backdrop, so the
   // whole eye shows there. It no longer sits in the hero.
@@ -528,13 +535,33 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   assert.ok(css.includes(".statsband{"));
   assert.ok(css.includes("rgba(9,9,11,.86)"));
   assert.ok(css.includes(".eye-reveal{min-height:100vh"));
-  // The tint plates: a semi-transparent plate behind each open text
-  // block, lighter than the stats plate so the eye reads through it.
-  assert.ok(css.includes(".tint-box::before"));
-  assert.ok(css.includes("background:rgba(9,9,11,.55)"));
-  assert.ok(css.includes(".tint-box.tint-hero::before"));
+  // The hero band: one uniform tint on the hero section itself,
+  // running the full width of the page, with its border as the top
+  // and bottom edges of the band. The tint is strong, the same value
+  // the stats plate uses: the eye's brightness varies across the
+  // band, and only a strong tint composites to one consistent colour
+  // with the eye left as a faint ghost. The boxed panel and the
+  // per-block tint plates must not come back, and neither must the
+  // weaker tint that let the band read patchy.
+  assert.ok(css.includes(".hero{"));
+  assert.ok(css.includes("background:rgba(9,9,11,.86)"));
+  assert.ok(!css.includes("background:rgba(9,9,11,.55)"),
+    "the weak hero tint that read inconsistent must not come back");
+  assert.ok(css.includes("border-top:1px solid rgba(63,63,70,.6)"));
+  assert.ok(css.includes("border-bottom:1px solid rgba(63,63,70,.6)"));
+  assert.ok(!css.includes(".hero-panel"),
+    "the boxed hero panel rules must not remain in the stylesheet");
+  assert.ok(!css.includes(".tint-box"),
+    "the per-block tint plate rules must not remain in the stylesheet");
   const eye = readFileSync(join(repoRoot, "assets/eye.js"), "utf8");
   assert.ok(eye.includes('document.querySelectorAll("[data-quiet]")'));
+  // Hero text registers no quiet zone: the band's tint is the
+  // readability protection there, and a faded patch behind the hero
+  // text would break the band's one consistent colour. The renderer
+  // skips quiet elements inside the hero; quiet zones everywhere
+  // else on the page are unchanged.
+  assert.ok(eye.includes('if (els[i].closest(".hero")) continue;'),
+    "the renderer must skip quiet zones inside the hero band");
   assert.ok(eye.includes("dimTarget"));
   // The dim waits for the reveal band, and the display height is capped
   // so the whole eye fits the viewport.
