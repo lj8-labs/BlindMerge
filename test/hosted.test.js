@@ -460,6 +460,37 @@ test("Blackout pages share the design system, favicon and site navigation", () =
   assert.ok(motion.includes("prefers-reduced-motion: reduce"));
 });
 
+test("landing page carries the ASCII eye backdrop and no other page does", () => {
+  const html = readFileSync(join(repoRoot, "index.html"), "utf8");
+  assert.ok(html.includes('<div class="eye-backdrop" aria-hidden="true"><canvas id="eyeBackdrop"></canvas></div>'));
+  assert.ok(html.includes('<script src="/assets/eye.js"></script>'));
+  assert.ok(html.includes("An extra pair of eyes, the kind that runs the code."));
+  // Open text blocks are registered as quiet zones for the renderer, and
+  // the big numbers sit on the stats plate.
+  assert.ok(html.includes("<h1 data-quiet>"));
+  assert.ok(html.includes('class="wall-head" data-quiet'));
+  assert.ok(html.includes('<div class="statsband">'));
+  for (const page of ["scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html", "compare.html", "changelog.html"]) {
+    const other = readFileSync(join(repoRoot, page), "utf8");
+    assert.ok(!other.includes("eyeBackdrop"), `${page} must not carry the eye backdrop`);
+    assert.ok(!other.includes("/assets/eye.js"), `${page} must not load the eye script`);
+    assert.ok(!other.includes("data-quiet"), `${page} must not register eye quiet zones`);
+  }
+  const css = readFileSync(join(repoRoot, "assets/blackout.css"), "utf8");
+  assert.ok(css.includes(".eye-backdrop{position:fixed"));
+  assert.ok(css.includes(".eye-backdrop ~ main"));
+  assert.ok(css.includes(".statsband{"));
+  assert.ok(css.includes("rgba(9,9,11,.86)"));
+  const eye = readFileSync(join(repoRoot, "assets/eye.js"), "utf8");
+  assert.ok(eye.includes('document.querySelectorAll("[data-quiet]")'));
+  assert.ok(eye.includes("dimTarget"));
+  // Reduced motion means one still frame: the script checks the setting,
+  // and its reduced path paints once without starting the animation loop.
+  assert.ok(eye.includes('window.matchMedia("(prefers-reduced-motion: reduce)")'));
+  assert.ok(eye.includes("One still frame: fixed gaze, no following, no blinking."));
+  assert.ok(eye.includes("visibilitychange"));
+});
+
 test("FAQ page carries the approved questions and the privacy sentence", () => {
   const html = readFileSync(join(repoRoot, "faq.html"), "utf8");
   for (const line of [

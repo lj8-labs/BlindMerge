@@ -1,0 +1,401 @@
+/* BlindMerge landing backdrop: an eye drawn from text characters, fixed
+   behind the page content for the whole page. It follows the visitor's
+   pointer, blinks every few seconds, drifts with small saccades when the
+   pointer is idle, and eases to half strength once the visitor has
+   scrolled past the hero.
+
+   Readability is protected two ways, and both are required:
+   1. Opaque surfaces (wall tiles, cards, the stats plate, the footer)
+      simply cover the layer; the eye is never visible through them.
+   2. Open text blocks carry a data-quiet attribute. The renderer
+      measures their live viewport rectangles and fades glyphs toward the
+      page background within a feathered distance of any rectangle, iris
+      included, so the pupil can never park a bright character behind a
+      letter. Any future open text block added to this page must either
+      sit on an opaque surface or carry data-quiet.
+
+   Performance: frames are capped at about 30fps, the sclera is cached on
+   an offscreen canvas and re-rendered only when the blink phase, the
+   scroll dim, or the (6px quantised) quiet rectangles have changed, and
+   only the iris bounding box is redrawn per frame. Rectangles are
+   measured on scroll and resize events, never in the frame loop.
+   Rendering pauses while the tab is hidden. Under reduced-motion
+   settings the eye is one still frame: fixed gaze, no following, no
+   blinking, no loop. */
+(function () {
+  "use strict";
+
+  var canvas = document.getElementById("eyeBackdrop");
+  if (!canvas || !canvas.getContext) return;
+
+  var RAMP = " .·:;+x%#";
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function hexRgb(h) {
+    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  }
+  function mix(c1, c2, t) {
+    return "rgb(" + Math.round(lerp(c1[0], c2[0], t)) + "," +
+      Math.round(lerp(c1[1], c2[1], t)) + "," + Math.round(lerp(c1[2], c2[2], t)) + ")";
+  }
+  var SCL_LO = hexRgb("#23232B"), SCL_HI = hexRgb("#71717E"), BG = hexRgb("#060607");
+  var EDGE = hexRgb("#8E8E99");
+  var IRIS_EDGE = hexRgb("#14532D"), IRIS_MID = hexRgb("#35D07F"), IRIS_IN = hexRgb("#7CE8AE");
+
+  function FixedEye(cv) {
+    this.cv = cv;
+    this.ctx = cv.getContext("2d");
+    this.gaze = { x: 0.08, y: 0.02 };
+    this.target = { x: 0.08, y: 0.02 };
+    this.blink = 0;
+    this.blinkStart = -1;
+    this.baseBlink = -1;
+    this.nextBlink = performance.now() + 1600 + Math.random() * 2400;
+    this.lastMove = 0;
+    this.nextSaccade = 0;
+    this.lastDraw = 0;
+    this.running = false;
+    this.reduced = false;
+    this.dim = 1;
+    this.dimTarget = 1;
+    this.baseDim = -1;
+    this.rects = [];
+    this.rectsDirty = true;
+    this.baseRectKey = "";
+    this.base = document.createElement("canvas");
+    this.bctx = this.base.getContext("2d");
+    this.setup();
+  }
+
+  FixedEye.prototype.setup = function () {
+    var compact = window.innerWidth < 560;
+    this.cols = compact ? 60 : 112;
+    this.rows = compact ? 20 : 38;
+    var fs = compact ? 15 : 16;
+    this.ctx.font = "600 " + fs + "px ui-monospace, Menlo, Consolas, monospace";
+    this.charW = this.ctx.measureText("M").width;
+    this.charH = Math.round(fs * 1.14);
+    this.cv.width = Math.round(this.cols * this.charW);
+    this.cv.height = Math.round(this.rows * this.charH);
+    this.base.width = this.cv.width;
+    this.base.height = this.cv.height;
+    /* Display size: large and centred. On phones the canvas is wider
+       than the viewport so the sides crop and the eye stays big. */
+    var targetW = compact
+      ? Math.round(window.innerWidth * 1.55)
+      : Math.min(1240, Math.round(window.innerWidth * 1.04));
+    this.cv.style.width = targetW + "px";
+    this.cv.style.height = "auto";
+    this.yRange = (this.rows * this.charH) / (this.cols * this.charW);
+    this.cells = [];
+    for (var r = 0; r < this.rows; r++) {
+      for (var c = 0; c < this.cols; c++) {
+        this.cells.push({
+          c: c, r: r,
+          x: (c / (this.cols - 1)) * 2 - 1,
+          y: ((r / (this.rows - 1)) * 2 - 1) * this.yRange,
+          noise: Math.random()
+        });
+      }
+    }
+    this.baseBlink = -1;
+    this.baseDim = -1;
+    this.baseRectKey = "";
+    this.rectsDirty = true;
+  };
+
+  FixedEye.prototype.refreshRects = function () {
+    var geom = this.cv.getBoundingClientRect();
+    this.geom = geom;
+    var els = document.querySelectorAll("[data-quiet]");
+    var out = [];
+    for (var i = 0; i < els.length; i++) {
+      var b = els[i].getBoundingClientRect();
+      if (b.bottom < -80 || b.top > window.innerHeight + 80) continue;
+      out.push({
+        x0: b.left - geom.left, y0: b.top - geom.top,
+        x1: b.right - geom.left, y1: b.bottom - geom.top
+      });
+    }
+    this.rects = out;
+    this.rectsDirty = false;
+  };
+
+  /* Attenuation for a point in canvas display pixels. 1 is full
+     strength; inside a quiet rectangle glyphs fade to a 0.08 floor,
+     feathered over 90px. The scroll dim multiplies the result. */
+  FixedEye.prototype.attPx = function (px, py) {
+    var dMin = 1e9;
+    for (var i = 0; i < this.rects.length; i++) {
+      var q = this.rects[i];
+      var dx = Math.max(q.x0 - px, 0, px - q.x1);
+      var dy = Math.max(q.y0 - py, 0, py - q.y1);
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d < dMin) dMin = d;
+    }
+    var t = clamp(dMin / 90, 0, 1);
+    t = t * t * (3 - 2 * t);
+    var a = 0.08 + 0.92 * t;
+    return a * this.dim;
+  };
+
+  FixedEye.prototype.cellPx = function (cell) {
+    var g = this.geom;
+    if (!g || !g.width) return { px: 0, py: 0 };
+    return {
+      px: (cell.c + 0.5) / this.cols * g.width,
+      py: (cell.r + 0.5) / this.rows * g.height
+    };
+  };
+
+  FixedEye.prototype.renderBase = function (blink) {
+    var ctx = this.bctx;
+    ctx.clearRect(0, 0, this.base.width, this.base.height);
+    ctx.font = this.ctx.font;
+    ctx.textBaseline = "top";
+    var H = 0.46 * (1 - blink * 0.93);
+    for (var i = 0; i < this.cells.length; i++) {
+      var cell = this.cells[i], x = cell.x, y = cell.y;
+      var hx = H * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x), 2.7)), 0.6);
+      if (Math.abs(y) > hx) continue;
+      var edge = hx - Math.abs(y);
+      var p = this.cellPx(cell);
+      var a = this.attPx(p.px, p.py);
+      var ch, col;
+      if (edge < 0.045) {
+        ch = "#";
+        col = mix(EDGE, BG, 1 - a);
+      } else {
+        if (cell.noise > 0.06 + 0.94 * a) continue;
+        var d = clamp(0.44 + 0.38 * cell.noise + 0.20 * (1 - Math.abs(y) / Math.max(hx, 0.001)), 0, 1);
+        ch = RAMP[Math.min(RAMP.length - 1, Math.floor(d * RAMP.length))];
+        col = mix(mix(SCL_LO, SCL_HI, d), BG, 1 - a);
+      }
+      ctx.fillStyle = col;
+      ctx.fillText(ch, cell.c * this.charW, cell.r * this.charH);
+    }
+    this.baseBlink = blink;
+    this.baseDim = this.dim;
+    this.baseRectKey = this.rectKey();
+  };
+
+  /* Rect positions quantised to 6px steps: small scroll deltas reuse the
+     cached base, and the 90px feather hides the lag. */
+  FixedEye.prototype.rectKey = function () {
+    var s = "";
+    for (var i = 0; i < this.rects.length; i++) {
+      var q = this.rects[i];
+      s += Math.round(q.x0 / 6) + "," + Math.round(q.y0 / 6) + "," +
+        Math.round(q.x1 / 6) + "," + Math.round(q.y1 / 6) + ";";
+    }
+    return s;
+  };
+
+  FixedEye.prototype.drawIris = function () {
+    var ctx = this.ctx, gx = this.gaze.x, gy = this.gaze.y;
+    var squash = Math.max(1 - this.blink * 0.93, 0.07);
+    var H = 0.46 * squash;
+    ctx.font = this.ctx.font;
+    ctx.textBaseline = "top";
+    /* Only cells inside the iris bounding box are touched this frame:
+       roughly a quarter of the grid, which keeps a normal frame cheap. */
+    var colF = (gx + 1) / 2 * (this.cols - 1), rowF = (gy / this.yRange + 1) / 2 * (this.rows - 1);
+    var rx = 0.46 / 2 * (this.cols - 1), ry = 0.46 / this.yRange / 2 * (this.rows - 1);
+    var c0 = Math.max(0, Math.floor(colF - rx)), c1 = Math.min(this.cols - 1, Math.ceil(colF + rx));
+    var r0 = Math.max(0, Math.floor(rowF - ry)), r1 = Math.min(this.rows - 1, Math.ceil(rowF + ry));
+    for (var r = r0; r <= r1; r++) {
+      for (var c = c0; c <= c1; c++) {
+        var cell = this.cells[r * this.cols + c], x = cell.x, y = cell.y;
+        var ex = x - gx, ey = (y - gy) / squash;
+        var d = Math.sqrt(ex * ex + ey * ey);
+        if (d > 0.40) continue;
+        var hx = H * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x), 2.7)), 0.6);
+        if (Math.abs(y) > hx) continue;
+        var p = this.cellPx(cell);
+        var a = this.attPx(p.px, p.py);
+        if (d < 0.165) {
+          ctx.fillStyle = "#060607";
+          ctx.fillRect(cell.c * this.charW - 0.5, cell.r * this.charH, this.charW + 1, this.charH);
+          continue;
+        }
+        var spokes = 0.62 + 0.34 * Math.abs(Math.sin(Math.atan2(ey, ex) * 14)) + (0.40 - d) * 0.5;
+        var ch = RAMP[5 + Math.min(3, Math.floor(clamp(spokes, 0, 1) * 4))];
+        var base = d > 0.355 ? IRIS_EDGE : (d > 0.24 ? IRIS_MID : IRIS_IN);
+        /* The iris fades exactly as the sclera does: at the quiet-zone
+           floor a glyph keeps only the floor fraction of its colour, so
+           the pupil can sit behind a text block without tinting it. */
+        ctx.fillStyle = mix(base, BG, 1 - a);
+        ctx.fillText(ch, cell.c * this.charW, cell.r * this.charH);
+      }
+    }
+    /* highlight plus the red glint: the break the eye is looking for */
+    var g = this.geom;
+    var scaleX = g && g.width ? this.cv.width / g.width : 1;
+    var hx2 = (gx - 0.05 + 1) / 2 * this.cv.width;
+    var hy2 = ((gy - 0.055 * squash) / this.yRange + 1) / 2 * this.cv.height;
+    var attC = this.attPx(hx2 / scaleX, hy2 / scaleX);
+    /* Highlight and glint fade with the same attenuation, so neither can
+       put a bright dot behind a letter either. */
+    ctx.fillStyle = "rgba(245,245,244," + (0.95 * attC) + ")";
+    ctx.beginPath();
+    ctx.arc(hx2, hy2, this.charW * 0.34, 0, 6.2832);
+    ctx.fill();
+    var grx = (gx + 0.058 + 1) / 2 * this.cv.width;
+    var gry = ((gy + 0.062 * squash) / this.yRange + 1) / 2 * this.cv.height;
+    ctx.fillStyle = "rgba(255,75,62," + (0.85 * attC) + ")";
+    ctx.beginPath();
+    ctx.arc(grx, gry, this.charW * 0.17, 0, 6.2832);
+    ctx.fill();
+  };
+
+  FixedEye.prototype.paint = function () {
+    if (this.rectsDirty) this.refreshRects();
+    var key = this.rectKey();
+    if (Math.abs(this.blink - this.baseBlink) > 0.03 || this.baseBlink < 0 ||
+        Math.abs(this.dim - this.baseDim) > 0.04 || key !== this.baseRectKey) {
+      this.renderBase(this.blink);
+    }
+    this.ctx.clearRect(0, 0, this.cv.width, this.cv.height);
+    this.ctx.drawImage(this.base, 0, 0);
+    this.drawIris();
+  };
+
+  FixedEye.prototype.frame = function (now) {
+    if (!this.running) return;
+    var self = this;
+    this.raf = requestAnimationFrame(function (t) { self.frame(t); });
+    if (now - this.lastDraw < 30) return; /* cap at about 30fps */
+    this.lastDraw = now;
+    if (this.blinkStart < 0 && now > this.nextBlink) this.blinkStart = now;
+    if (this.blinkStart >= 0) {
+      var t = (now - this.blinkStart) / 260;
+      if (t >= 1) {
+        this.blink = 0;
+        this.blinkStart = -1;
+        this.nextBlink = now + 2200 + Math.random() * 3200;
+      } else {
+        this.blink = Math.sin(t * Math.PI);
+      }
+    }
+    /* No pointer lately: drift to a new resting point now and then. This
+       is also the idle behaviour touch devices get, since they have no
+       cursor to follow. */
+    if (now - this.lastMove > 3000 && now > this.nextSaccade) {
+      this.target = { x: Math.random() * 0.66 - 0.33, y: Math.random() * 0.28 - 0.14 };
+      this.nextSaccade = now + 1100 + Math.random() * 1700;
+    }
+    this.gaze.x += (this.target.x - this.gaze.x) * 0.13;
+    this.gaze.y += (this.target.y - this.gaze.y) * 0.13;
+    /* Scroll dim: full strength in the hero, half strength after it,
+       eased at about 6% of the remaining distance per frame. */
+    var vh = window.innerHeight || 800;
+    this.dimTarget = window.scrollY > vh * 0.75 ? 0.5 : 1;
+    this.dim += (this.dimTarget - this.dim) * 0.06;
+    this.paint();
+  };
+
+  FixedEye.prototype.start = function (reduced) {
+    this.stop();
+    this.reduced = reduced;
+    if (reduced) {
+      /* One still frame: fixed gaze, no following, no blinking. */
+      this.gaze = { x: 0.30, y: 0.02 };
+      this.blink = 0;
+      this.baseBlink = -1;
+      this.dim = window.scrollY > (window.innerHeight || 800) * 0.75 ? 0.5 : 1;
+      this.paint();
+      return;
+    }
+    this.running = true;
+    var self = this;
+    this.raf = requestAnimationFrame(function (t) { self.frame(t); });
+  };
+
+  FixedEye.prototype.stop = function () {
+    this.running = false;
+    if (this.raf) cancelAnimationFrame(this.raf);
+  };
+
+  FixedEye.prototype.pointAt = function (clientX, clientY) {
+    var rect = this.cv.getBoundingClientRect();
+    if (!rect.width) return;
+    var dx = (clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
+    var dy = (clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
+    this.target = { x: clamp(dx, -1, 1) * 0.36, y: clamp(dy, -1, 1) * 0.17 };
+    this.lastMove = performance.now();
+  };
+
+  var eye = new FixedEye(canvas);
+  var mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function reducedOn() { return mq.matches; }
+
+  function restart() {
+    eye.setup();
+    eye.start(reducedOn());
+  }
+
+  eye.start(reducedOn());
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(function () {
+      eye.rectsDirty = true;
+      if (eye.reduced) eye.paint();
+    });
+  }
+
+  /* Reveal transitions move the registered blocks during the first
+     second or so after load. Re-measure as they settle (and on any later
+     transition end) so the quiet zones land on the text's final
+     position, not its pre-reveal one. Marking dirty is cheap: the base
+     only re-renders if the quantised rectangles actually changed. */
+  function markDirty() {
+    eye.rectsDirty = true;
+    if (eye.reduced) eye.paint();
+  }
+  [200, 700, 1600].forEach(function (ms) { setTimeout(markDirty, ms); });
+  document.addEventListener("transitionend", markDirty, true);
+
+  window.addEventListener("pointermove", function (e) {
+    if (!eye.reduced) eye.pointAt(e.clientX, e.clientY);
+  }, { passive: true });
+  window.addEventListener("touchstart", function (e) {
+    if (!eye.reduced && e.touches.length) eye.pointAt(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+
+  /* Quiet rects are re-measured on scroll and resize only, never per
+     frame. In reduced mode the still frame is repainted (rAF throttled)
+     so its quiet zones stay behind the text the visitor is reading. */
+  var scrollTick = false;
+  window.addEventListener("scroll", function () {
+    eye.rectsDirty = true;
+    if (eye.reduced && !scrollTick) {
+      scrollTick = true;
+      requestAnimationFrame(function () {
+        scrollTick = false;
+        eye.dim = window.scrollY > (window.innerHeight || 800) * 0.75 ? 0.5 : 1;
+        eye.paint();
+      });
+    }
+  }, { passive: true });
+
+  var resizeT;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeT);
+    resizeT = setTimeout(restart, 180);
+  });
+
+  /* Pause while the tab is hidden; a fixed layer cannot scroll off
+     screen, so this is the only pause the treatment needs. */
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      eye.stop();
+    } else if (!reducedOn()) {
+      eye.start(false);
+    }
+  });
+
+  if (mq.addEventListener) {
+    mq.addEventListener("change", function () { eye.start(reducedOn()); });
+  }
+})();

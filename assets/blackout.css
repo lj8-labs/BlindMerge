@@ -381,6 +381,32 @@
   .function-result .summary { margin-top: 14px; font-family: var(--mono); font-size: 16.5px; line-height: 1.6; }
   .scan-summary h2 { font-size: 26px; letter-spacing: -.02em; margin-bottom: 10px; }
 
+  /* ---------- ascii eye backdrop (landing page only) ---------- */
+  /* The backdrop layer is fixed and sits behind everything; the sibling
+     rule lifts the page content above it. Only index.html includes the
+     backdrop element, so other pages are untouched. */
+  .eye-backdrop{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+  .eye-backdrop canvas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:auto;display:block}
+  .eye-backdrop ~ main, .eye-backdrop ~ footer{position:relative;z-index:1}
+  .eye-line{margin-top:24px;font-family:var(--mono);font-size:14.5px;color:#C9C9CE;text-shadow:0 2px 20px rgba(0,0,0,.95);display:flex;gap:11px;align-items:center}
+  .eye-dot{width:8px;height:8px;border-radius:99px;background:var(--green);flex:none;box-shadow:0 0 12px rgba(53,208,127,.8)}
+  /* Second line of readability defence on pages with the backdrop: open
+     text keeps a soft dark shadow, and the hero sub brightens a step.
+     Scoped by the backdrop sibling, so other pages are untouched. */
+  .eye-backdrop ~ main h1{text-shadow:0 2px 34px rgba(0,0,0,.95),0 1px 10px rgba(0,0,0,.9)}
+  .eye-backdrop ~ main .sub{color:#B9B9BF;text-shadow:0 2px 34px rgba(0,0,0,.95),0 1px 10px rgba(0,0,0,.9)}
+  .eye-backdrop ~ main h2{text-shadow:0 2px 30px rgba(0,0,0,.95)}
+  .eye-backdrop ~ main .body-copy{text-shadow:0 2px 26px rgba(0,0,0,.95)}
+  .eye-backdrop ~ main .wall-fn, .eye-backdrop ~ main .wall-count,
+  .eye-backdrop ~ main .wall-note, .eye-backdrop ~ main .free-list li{text-shadow:0 2px 18px rgba(0,0,0,.95)}
+  /* Stats band: the big numbers sit on a translucent dark plate so the
+     eye can pass behind the band without ever touching a glyph. */
+  .statsband{margin:26px 0 8px;background:rgba(9,9,11,.86);border:1px solid var(--line);border-radius:16px;padding:30px 34px 24px}
+  .statsband .bignum{padding:0}
+  @media (max-width:900px){
+    .statsband{padding:22px 20px 18px}
+  }
+
   /* ---------- compare page ---------- */
   .text-link{color:var(--muted);border-bottom:1px solid var(--line)}
   .text-link:hover{color:var(--text)}
