@@ -10,7 +10,7 @@
 <body>
 <nav>
   <div class="nav-in">
-    <a class="brand" href="/"><span class="mark" aria-hidden="true"><i class="g"></i><i></i><i></i><i></i><i class="r"></i><i></i><i></i><i></i><i class="g"></i></span>BlindMerge</a>
+    <a class="brand" href="/"><img class="brand-mark" src="/assets/blindmerge-mark.png" alt="" aria-hidden="true" />BlindMerge</a>
     <div class="nav-links">
       <a href="/" class="on">Home</a>
       <a href="/scan">Scan</a>
@@ -26,11 +26,10 @@
 <main>
   <section class="hero">
     <div class="wrap">
-      <div class="kicker">BlindMerge <b>/</b> Verify Lab</div>
       <h1>Your AI wrote it.<br><span class="dim">Did anyone check it?</span></h1>
       <p class="sub">Connect a repo and BlindMerge scans its JavaScript, finds the pure functions, and tests what each one quietly assumes: empty lists, nulls, negative numbers, inputs it never expected, until the weak spots show up on the wall, one by one.</p>
       <div class="hero-cta">
-        <a class="cta-big" href="/scan">Run your first scan: free, no signup</a>
+        <a class="cta-big" href="/scan">Run your first scan</a>
         <p class="smallprint">Free: your first repo scan, no account needed. One connected repo, read-only. BlindMerge never writes to your repo.</p>
       </div>
     </div>
@@ -39,9 +38,11 @@
   <section class="wall-zone">
     <div class="wrap">
       <div class="wall-head">
-        <span class="wall-fn">calculateTotal(items, taxRate)</span>
-        <span class="wall-tag">Example wall</span>
-        <span class="wall-count">tested against <b>15</b> inputs, <b>12</b> of 15 assumptions held, <span class="rb"><b>3</b> broke</span></span>
+        <h2 class="wall-title">Example wall</h2>
+        <div class="wall-meta">
+          <span class="wall-fn">calculateTotal(items, taxRate)</span>
+          <span class="wall-count">tested against <b data-count-up>15</b> inputs, <b data-count-up>12</b> of 15 assumptions held, <span class="rb"><b data-count-up>3</b> broke</span></span>
+        </div>
       </div>
       <div class="wall">
         <div class="tile held"><div class="io">([{price: 10}], 0.2) <span class="arr">→</span></div><div class="out">12</div><div class="st"><span class="dot"></span>Held</div></div>
@@ -61,11 +62,46 @@
         <div class="tile held"><div class="io">([{price: 8}], 0.25) <span class="arr">→</span></div><div class="out">10</div><div class="st"><span class="dot"></span>Held</div></div>
       </div>
       <div class="bignum">
-        <div><div class="n">15</div><div class="l">Inputs run</div></div>
-        <div><div class="n green">12</div><div class="l">Assumptions held</div></div>
-        <div><div class="n red">3</div><div class="l">Broke</div></div>
+        <div><div class="n" data-count-up>15</div><div class="l">Inputs run</div></div>
+        <div><div class="n green" data-count-up>12</div><div class="l">Assumptions held</div></div>
+        <div><div class="n red" data-count-up>3</div><div class="l">Broke</div></div>
       </div>
       <p class="wall-note">That is the whole result format: the function, the inputs that were run, and what actually happened on each one. No score, no badge: the count and the evidence. Example data, from the shipped demonstration.</p>
+      <p class="wall-demo-link"><a href="/demo">See the demo page</a></p>
+    </div>
+  </section>
+
+  <section class="band evidence-band">
+    <div class="wrap">
+      <h2>The problem is not writing code. It is checking it.</h2>
+      <p class="body-copy evidence-intro">AI-written code is now a large part of everyday software development, while the work of checking it still falls on developers. BlindMerge exists to check AI-written code by running it against real inputs and showing where its assumptions hold and where they break.</p>
+      <div class="evidence-grid">
+        <div class="stat-card">
+          <div class="stat-number" data-count-up>66%</div>
+          <p class="stat-copy">of developers are frustrated by AI solutions that are "almost right, but not quite".</p>
+          <p class="stat-source">Stack Overflow Developer Survey 2025, 49,000 developers</p>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number" data-count-up>45%</div>
+          <p class="stat-copy">say debugging AI-generated code takes longer than writing it themselves.</p>
+          <p class="stat-source">Stack Overflow Developer Survey 2025</p>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number" data-count-up>42%</div>
+          <p class="stat-copy">of committed code is now AI-generated.</p>
+          <p class="stat-source">Sonar State of Code 2026, 1,100+ developers</p>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number" data-count-up>96%</div>
+          <p class="stat-copy">of developers do not fully trust AI-generated code.</p>
+          <p class="stat-source">Sonar State of Code 2026, 1,100+ developers</p>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number" data-count-up>11.4 <span>hrs</span></div>
+          <p class="stat-copy">a week is the median time developers spend reviewing AI-generated code.</p>
+          <p class="stat-source">Survey of 2,847 developers, Q1 2026</p>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -114,15 +150,15 @@
   <div class="wrap">
     <div class="foot-grid">
       <div>
-        <a class="brand foot-brand" href="/"><span class="mark" aria-hidden="true"><i class="g"></i><i></i><i></i><i></i><i class="r"></i><i></i><i></i><i></i><i class="g"></i></span>BlindMerge</a>
+        <a class="brand foot-brand" href="/"><img class="brand-mark" src="/assets/blindmerge-mark.png" alt="" aria-hidden="true" />BlindMerge</a>
         <p class="foot-line">BlindMerge: tested against N inputs, X assumptions held. That's the whole promise.</p>
       </div>
       <div class="foot-col"><h4>Product</h4><a href="/scan">Run a scan</a><a href="/how">How it works</a><a href="/faq">FAQ</a></div>
-      <div class="foot-col"><h4>Project</h4><a href="https://github.com/lj8-labs/BlindMerge">GitHub repo</a><a href="https://github.com/lj8-labs">LJ Labs on GitHub</a><a href="https://github.com/lj8-labs/BlindMerge/pulls">Pull requests</a></div>
-      <div class="foot-col"><h4>Family</h4><a>Verify Lab</a><a>Diff Proof (later)</a></div>
+      <div class="foot-col"><h4>Project</h4><a href="https://github.com/lj8-labs/BlindMerge">GitHub repo</a></div>
     </div>
-    <div class="foot-base"><span>A Verify Lab tool. Read-only by design.</span><span>Example wall shown with demonstration data.</span></div>
+    <div class="foot-base"><span>Read-only by design.</span><span>Example wall shown with demonstration data.</span></div>
   </div>
 </footer>
+  <script src="/assets/motion.js"></script>
 </body>
 </html>
