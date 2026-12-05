@@ -391,6 +391,7 @@ test("landing page carries the approved wording and no pricing or signup machine
   // The Blackout headline splits the same wording across two lines.
   assert.ok(html.includes("Your AI wrote it."));
   assert.ok(html.includes("Did anyone check it?"));
+  assert.ok(!html.includes('<div class="kicker">BlindMerge</div>'));
   assert.ok(html.includes("Run your first scan"));
   assert.ok(!html.includes("Run your first scan: free, no signup"));
   assert.ok(!html.includes("Pricing"));
@@ -403,7 +404,7 @@ test("landing page labels the example wall and backs the problem with sourced fi
   const html = readFileSync(join(repoRoot, "index.html"), "utf8");
   assert.ok(html.includes('<h2 class="wall-title">Example wall</h2>'));
   assert.ok(html.includes("calculateTotal(items, taxRate)"));
-  assert.ok(html.includes("tested against <b>15</b> inputs"));
+  assert.ok(html.includes("tested against <b data-count-up>15</b> inputs"));
   for (const line of [
     "The problem is not writing code. It is checking it.",
     "BlindMerge exists to check AI-written code by running it against real inputs",
@@ -437,11 +438,22 @@ test("Blackout pages share the design system, favicon and site navigation", () =
     assert.ok(html.includes('href="/how"'), `${page} is missing the How it works link`);
     assert.ok(html.includes('href="/faq"'), `${page} is missing the FAQ link`);
     assert.ok(html.includes("https://github.com/lj8-labs/BlindMerge"), `${page} is missing the GitHub link`);
+    assert.ok(html.includes('<script src="/assets/motion.js"></script>'), `${page} is missing the motion script`);
+    assert.ok(!html.includes('href="https://github.com/lj8-labs"'), `${page} still links to the GitHub org`);
+    assert.ok(!html.includes('href="https://github.com/lj8-labs/BlindMerge/pulls"'), `${page} still links to the pull requests list`);
   }
   const css = readFileSync(join(repoRoot, "assets/blackout.css"), "utf8");
   assert.ok(css.includes(".brand-mark"));
   assert.ok(css.includes("@keyframes gentle-rise"));
+  assert.ok(css.includes("@keyframes reveal-rise"));
+  assert.ok(css.includes("html.motion .reveal"));
+  assert.ok(css.includes("inset 0 0 18px rgba(255, 75, 62, .07)"));
   assert.ok(css.includes("prefers-reduced-motion: reduce"));
+  const motion = readFileSync(join(repoRoot, "assets/motion.js"), "utf8");
+  assert.ok(motion.includes("IntersectionObserver"));
+  assert.ok(motion.includes('classList.add("motion")'));
+  assert.ok(motion.includes("[data-count-up]"));
+  assert.ok(motion.includes("prefers-reduced-motion: reduce"));
 });
 
 test("FAQ page carries the approved questions and the privacy sentence", () => {
