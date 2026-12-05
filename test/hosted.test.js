@@ -425,10 +425,37 @@ test("landing page labels the example wall and backs the problem with sourced fi
   ]) {
     assert.ok(html.includes(line), `index.html is missing: ${line}`);
   }
+  assert.ok(html.includes("How we test BlindMerge itself:"));
+  assert.ok(html.includes('<a href="/benchmark">the benchmark and the method</a>'));
+});
+
+test("benchmark page publishes the measured results and the footer links to it", () => {
+  const html = readFileSync(join(repoRoot, "benchmark.html"), "utf8");
+  for (const line of [
+    "How we test BlindMerge itself",
+    "100.00%",
+    "32 of 32 claims matched",
+    "96.97%",
+    "32 of 33 entries found",
+    "97.30% (36 of 37)",
+    "80.00% (4 of 5)",
+    "95.24% (40 of 42)",
+    "addOneMonth",
+    "NO VERDICT is never reported as a pass",
+  ]) {
+    assert.ok(html.includes(line), `benchmark.html is missing: ${line}`);
+  }
+  assert.ok(!html.includes("prov" + "en"), "benchmark.html must not claim proof");
+  for (const page of ["index.html", "scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html", "benchmark.html"]) {
+    const pageHtml = readFileSync(join(repoRoot, page), "utf8");
+    assert.ok(pageHtml.includes("<h4>Proof</h4>"), `${page} is missing the Proof footer group`);
+    assert.ok(pageHtml.includes('<a href="/benchmark">Benchmark</a>'), `${page} is missing the footer Benchmark link`);
+    assert.ok(pageHtml.includes('<a href="/demo">Demo</a>'), `${page} is missing the footer Demo link`);
+  }
 });
 
 test("Blackout pages share the design system, favicon and site navigation", () => {
-  for (const page of ["index.html", "scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html"]) {
+  for (const page of ["index.html", "scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html", "benchmark.html"]) {
     const html = readFileSync(join(repoRoot, page), "utf8");
     assert.ok(html.includes('href="/assets/blackout.css"'), `${page} is missing the Blackout stylesheet`);
     assert.ok(html.includes('href="/assets/blindmerge-mark.png"'), `${page} is missing the mark favicon`);
