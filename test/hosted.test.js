@@ -399,7 +399,7 @@ test("landing page carries the approved wording and no pricing or signup machine
 });
 
 test("Blackout pages share the design system, favicon and site navigation", () => {
-  for (const page of ["index.html", "scan.html", "how.html", "faq.html"]) {
+  for (const page of ["index.html", "scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html"]) {
     const html = readFileSync(join(repoRoot, page), "utf8");
     assert.ok(html.includes('href="/assets/blackout.css"'), `${page} is missing the Blackout stylesheet`);
     assert.ok(html.includes('href="/assets/blindmerge-mark.png"'), `${page} is missing the mark favicon`);

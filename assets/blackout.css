@@ -244,3 +244,18 @@
     html { scroll-behavior: auto; }
     .tile { transition: none; }
   }
+
+  /* ---------- wall pages (PR 2 additions) ---------- */
+  details.function summary::-webkit-details-marker { display: none; }
+  details.function summary::after { content: "Collapsed"; margin-left: auto; font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  details.function[open ] summary::after { content: "Expanded"; }
+  details.function .fn-source { margin-left: 0; }
+  .tile .why { font-size: 11.8px; color: var(--muted); line-height: 1.45; }
+  .tile.broke .why { color: #D8A49E; }
+  .tile .guard { font-size: 11.8px; color: var(--muted); line-height: 1.45; }
+  .tile .guard code { font-size: 11.8px; }
+  .demo-code { margin-top: 38px; }
+  .demo-code h2, .demo-wall h2 { font-size: 26px; letter-spacing: -.02em; margin-bottom: 16px; }
+  .demo-wall { margin-top: 44px; }
+  .function-result .summary { margin-top: 14px; font-family: var(--mono); font-size: 16.5px; line-height: 1.6; }
+  .scan-summary h2 { font-size: 26px; letter-spacing: -.02em; margin-bottom: 10px; }

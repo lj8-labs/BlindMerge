@@ -324,6 +324,17 @@ test("pending tiles are neutral shells for the live flip (§4.1)", () => {
   assert.ok(!tile.includes("Held"));
 });
 
+test("Blackout tile anatomy: input, outcome, status dot, assumption only when it did not hold", () => {
+  const held = renderScanTile(row("Assumes the list can be empty", "f([])", "held", "0"));
+  assert.ok(held.includes('<div class="io">f([])'));
+  assert.ok(held.includes('<div class="out">0</div>'));
+  assert.ok(held.includes('<div class="st"><span class="dot"></span>Held</div>'));
+  assert.ok(!held.includes("Assumes the list can be empty"));
+  const broke = renderScanTile(row("Assumes items is never null", "f(null)", "broke", "threw TypeError"));
+  assert.ok(broke.includes('<p class="assume">Assumes items is never null</p>'));
+  assert.ok(broke.includes("Didn&#39;t hold"));
+});
+
 test("a tile carrying a guard shows it, with the follow-up line; the next-step line joins the summary", () => {
   const scan = workedExampleScan();
   scan.scanned[0].rows = scan.scanned[0].rows.map((r) =>
