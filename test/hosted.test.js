@@ -428,7 +428,7 @@ test("landing page labels the example wall and backs the problem with sourced fi
 });
 
 test("Blackout pages share the design system, favicon and site navigation", () => {
-  for (const page of ["index.html", "scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html", "changelog.html"]) {
+  for (const page of ["index.html", "scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html", "compare.html", "changelog.html"]) {
     const html = readFileSync(join(repoRoot, page), "utf8");
     assert.ok(html.includes('href="/assets/blackout.css"'), `${page} is missing the Blackout stylesheet`);
     assert.ok(html.includes('href="/assets/blindmerge-mark.png"'), `${page} is missing the mark favicon`);
@@ -439,6 +439,7 @@ test("Blackout pages share the design system, favicon and site navigation", () =
     assert.ok(html.includes('href="/faq"'), `${page} is missing the FAQ link`);
     assert.ok(html.includes('href="/demo"'), `${page} is missing the footer Demo link`);
     assert.ok(html.includes("<h4>Proof</h4>"), `${page} is missing the footer Proof group`);
+    assert.ok(html.includes('href="/compare"'), `${page} is missing the footer Compare link`);
     assert.ok(html.includes('href="/changelog"'), `${page} is missing the footer Changelog link`);
     assert.ok(html.includes("https://github.com/lj8-labs/BlindMerge"), `${page} is missing the GitHub link`);
     assert.ok(html.includes('<script src="/assets/motion.js"></script>'), `${page} is missing the motion script`);
@@ -496,6 +497,28 @@ test("changelog page leads with what is next and traces every entry to a merged 
     );
   }
   assert.ok(html.includes("Run your first scan"));
+});
+
+test("compare page concedes where the alternatives win and states BlindMerge's limits", () => {
+  const html = readFileSync(join(repoRoot, "compare.html"), "utf8");
+  for (const line of [
+    "Three ways to check AI-written code",
+    "Reading it yourself",
+    "Asking an AI chatbot",
+    "Only a reader can say this solves the wrong problem",
+    "It shares the blind spots of the AI that wrote the code",
+    "BlindMerge cannot judge intent, design or naming",
+    "tested against N inputs, X of Y assumptions held",
+    "It says nothing about inputs that were not run",
+    "Run your first scan",
+  ]) {
+    assert.ok(html.includes(line), `compare.html is missing: ${line}`);
+  }
+  const how = readFileSync(join(repoRoot, "how.html"), "utf8");
+  assert.ok(
+    how.includes("How this compares to reading the code yourself or asking a chatbot"),
+    "how.html is missing the closing line linking to /compare",
+  );
 });
 
 test("scan page carries the connect, queued and disconnect wording", () => {
