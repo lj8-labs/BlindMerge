@@ -388,13 +388,41 @@ test("run-hosted-scan writes a results record for a real tree", async () => {
 
 test("landing page carries the approved wording and no pricing or signup machinery", () => {
   const html = readFileSync(join(repoRoot, "index.html"), "utf8");
-  assert.ok(html.includes("Your AI wrote it. Did anyone check it?"));
+  // The Blackout headline splits the same wording across two lines.
+  assert.ok(html.includes("Your AI wrote it."));
+  assert.ok(html.includes("Did anyone check it?"));
   assert.ok(html.includes("Run your first scan: free, no signup"));
-  assert.ok(html.includes(PRIVACY_SENTENCE_A));
   assert.ok(!html.includes("Pricing"));
   assert.ok(!/notify me/i.test(html));
   assert.ok(!/unlimited/i.test(html));
   assert.ok(!html.includes('type="email"'));
+});
+
+test("Blackout pages share the design system, favicon and site navigation", () => {
+  for (const page of ["index.html", "scan.html", "how.html", "faq.html"]) {
+    const html = readFileSync(join(repoRoot, page), "utf8");
+    assert.ok(html.includes('href="/assets/blackout.css"'), `${page} is missing the Blackout stylesheet`);
+    assert.ok(html.includes('href="/assets/blindmerge-mark.png"'), `${page} is missing the mark favicon`);
+    assert.ok(html.includes('href="/how"'), `${page} is missing the How it works link`);
+    assert.ok(html.includes('href="/faq"'), `${page} is missing the FAQ link`);
+    assert.ok(html.includes("https://github.com/lj8-labs/BlindMerge"), `${page} is missing the GitHub link`);
+  }
+});
+
+test("FAQ page carries the approved questions and the privacy sentence", () => {
+  const html = readFileSync(join(repoRoot, "faq.html"), "utf8");
+  for (const line of [
+    "What does BlindMerge actually test?",
+    "Does a wall where everything held mean my code handles every input?",
+    "What kind of code can it scan?",
+    "What do I do when a tile flips red?",
+    "What happens with a big repo?",
+    "Why not just ask the AI to check its own code?",
+    "Is my code written back to, or changed in any way?",
+  ]) {
+    assert.ok(html.includes(line), `faq.html is missing: ${line}`);
+  }
+  assert.ok(html.includes(PRIVACY_SENTENCE_A));
 });
 
 test("scan page carries the connect, queued and disconnect wording", () => {

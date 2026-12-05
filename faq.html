@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BlindMerge: FAQ</title>
+  <link rel="icon" type="image/png" href="/assets/blindmerge-mark.png" />
+  <link rel="stylesheet" href="/assets/blackout.css" />
+</head>
+<body>
+<nav>
+  <div class="nav-in">
+    <a class="brand" href="/"><span class="mark" aria-hidden="true"><i class="g"></i><i></i><i></i><i></i><i class="r"></i><i></i><i></i><i></i><i class="g"></i></span>BlindMerge</a>
+    <div class="nav-links">
+      <a href="/">Home</a>
+      <a href="/scan">Scan</a>
+      <a href="/how">How it works</a>
+      <a href="/faq" class="on">FAQ</a>
+    </div>
+    <div class="nav-right">
+      <a class="gh" href="https://github.com/lj8-labs/BlindMerge">GitHub</a>
+      <a class="cta" href="/scan">Run a scan</a>
+    </div>
+  </div>
+</nav>
+<main>
+  <section class="stub">
+    <div class="wrap">
+      <div class="kicker">FAQ</div>
+      <h1 class="stub-h">Straight answers</h1>
+      <div class="faq-item"><h3>What does BlindMerge actually test?</h3><p>The assumptions your code makes without saying so: that a list is never empty, that a value is never null, that a number is never negative, that text is always plain ASCII, that inputs arrive in order. BlindMerge generates the inputs that stress each assumption, runs them, and shows you the real outputs.</p></div>
+      <div class="faq-item"><h3>Does a wall where everything held mean my code handles every input?</h3><p>No. BlindMerge will never claim that. A held assumption means it survived every input in that run. The wall reports exactly what was run: how many inputs each function was tested against, and how many of its assumptions held. Inputs that weren't run say nothing, and the wall says so.</p></div>
+      <div class="faq-item"><h3>What kind of code can it scan?</h3><p>JavaScript pure functions: functions that take inputs and return a result, without touching the DOM, the network, files, randomness or the clock. Other languages, and functions that do I/O or render UI, are listed as skipped with the reason, not ignored and never guessed at.</p></div>
+      <div class="faq-item"><h3>What do I do when a tile flips red?</h3><p>You get the exact input that broke the assumption and what the function actually did. Usually the fix is one guard line: each red tile suggests one. Add it yourself, scan again, and the tile only turns green when a re-run shows the assumption holding. BlindMerge never applies the guard for you.</p></div>
+      <div class="faq-item"><h3>What happens with a big repo?</h3><p>A scan walks at most 1,000 files and tests at most 200 eligible functions, in file order, within 10 minutes. If your repo is bigger, the scan finishes as a partial scan: the tested functions carry real results, and every function that wasn't scanned is listed by name with its reason. A partial scan is never presented as a complete one.</p></div>
+      <div class="faq-item"><h3>Why not just ask the AI to check its own code?</h3><p>Because it shares the blind spots that wrote the code. The assumptions an AI makes silently are the same ones it will silently make again when reviewing. BlindMerge doesn't ask for an opinion. It executes the function against real inputs and shows you what actually happened.</p></div>
+      <div class="faq-item"><h3>Is my code written back to, or changed in any way?</h3><p>No. BlindMerge reads your repo at a recorded commit and writes nothing to it. On pull requests its only writes are one check result and one summary comment. Guards are suggested as text only: adding one is always your edit. Scan results are held in BlindMerge against the repo and commit they came from, so the wall for a scan can be opened again from the same connection. Your repo itself is never copied into BlindMerge as a place your code is edited or stored for editing.</p></div>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="brand foot-brand" href="/"><span class="mark" aria-hidden="true"><i class="g"></i><i></i><i></i><i></i><i class="r"></i><i></i><i></i><i></i><i class="g"></i></span>BlindMerge</a>
+        <p class="foot-line">BlindMerge: tested against N inputs, X assumptions held. That's the whole promise.</p>
+      </div>
+      <div class="foot-col"><h4>Product</h4><a href="/scan">Run a scan</a><a href="/how">How it works</a><a href="/faq">FAQ</a></div>
+      <div class="foot-col"><h4>Project</h4><a href="https://github.com/lj8-labs/BlindMerge">GitHub repo</a><a href="https://github.com/lj8-labs">LJ Labs on GitHub</a><a href="https://github.com/lj8-labs/BlindMerge/pulls">Pull requests</a></div>
+      <div class="foot-col"><h4>Family</h4><a>Verify Lab</a><a>Diff Proof (later)</a></div>
+    </div>
+    <div class="foot-base"><span>A Verify Lab tool. Read-only by design.</span><span>Example wall shown with demonstration data.</span></div>
+  </div>
+</footer>
+</body>
+</html>
