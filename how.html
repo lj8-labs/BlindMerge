@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BlindMerge: How it works</title>
+  <link rel="icon" type="image/png" href="/assets/blindmerge-mark.png" />
+  <link rel="stylesheet" href="/assets/blackout.css" />
+</head>
+<body>
+<nav>
+  <div class="nav-in">
+    <a class="brand" href="/"><span class="mark" aria-hidden="true"><i class="g"></i><i></i><i></i><i></i><i class="r"></i><i></i><i></i><i></i><i class="g"></i></span>BlindMerge</a>
+    <div class="nav-links">
+      <a href="/">Home</a>
+      <a href="/scan">Scan</a>
+      <a href="/how" class="on">How it works</a>
+      <a href="/faq">FAQ</a>
+    </div>
+    <div class="nav-right">
+      <a class="gh" href="https://github.com/lj8-labs/BlindMerge">GitHub</a>
+      <a class="cta" href="/scan">Run a scan</a>
+    </div>
+  </div>
+</nav>
+<main>
+  <section class="stub">
+    <div class="wrap">
+      <div class="kicker">How it works</div>
+      <h1 class="stub-h">Three steps, one count</h1>
+      <div class="steps">
+        <div class="step"><div class="snum">01</div><h3>Connect the repo</h3><p>Connect one repo with GitHub. BlindMerge reads the code at a recorded commit. It never edits code, never applies a fix, and never writes to the repo.</p></div>
+        <div class="step"><div class="snum">02</div><h3>Watch the wall</h3><p>BlindMerge walks the codebase, lists the testable pure functions it finds, and tests each one's assumptions against the inputs most likely to break them. Held assumptions stay green. Ones that did not hold flip red, with the exact input that broke them. Functions it cannot test are listed as skipped, with the reason, never silently dropped.</p></div>
+        <div class="step"><div class="snum">03</div><h3>See the count, then decide</h3><p>Every scan ends in one sentence: tested against N inputs, X of Y assumptions held. Start with the red tiles (each one suggests a guard you can add yourself), then scan again and watch the count change.</p></div>
+      </div>
+      <p class="body-copy" style="margin-top:36px">The result is an artefact, not a vibe. Every scan is a wall of input → output pairs you can re-run: which functions were tested, which were skipped and why, and exactly which inputs broke which assumptions. "Tested against 42 inputs, 39 assumptions held" beats "looks fine to me."</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="brand foot-brand" href="/"><span class="mark" aria-hidden="true"><i class="g"></i><i></i><i></i><i></i><i class="r"></i><i></i><i></i><i></i><i class="g"></i></span>BlindMerge</a>
+        <p class="foot-line">BlindMerge: tested against N inputs, X assumptions held. That's the whole promise.</p>
+      </div>
+      <div class="foot-col"><h4>Product</h4><a href="/scan">Run a scan</a><a href="/how">How it works</a><a href="/faq">FAQ</a></div>
+      <div class="foot-col"><h4>Project</h4><a href="https://github.com/lj8-labs/BlindMerge">GitHub repo</a><a href="https://github.com/lj8-labs">LJ Labs on GitHub</a><a href="https://github.com/lj8-labs/BlindMerge/pulls">Pull requests</a></div>
+      <div class="foot-col"><h4>Family</h4><a>Verify Lab</a><a>Diff Proof (later)</a></div>
+    </div>
+    <div class="foot-base"><span>A Verify Lab tool. Read-only by design.</span><span>Example wall shown with demonstration data.</span></div>
+  </div>
+</footer>
+</body>
+</html>
