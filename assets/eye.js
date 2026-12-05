@@ -19,7 +19,7 @@
    At the very top of the page the eye sits lower than centre. Centred,
    its iris would park behind the hero band and the band's bottom edge
    would cut the eye in half; instead a scroll-driven vertical shift
-   holds the whole iris below the band's bottom edge while the hero is
+   holds the whole eye below the band's bottom edge while the hero is
    in view, then eases back to nothing as the reveal band approaches
    the centre of the viewport, arriving at centre with the band. The
    shift is a transform on the canvas element, so it costs nothing per
@@ -282,18 +282,19 @@
   };
 
   /* The full top-of-page shift, in display pixels: how far the canvas
-     centre must move down from the viewport centre so the whole iris
-     clears the hero band's bottom edge at scroll 0. The iris radius in
-     display pixels is its normalised radius (0.40) over the y span
-     (2 * yRange) times the canvas display height; a small gap is added
-     so the iris never quite touches the band's border. Zero when the
-     measured geometry cannot support the shift. */
+     centre must move down from the viewport centre so the whole eye
+     sits below the hero band's bottom edge at scroll 0. The eye's
+     half-height in display pixels is its normalised half-height
+     (0.46, the outline height H in renderBase at rest) over the y
+     span (2 * yRange) times the canvas display height; a small gap
+     is added so the eye never quite touches the band's border. Zero
+     when the measured geometry cannot support the shift. */
   FixedEye.prototype.shiftMaxPx = function () {
     if (!this.heroBottom || !this.geom || !this.geom.height || !this.yRange) return 0;
     var vh = window.innerHeight || 800;
-    var irisR = 0.40 / (2 * this.yRange) * this.geom.height;
+    var eyeHalf = 0.46 / (2 * this.yRange) * this.geom.height;
     var gap = Math.max(10, Math.round(vh * 0.02));
-    return Math.max(0, Math.round(this.heroBottom + irisR + gap - vh / 2));
+    return Math.max(0, Math.round(this.heroBottom + eyeHalf + gap - vh / 2));
   };
 
   /* How much of the shift applies at the current scroll position: all

@@ -535,6 +535,12 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   assert.ok(css.includes(".statsband{"));
   assert.ok(css.includes("rgba(9,9,11,.86)"));
   assert.ok(css.includes(".eye-reveal{min-height:100vh"));
+  // The reveal band's line sits in the upper part of the band, not
+  // across its middle: the band is where the whole eye shows, and a
+  // centred line would sit over the iris. The band stays a full
+  // viewport tall and the line keeps its size and styling.
+  assert.ok(css.includes("align-items:flex-start;justify-content:center;padding:10vh 24px 0"),
+    "the eye line must sit in the upper part of the reveal band, clear of the eye");
   // The hero band: one uniform tint on the hero section itself,
   // running the full width of the page, with its border as the top
   // and bottom edges of the band. The tint is strong, the same value
@@ -572,15 +578,18 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   // band is centred, so the whole eye fits the width there too.
   assert.ok(eye.includes("fitTargetNow"));
   assert.ok(eye.includes("fitW"));
-  // At the top of the page the eye shifts down so the whole iris clears
-  // the hero band's bottom edge instead of the band cutting the eye in
-  // half, and the shift eases back to nothing as the reveal band
-  // centres. It is scroll-driven from the band's measured centre and
-  // the hero's measured bottom edge, and it rides in the canvas
-  // transform the stylesheet centres the canvas with.
+  // At the top of the page the eye shifts down so the whole eye sits
+  // below the hero band's bottom edge instead of the band cutting the
+  // eye in half, and the shift eases back to nothing as the reveal
+  // band centres. It is scroll-driven from the band's measured centre
+  // and the hero's measured bottom edge, it is sized from the eye's
+  // full half-height (0.46, the outline height), and it rides in the
+  // canvas transform the stylesheet centres the canvas with.
   assert.ok(eye.includes("heroBottom"));
   assert.ok(eye.includes("shiftTargetNow"));
   assert.ok(eye.includes("shiftMaxPx"));
+  assert.ok(eye.includes("0.46 / (2 * this.yRange)"),
+    "the shift must be sized from the whole eye's half-height, not the iris radius");
   assert.ok(eye.includes("applyShift"));
   assert.ok(eye.includes("calc(-50% + "));
   // The quiet-zone feather scales with the canvas height, so the band

@@ -431,12 +431,15 @@
   .eye-line{margin-top:24px;font-family:var(--mono);font-size:14.5px;color:#C9C9CE;text-shadow:0 2px 20px rgba(0,0,0,.95);display:flex;gap:11px;align-items:center}
   .eye-dot{width:8px;height:8px;border-radius:99px;background:var(--green);flex:none;box-shadow:0 0 12px rgba(53,208,127,.8)}
   /* Reveal band: a deliberate open pause between the hero and the wall
-     where nothing covers the backdrop, so the whole eye shows with only
-     the eye line over it. A full viewport tall, so when the band is
-     centred on screen the eye (capped by the renderer at 92% of the
-     viewport height) sits entirely inside it. The line keeps its quiet
-     zone; the rest of the eye in the band stays at full strength. */
-  .eye-reveal{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:0 24px}
+     where nothing covers the backdrop, so the whole eye shows there.
+     A full viewport tall, so when the band is centred on screen the
+     eye (capped by the renderer at 92% of the viewport height) sits
+     entirely inside it. The line sits in the upper part of the band,
+     clear of the eye beneath it, instead of across the eye's middle:
+     the band exists so the full eye can be seen, iris included. The
+     line keeps its quiet zone; the rest of the eye in the band stays
+     at full strength. */
+  .eye-reveal{min-height:100vh;display:flex;align-items:flex-start;justify-content:center;padding:10vh 24px 0}
   .eye-reveal .eye-line{margin-top:0;justify-content:center;text-align:center;font-size:17px}
   @media (max-width:620px){
     .eye-reveal{min-height:88vh}
