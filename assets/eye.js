@@ -16,15 +16,19 @@
    tightens, so the fitted eye reads boldly on a phone instead of as
    a faint outline. Desktop rendering is unchanged.
 
-   Readability is protected two ways, and both are required:
+   Readability is protected three ways, and all are required:
    1. Opaque surfaces (wall tiles, cards, the stats plate, the footer)
       simply cover the layer; the eye is never visible through them.
-   2. Open text blocks carry a data-quiet attribute. The renderer
+   2. Tint plates (the .tint-box rules in blackout.css): every open
+      text block sits on a semi-transparent dark plate, so the eye shows
+      through calmed behind the words instead of competing with them.
+   3. Open text blocks carry a data-quiet attribute. The renderer
       measures their live viewport rectangles and fades glyphs toward the
       page background within a feathered distance of any rectangle, iris
       included, so the pupil can never park a bright character behind a
       letter. Any future open text block added to this page must either
-      sit on an opaque surface or carry data-quiet.
+      sit on an opaque surface or carry data-quiet and the tint-box
+      class.
 
    Performance: frames are capped at about 30fps, the sclera is cached on
    an offscreen canvas and re-rendered only when the blink phase, the

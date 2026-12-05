@@ -495,8 +495,15 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   // Open text blocks are registered as quiet zones for the renderer, and
   // the big numbers sit on the stats plate.
   assert.ok(html.includes("<h1 data-quiet>"));
-  assert.ok(html.includes('class="wall-head" data-quiet'));
+  assert.ok(html.includes('class="wall-head tint-box" data-quiet'));
   assert.ok(html.includes('<div class="statsband">'));
+  // Open text blocks sit on tint plates: the hero text on one shared
+  // plate, the other registered blocks on their own. The reveal band's
+  // line is not plated; the band stays the eye's showcase.
+  assert.ok(html.includes('<div class="tint-box tint-hero">'));
+  assert.ok(html.includes('class="free-list tint-box" data-quiet'));
+  assert.ok(!html.includes("eye-line tint-box") && !html.includes("tint-box eye-line"),
+    "the eye line in the reveal band must not carry a tint plate");
   // The eye line lives in the open reveal band between the hero and the
   // wall: one stretch of page where nothing covers the backdrop, so the
   // whole eye shows there. It no longer sits in the hero.
@@ -521,6 +528,11 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   assert.ok(css.includes(".statsband{"));
   assert.ok(css.includes("rgba(9,9,11,.86)"));
   assert.ok(css.includes(".eye-reveal{min-height:100vh"));
+  // The tint plates: a semi-transparent plate behind each open text
+  // block, lighter than the stats plate so the eye reads through it.
+  assert.ok(css.includes(".tint-box::before"));
+  assert.ok(css.includes("background:rgba(9,9,11,.55)"));
+  assert.ok(css.includes(".tint-box.tint-hero::before"));
   const eye = readFileSync(join(repoRoot, "assets/eye.js"), "utf8");
   assert.ok(eye.includes('document.querySelectorAll("[data-quiet]")'));
   assert.ok(eye.includes("dimTarget"));
