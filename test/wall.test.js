@@ -129,12 +129,12 @@ function mixedScan() {
 test("worked example (§9): summary sentence, lead line and function row match the design", () => {
   const html = plain(renderScanWall(workedExampleScan()));
   assert.ok(html.includes(
-    "BlindMerge — tested against 15 inputs across 1 function, 12 of 15 assumptions held, 3 broke."));
+    "BlindMerge: tested against 15 inputs across 1 function, 12 of 15 assumptions held, 3 broke."));
   assert.ok(html.includes(
     "3 assumptions didn't hold, in 1 function. Each red tile shows the exact input that broke it and what the function did."));
   assert.ok(html.includes("calculateTotal"));
   assert.ok(html.includes(
-    "— tested against 15 inputs, 12 assumptions held · 3 didn't hold"));
+    ": tested against 15 inputs, 12 assumptions held · 3 didn't hold"));
   assert.ok(html.includes("1 function tested · 0 skipped · 0 not yet tested"));
   assert.ok(html.includes(copy.DISCLAIMER));
   assert.ok(html.includes("example/shop @ abc123"));
@@ -165,7 +165,7 @@ test("everything held: the mandatory follow-on line renders and held functions s
   // actions existed — is restored now that they have landed
   // (card 56): the invitation is rendered because it is true.
   assert.ok(html.includes(
-    "That means these functions survived this battery. It doesn't mean they handle every possible input — only the 1 that were run. Add your own inputs on any function to push it harder."));
+    "That means these functions survived this battery. It doesn't mean they handle every possible input, only the 1 that were run. Add your own inputs on any function to push it harder."));
   assert.ok(!html.includes('data-status="held" open'));
 });
 
@@ -187,7 +187,7 @@ test("partial scan: banner, D-of-T sentence, explanation and not-yet-tested rows
   assert.ok(html.includes("Partial scan"));
   assert.ok(html.includes("tested against 15 inputs across 1 of 3 functions, 15 assumptions held."));
   assert.ok(html.includes(
-    "Only the 1 tested function has results. The other 2 are listed as not yet tested — this scan says nothing about them."));
+    "Only the 1 tested function has results. The other 2 are listed as not yet tested. This scan says nothing about them."));
   assert.ok(html.includes("laterOne"));
   assert.ok(html.includes("Not yet tested in this scan."));
   assert.ok(html.includes("1 function tested · 0 skipped · 2 not yet tested"));
@@ -250,7 +250,7 @@ test("engine skip reasons map onto the design's six strings (§6.5)", () => {
     ["Reads and mutates module-level state (cache)", copy.SKIP_REASONS.state],
     ["Reads module-level state (table) that can change between calls", copy.SKIP_REASONS.state],
     ["Mutates the object it is called on (this), which is not one of its arguments", copy.SKIP_REASONS.state],
-    ["can't test this yet — unsupported construct", copy.SKIP_REASONS.unsupported],
+    ["can't test this yet: unsupported construct", copy.SKIP_REASONS.unsupported],
     ["some reason nobody has seen before", copy.SKIP_REASONS.unsupported],
   ];
   for (const [engine, expected] of cases) {
@@ -445,7 +445,7 @@ test("copy result: the function's summary sentence plus its red tiles (§6.7)", 
       : r);
   const text = copyResultText(fn);
   assert.ok(text.startsWith(
-    "calculateTotal — tested against 15 inputs, 12 assumptions held · 3 didn't hold"));
+    "calculateTotal: tested against 15 inputs, 12 assumptions held · 3 didn't hold"));
   assert.ok(text.includes("Didn't hold:"));
   assert.ok(text.includes("- Assumes items is always a list, never null"));
   assert.ok(text.includes(
@@ -460,7 +460,7 @@ test("copy result for a fully held function is its summary sentence alone", () =
     name: "addDays", file: "src/dates.js", line: 2,
     held: [["Assumes a zero count returns the day", "addDays(4, 0)", "4"]], broke: [],
   });
-  assert.equal(copyResultText(fn), "addDays — tested against 1 inputs, 1 assumption held");
+  assert.equal(copyResultText(fn), "addDays: tested against 1 inputs, 1 assumption held");
 });
 
 test("applyFunctionResult swaps one entry and recomputes the totals as plain sums", () => {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BlindMerge — Live proof wall</title>
+  <title>BlindMerge: Live proof wall</title>
   <style>
     :root { color-scheme: light dark; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -35,7 +35,7 @@
 </head>
 <body>
   <header>
-    <p class="skeleton-label">Skeleton — live wall rendering, fed by the sandbox runner.</p>
+    <p class="skeleton-label">Skeleton: live wall rendering, fed by the sandbox runner.</p>
     <h1>The proof wall, running live rows.</h1>
     <p class="explainer">Each tile below is one input the sandbox runner actually ran: the input, what came back, and whether the assumption held. Tiles land one at a time as results arrive.</p>
   </header>
@@ -52,7 +52,7 @@
   </section>
 
   <footer>
-    <p>BlindMerge — tested against N inputs, X assumptions held. That count is the whole claim.</p>
+    <p>BlindMerge: tested against N inputs, X assumptions held. That count is the whole claim.</p>
   </footer>
 
   <script type="module">
@@ -112,7 +112,7 @@
             holder.innerHTML = renderRow(row);
             shells[idx].replaceWith(holder.firstChild);
             if (idx === result.rows.length - 1) {
-              summary.textContent = "BlindMerge — " + summaryLineForResults(results);
+              summary.textContent = "BlindMerge: " + summaryLineForResults(results);
             }
           }, 180 * step);
         });
@@ -131,7 +131,7 @@
         .then(function (res) { if (!res.ok) throw new Error("load failed"); return res.json(); })
         .then(function (results) { runWall(results); })
         .catch(function () {
-          summary.textContent = "The sample runner output could not be loaded — serve this folder over HTTP and try again.";
+          summary.textContent = "The sample runner output could not be loaded. Serve this folder over HTTP and try again.";
         })
         .finally(function () { runBtn.disabled = false; });
     });

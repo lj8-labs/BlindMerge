@@ -30,8 +30,8 @@ test("path classification sorts files into the D3 categories", () => {
   assert.equal(classifyPath(".git/config.js").category, "not source");
   assert.equal(classifyPath("dist/out.js").category, "generated/vendored");
   assert.equal(classifyPath("src/lib.min.js").category, "minified");
-  assert.equal(classifyPath("src/a.test.js").category, "test file — out of v1 scan scope");
-  assert.equal(classifyPath("__tests__/a.js").category, "test file — out of v1 scan scope");
+  assert.equal(classifyPath("src/a.test.js").category, "test file (out of v1 scan scope)");
+  assert.equal(classifyPath("__tests__/a.js").category, "test file (out of v1 scan scope)");
   assert.equal(classifyPath("src/a.ts").category, "not JavaScript");
   assert.equal(classifyPath("README.md").category, "not JavaScript");
 });
@@ -66,7 +66,7 @@ test("the fixture repo yields the functions a human would pick out", () => {
   assert.equal(result.skippedByCategory["dependency code"], 1);
   assert.equal(result.skippedByCategory["generated/vendored"], 1);
   assert.equal(result.skippedByCategory["minified"], 1);
-  assert.equal(result.skippedByCategory["test file — out of v1 scan scope"], 1);
+  assert.equal(result.skippedByCategory["test file (out of v1 scan scope)"], 1);
   assert.equal(result.skippedByCategory["not JavaScript"], 4);
   // The anonymous callback inside doubledList is counted, per D4.
   assert.ok(result.anonymousByFile["src/utils.js"] >= 1);

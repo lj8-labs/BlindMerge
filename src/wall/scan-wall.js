@@ -206,8 +206,8 @@ export function renderScanFunction(fn, options = {}) {
   return (
     `<details class="function ${status}" data-status="${status}"${open}>` +
     `<summary>` +
-    `<span class="fn-name">${escapeHtml(fn.name)}</span> ` +
-    `<span class="fn-line">— ${escapeHtml(copy.functionLine(fn))}</span> ` +
+    `<span class="fn-name">${escapeHtml(fn.name)}</span>` +
+    `<span class="fn-line">: ${escapeHtml(copy.functionLine(fn))}</span> ` +
     `<span class="fn-source">${escapeHtml(sourceRef(fn))}</span>` +
     `</summary>` +
     `<div class="wall" data-wall-for="${key}">${renderScanTiles(fn, options)}</div>` +

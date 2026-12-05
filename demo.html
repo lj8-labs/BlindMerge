@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BlindMerge — Demo proof wall</title>
+  <title>BlindMerge: Demo proof wall</title>
   <style>
     :root { color-scheme: light dark; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -35,9 +35,9 @@
 </head>
 <body>
   <header>
-    <p class="demo-label">Demo — pre-computed example, not the live engine.</p>
+    <p class="demo-label">Demo: pre-computed example, not the live engine.</p>
     <h1>Your AI wrote this. It looks right. It's wrong.</h1>
-    <p class="explainer">One AI-generated checkout function, its hidden assumptions listed as a proof wall. Run the wall and watch which assumptions hold — and which break, on exactly which input.</p>
+    <p class="explainer">One AI-generated checkout function, its hidden assumptions listed as a proof wall. Run the wall and watch which assumptions hold, and which break, on exactly which input.</p>
   </header>
 
   <section aria-labelledby="code-heading">
@@ -55,7 +55,7 @@
   </section>
 
   <section aria-labelledby="wall-heading">
-    <h2 id="wall-heading">The proof wall — 15 hidden assumptions</h2>
+    <h2 id="wall-heading">The proof wall: 15 hidden assumptions</h2>
     <div class="controls">
       <button type="button" id="play-btn">▶ Play demo</button>
       <button type="button" id="run-btn">Run the wall</button>
@@ -67,7 +67,7 @@
   </section>
 
   <footer>
-    <p>BlindMerge — tested against N inputs, X assumptions held. It never reports code as proven or correct.</p>
+    <p>BlindMerge: tested against N inputs, X assumptions held. It never reports code as proven or correct.</p>
   </footer>
 
   <script>
@@ -131,11 +131,11 @@
       { assumption: "Assumes quantities are never negative",
         input: "calculateTotal([{ price: 25, quantity: -2 }], 0)",
         before: "-50", after: "0", heldBefore: false,
-        why: "A returned item slipped into the basket gives a total of -50 — the shop owes the customer £50. With the guard, non-positive quantities are dropped: £0." },
+        why: "A returned item slipped into the basket gives a total of -50: the shop owes the customer £50. With the guard, non-positive quantities are dropped: £0." },
       { assumption: "Assumes the discount never exceeds 100%",
         input: "calculateTotal([{ price: 80, quantity: 1 }], 150)",
         before: "-40", after: "0", heldBefore: false,
-        why: "A stacked or mistyped 150% code makes the total -40 — again, the shop pays out. With the guard, the discount is clamped at 100%: £0." }
+        why: "A stacked or mistyped 150% code makes the total -40: again, the shop pays out. With the guard, the discount is clamped at 100%: £0." }
     ];
 
     var GUARD_LINE = "  items = (Array.isArray(items) ? items : []).filter(i => i && i.price >= 0 && i.quantity > 0); discountPercent = Math.min(100, Math.max(0, Number(discountPercent) || 0));\n";
@@ -185,7 +185,7 @@
           if (ok) held++;
           setTile(idx, ok ? "held" : "broke", guarded ? t.after : t.before, t.why);
           if (idx === TESTS.length - 1) {
-            summary.textContent = "BlindMerge — tested against " + TESTS.length +
+            summary.textContent = "BlindMerge: tested against " + TESTS.length +
               " inputs, " + held + " assumptions held.";
             if (!guarded) guardBtn.disabled = false;
             if (done) done();

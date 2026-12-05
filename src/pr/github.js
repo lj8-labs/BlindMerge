@@ -56,7 +56,7 @@ async function request(fetchImpl, token, method, path, body) {
     let detail = "";
     try {
       const data = await response.json();
-      if (data && data.message) detail = ` — ${data.message}`;
+      if (data && data.message) detail = `: ${data.message}`;
     } catch { /* a refusal without a body still reports its status */ }
     const hint = response.status === 401 || response.status === 403
       ? "the app token was refused; for a check run this usually means the app does not hold the checks permission at the level this call needs"
@@ -74,7 +74,7 @@ function context(options) {
   const allowed = options.allowRepo ?? DEMONSTRATION_REPO;
   if (repo !== allowed) {
     throw new Error(
-      `${repo} is outside the v1 scope — only ${allowed} gets BlindMerge checks and comments ` +
+      `${repo} is outside the v1 scope: only ${allowed} gets BlindMerge checks and comments ` +
       "in this sprint, and any other repo needs Lewie's approval first");
   }
   const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
@@ -182,7 +182,7 @@ export async function postCheckRun({ headSha, conclusion, output, detailsUrl }, 
           status: "completed",
           conclusion: "neutral",
           output: {
-            title: "BlindMerge — check run could not be completed as judged",
+            title: "BlindMerge: check run could not be completed as judged",
             summary: "The check run was created but completing it with the judged result failed, " +
               "so it has been closed as neutral rather than left in progress. " +
               "The summary comment on the pull request carries the run's result.",

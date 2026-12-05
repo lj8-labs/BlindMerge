@@ -85,7 +85,7 @@ export async function runPrCheck(prNumber, options = {}) {
     headSha: pr.headSha,
     wallRef: checkRun
       ? "the full per-input results are in the BlindMerge check run's detail on this PR's Checks tab"
-      : "the full per-input results are held with this run's record (the check run could not be posted — see the note below)",
+      : "the full per-input results are held with this run's record (the check run could not be posted; see the note below)",
     // The note the wallRef above points at: without it the
     // reference dangles, and the full-results statement has to
     // say where the results actually are in this path — in this
@@ -98,7 +98,7 @@ export async function runPrCheck(prNumber, options = {}) {
           ? "The full per-input results for this run are in the All results section above."
           : "No per-input results were produced in this run."),
   });
-  const signedBody = options.signature ? `${body}\n\n— ${options.signature}` : body;
+  const signedBody = options.signature ? `${body}\n\n${options.signature}` : body;
   let comment = null;
   let commentError = null;
   try {

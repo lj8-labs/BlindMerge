@@ -65,7 +65,7 @@ export function renderFunctionResult(result) {
     return (
       `<section class="function-result rejected">` +
       heading +
-      `<p class="rejection">Couldn't be tested — ${escapeHtml(result.rejectionReason)}</p>` +
+      `<p class="rejection">Couldn't be tested: ${escapeHtml(result.rejectionReason)}</p>` +
       `</section>`
     );
   }
@@ -73,7 +73,7 @@ export function renderFunctionResult(result) {
   return (
     `<section class="function-result">` +
     heading +
-    `<p class="summary">BlindMerge — ${escapeHtml(summaryLine(result.summary))}</p>` +
+    `<p class="summary">BlindMerge: ${escapeHtml(summaryLine(result.summary))}</p>` +
     `<div class="wall">${rows}</div>` +
     `</section>`
   );
@@ -85,7 +85,7 @@ export function renderWall(results) {
   const list = Array.isArray(results) ? results : [results];
   const tested = list.filter((result) => !result.rejected);
   const header = tested.length
-    ? `<p class="summary" role="status">BlindMerge — ${escapeHtml(summaryLineForResults(list))}</p>`
+    ? `<p class="summary" role="status">BlindMerge: ${escapeHtml(summaryLineForResults(list))}</p>`
     : `<p class="summary" role="status">Nothing was tested in this run.</p>`;
   return header + list.map(renderFunctionResult).join("");
 }

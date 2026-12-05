@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BlindMerge — Connect a repo</title>
+  <title>BlindMerge: Connect a repo</title>
   <style>
     :root { color-scheme: light dark; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -67,20 +67,20 @@
 <body>
   <header>
     <h1>Connect a repo</h1>
-    <p>BlindMerge reads your JavaScript, finds the pure functions, and tests what each one quietly assumes — empty lists, nulls, negative numbers, inputs it never expected.</p>
+    <p>BlindMerge reads your JavaScript, finds the pure functions, and tests what each one quietly assumes: empty lists, nulls, negative numbers, inputs it never expected.</p>
   </header>
 
   <main id="app">
     <section id="connect-view" aria-labelledby="connect-heading">
       <h2 id="connect-heading">What gets tested</h2>
       <ul>
-        <li>JavaScript pure functions — functions that take inputs and return a result.</li>
+        <li>JavaScript pure functions: functions that take inputs and return a result.</li>
         <li>Functions that touch the DOM, the network, files, randomness or the clock are skipped, with the reason shown.</li>
         <li>Other languages are not tested yet. Files in other languages are listed as skipped, not ignored.</li>
       </ul>
       <p><button type="button" class="primary" id="connect-btn">Connect with GitHub</button></p>
       <p class="note">Read-only access. BlindMerge never writes to your repo, never edits code, and never applies a fix.</p>
-      <p class="note">Your first scan is free and needs no signup. One repo is connected at a time — connecting a second repo replaces the first.</p>
+      <p class="note">Your first scan is free and needs no signup. One repo is connected at a time. Connecting a second repo replaces the first.</p>
       <div id="connect-status" role="status"></div>
     </section>
 
@@ -96,8 +96,8 @@
 
     <section id="scanning-view" aria-labelledby="scanning-heading" hidden>
       <h2 id="scanning-heading">Scanning</h2>
-      <p id="scan-phase">Your scan is queued. It will start automatically — you don't need to stay on this page.</p>
-      <p>Read-only. Nothing in your repo is being changed. You can leave this page — the scan keeps running and the wall will be here when you come back.</p>
+      <p id="scan-phase">Your scan is queued. It will start automatically. You don't need to stay on this page.</p>
+      <p>Read-only. Nothing in your repo is being changed. You can leave this page. The scan keeps running and the wall will be here when you come back.</p>
       <p class="note">Running for <span id="elapsed">0:00</span></p>
     </section>
 
@@ -134,7 +134,7 @@
   </main>
 
   <footer>
-    <p>BlindMerge — That's the whole promise.</p>
+    <p>BlindMerge: That's the whole promise.</p>
   </footer>
 
   <script type="module">

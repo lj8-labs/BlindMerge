@@ -153,7 +153,7 @@ export async function mintInstallationToken(options = {}) {
     jwt = createAppJwt(appId, privateKey, options.nowSeconds);
   } catch {
     throw new Error(
-      `The configured ${ENV_PRIVATE_KEY} could not sign the app token request — ` +
+      `The configured ${ENV_PRIVATE_KEY} could not sign the app token request: ` +
       "check it is the BlindMerge app's private key in PEM format.");
   }
 

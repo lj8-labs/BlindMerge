@@ -79,7 +79,7 @@ export function parseOwnInput(text) {
 // assumption, the exact input, what the function did, and the
 // suggested guard where the tile carries one.
 export function copyResultText(fn) {
-  const lines = [`${fn.name} — ${functionLine(fn)}`];
+  const lines = [`${fn.name}: ${functionLine(fn)}`];
   const broke = fn.rows.filter((row) => row.status === "broke");
   if (broke.length > 0) {
     lines.push("", "Didn't hold:");

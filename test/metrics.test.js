@@ -69,7 +69,7 @@ test("skip reasons bucket into the fixed vocabulary", () => {
   assert.equal(skipBucketFor("DOM access via document"), "dom");
   assert.equal(skipBucketFor("Network access via fetch"), "io");
   assert.equal(skipBucketFor("Mutates its input argument (items)"), "state");
-  assert.equal(skipBucketFor("can't test this yet — unsupported construct"), "unsupported");
+  assert.equal(skipBucketFor("can't test this yet: unsupported construct"), "unsupported");
 });
 
 // ---------------------------------------------------------------------------

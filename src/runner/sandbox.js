@@ -95,17 +95,17 @@ function rowFromOutcome(testCase, functionName, outcome) {
     input: formatCall(functionName, testCase.args || []),
   };
   if (outcome.kind === "timed-out") {
-    return { ...base, status: "broke", outcome: "timed-out", output: "timed out — stopped at the time limit" };
+    return { ...base, status: "broke", outcome: "timed-out", output: "timed out: stopped at the time limit" };
   }
   if (outcome.kind === "limit-exceeded") {
-    return { ...base, status: "broke", outcome: "limit-exceeded", output: "stopped — it passed the memory limit" };
+    return { ...base, status: "broke", outcome: "limit-exceeded", output: "stopped: it passed the memory limit" };
   }
   if (outcome.kind === "worker-error") {
-    return { ...base, status: "broke", outcome: "errored", output: `stopped — ${outcome.errorMessage}` };
+    return { ...base, status: "broke", outcome: "errored", output: `stopped: ${outcome.errorMessage}` };
   }
   const message = outcome.message;
   if (message.vmTimeout) {
-    return { ...base, status: "broke", outcome: "timed-out", output: "timed out — stopped at the time limit" };
+    return { ...base, status: "broke", outcome: "timed-out", output: "timed out: stopped at the time limit" };
   }
   if (message.threw) {
     return {

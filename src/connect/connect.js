@@ -39,7 +39,7 @@ function plainFailure(step, detail) {
     repo: null,
     headSha: null,
     step,
-    reason: `Could not connect: the ${step} step failed — ${detail}. ` +
+    reason: `Could not connect: the ${step} step failed: ${detail}. ` +
       "The repo is not connected and no scan can run against it.",
   };
 }
@@ -84,7 +84,7 @@ export async function connectRepo(repo, options = {}) {
   }
   if (repo !== allowed) {
     return plainFailure("identify the repo",
-      `${repo} is outside the v1 scope — only ${allowed} can be connected ` +
+      `${repo} is outside the v1 scope: only ${allowed} can be connected ` +
       "in this sprint, and any other repo needs Lewie's approval first");
   }
   if (!token) {

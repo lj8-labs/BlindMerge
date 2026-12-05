@@ -98,7 +98,7 @@ test("a function moved to another file with an unchanged definition is listed as
   const { info } = await checkPair(base, head);
   assert.equal(info.changed.length, 0);
   assert.deepEqual(info.notChanged, [
-    { name: "mover", file: "src/a.js", toFile: "src/b.js", reason: "moved — definition unchanged" },
+    { name: "mover", file: "src/a.js", toFile: "src/b.js", reason: "moved: definition unchanged" },
   ]);
 });
 
@@ -208,7 +208,7 @@ test("the comment carries the header, aggregate, per-function results, guards, n
   const { result } = await checkPair(BASE, HEAD_FAIL);
   const body = renderPrComment(result, { headSha: "headsha1" });
   assert.ok(body.includes(COMMENT_MARKER));
-  assert.ok(body.includes("## BlindMerge — PR check"));
+  assert.ok(body.includes("## BlindMerge: PR check"));
   assert.ok(body.includes("`headsha1`"));
   assert.ok(body.includes("Check conclusion: failure"));
   // M2 aggregate, M3 table + broke detail.
@@ -216,7 +216,7 @@ test("the comment carries the header, aggregate, per-function results, guards, n
   assert.ok(body.includes("| `firstItem` | `src/demo.js` |"));
   assert.ok(body.includes("firstItem(null)"));
   assert.ok(body.includes("Suggested guard:"));
-  assert.ok(body.includes("All results — every function, every assumption"));
+  assert.ok(body.includes("All results: every function, every assumption"));
   // M7 full-results reference and the standing disclaimer.
   assert.ok(body.includes("Full results:"));
   assert.ok(body.includes("BlindMerge never edits code."));
@@ -233,7 +233,7 @@ test("the comment for a partial check is labelled partial in its header (M6)", a
   }];
   const { result } = await checkPair(BASE, head, { maxFunctions: 1 });
   const body = renderPrComment(result, { headSha: "h" });
-  assert.ok(body.includes("## BlindMerge — PR check (partial)"));
+  assert.ok(body.includes("## BlindMerge: PR check (partial)"));
   assert.ok(body.includes("### Partial check"));
   assert.ok(body.includes("### Not checked in this PR"));
 });
@@ -242,13 +242,13 @@ test("check titles use the aggregate phrasing, or a plain no-verdict statement (
   const fail = (await checkPair(BASE, HEAD_FAIL)).result;
   // One phrasing of the broke count, not both: the summary line
   // already ends in "N broke" (card 47 §7.2 is either/or).
-  assert.match(checkTitle(fail), /^BlindMerge — tested against \d+ inputs, \d+ of \d+ assumptions held, \d+ broke$/);
+  assert.match(checkTitle(fail), /^BlindMerge: tested against \d+ inputs, \d+ of \d+ assumptions held, \d+ broke$/);
   assert.ok(!checkTitle(fail).includes("didn't hold"));
   const pass = (await checkPair(BASE, HEAD_PASS)).result;
-  assert.match(checkTitle(pass), /^BlindMerge — tested against \d+ inputs, \d+ assumptions held$/);
+  assert.match(checkTitle(pass), /^BlindMerge: tested against \d+ inputs, \d+ assumptions held$/);
   const none = (await checkPair(
     [{ path: "README.md", source: "# a\n" }], [{ path: "README.md", source: "# b\n" }])).result;
-  assert.equal(checkTitle(none), "BlindMerge — no testable functions changed in this PR");
+  assert.equal(checkTitle(none), "BlindMerge: no testable functions changed in this PR");
   const output = buildCheckOutput(fail, {});
   assert.ok(output.summary.length <= PAYLOAD_BUDGET);
   assert.ok(output.text.length <= PAYLOAD_BUDGET);
@@ -303,7 +303,7 @@ test("the comment budget holds at bound scale: 50 checked functions and a 600-en
     }
     const notChecked = Array.from({ length: notCheckedCount }, (_, i) => ({
       name: `unchecked${i}`, file: `src/other-${i}.js`, line: i + 1,
-      reason: "not checked — PR check bound reached", kind: "bound",
+      reason: "not checked: PR check bound reached", kind: "bound",
       detail: "a plain-language detail explaining why this particular function was not checked in this run",
     }));
     const totals = {
@@ -327,7 +327,7 @@ test("the comment budget holds at bound scale: 50 checked functions and a 600-en
     // The true totals survive every trim.
     assert.ok(body.includes(`Tested against ${result.totals.inputs} inputs across 50 changed functions`));
     assert.ok(body.includes(`${result.totals.assumptionsBroke} didn't hold`));
-    assert.ok(body.includes("## BlindMerge — PR check"));
+    assert.ok(body.includes("## BlindMerge: PR check"));
     if (notCheckedCount > 0) {
       assert.ok(body.includes("### Not checked in this PR"));
       assert.ok(body.includes(`${notCheckedCount} entries were not checked in total`));
@@ -420,7 +420,7 @@ test("the summary comment is created once and updated in place on a re-push (P12
     throw new Error(`unexpected ${url}`);
   });
   const options = { token: "t", fetchImpl, allowRepo: "lj8-labs/BlindMerge" };
-  const body = `${COMMENT_MARKER}\n## BlindMerge — PR check`;
+  const body = `${COMMENT_MARKER}\n## BlindMerge: PR check`;
   const first = await postOrUpdateSummaryComment(9, body, options);
   const second = await postOrUpdateSummaryComment(9, `${body}\nupdated`, options);
   assert.equal(first.action, "created");
@@ -509,7 +509,7 @@ test("end to end: FAIL, PASS and NO VERDICT runs post one check and one comment 
   assert.equal(state.checkRuns[0].conclusion, "failure");
   assert.equal(state.comments.length, 1);
   assert.ok(state.comments[0].body.includes("`head-fail`"));
-  assert.ok(state.comments[0].body.includes("— Builder agent"));
+  assert.ok(state.comments[0].body.includes("\n\nBuilder agent"));
 
   // Re-push: a new head SHA gets its own check run, and the same
   // comment is edited to describe it — never a second comment.

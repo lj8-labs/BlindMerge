@@ -121,7 +121,7 @@ export function findChangedFunctions({ baseFiles, headFiles, changedFiles }) {
       const same = candidates.find((c) => !matchedBase.has(c) && c.source === fn.source);
       if (same) {
         matchedBase.add(same);
-        continue; // definition unchanged — not a changed function
+        continue; // definition unchanged, not a changed function
       }
       const modified = candidates.find((c) => !matchedBase.has(c));
       if (modified) {
@@ -154,7 +154,7 @@ export function findChangedFunctions({ baseFiles, headFiles, changedFiles }) {
       consumedAdded.add(match);
       notChanged.push({
         name: candidate.name, file: candidate.file, toFile: match.file,
-        reason: "moved — definition unchanged",
+        reason: "moved: definition unchanged",
       });
     } else {
       notChanged.push({

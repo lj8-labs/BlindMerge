@@ -64,7 +64,7 @@ export function classifyPath(path) {
   if (/\.min\.js$/i.test(base)) return { inScope: false, category: "minified" };
   if (/\.test\.(?:js|mjs|cjs)$/i.test(base) || /\.spec\.(?:js|mjs|cjs)$/i.test(base) ||
       segments.includes("__tests__")) {
-    return { inScope: false, category: "test file — out of v1 scan scope" };
+    return { inScope: false, category: "test file (out of v1 scan scope)" };
   }
   if (!IN_SCOPE_EXTENSIONS.some((ext) => base.toLowerCase().endsWith(ext))) {
     return { inScope: false, category: "not JavaScript" };
@@ -1115,7 +1115,7 @@ function classifyFunction(source, view, candidate, bindings) {
   const result = extractAssumptions(extractorSource);
   if (!result.testable) {
     return { eligible: false,
-      reason: result.rejectionReason ?? "can't test this yet — unsupported construct" };
+      reason: result.rejectionReason ?? "can't test this yet: unsupported construct" };
   }
   return { eligible: true, reason: null };
 }
