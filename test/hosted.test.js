@@ -572,6 +572,17 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   // band is centred, so the whole eye fits the width there too.
   assert.ok(eye.includes("fitTargetNow"));
   assert.ok(eye.includes("fitW"));
+  // At the top of the page the eye shifts down so the whole iris clears
+  // the hero band's bottom edge instead of the band cutting the eye in
+  // half, and the shift eases back to nothing as the reveal band
+  // centres. It is scroll-driven from the band's measured centre and
+  // the hero's measured bottom edge, and it rides in the canvas
+  // transform the stylesheet centres the canvas with.
+  assert.ok(eye.includes("heroBottom"));
+  assert.ok(eye.includes("shiftTargetNow"));
+  assert.ok(eye.includes("shiftMaxPx"));
+  assert.ok(eye.includes("applyShift"));
+  assert.ok(eye.includes("calc(-50% + "));
   // The quiet-zone feather scales with the canvas height, so the band
   // line's quiet zone cannot blanket the whole fitted eye on a phone.
   assert.ok(eye.includes("this.feather"));
