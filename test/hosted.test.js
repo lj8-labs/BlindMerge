@@ -489,7 +489,7 @@ test("changelog page leads with what is next and traces every entry to a merged 
   ]) {
     assert.ok(html.includes(line), `changelog.html is missing the date group: ${line}`);
   }
-  for (const pr of [2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]) {
+  for (const pr of [2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]) {
     assert.ok(
       html.includes(`https://github.com/lj8-labs/BlindMerge/pull/${pr}`),
       `changelog.html is missing the link to PR #${pr}`,
