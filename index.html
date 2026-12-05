@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BlindMerge — Your AI wrote it. Did anyone check it?</title>
+  <title>BlindMerge: Your AI wrote it. Did anyone check it?</title>
   <style>
     :root { color-scheme: light dark; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -28,38 +28,38 @@
 <body>
   <header>
     <h1>Your AI wrote it. Did anyone check it?</h1>
-    <p class="explainer">Connect a repo and BlindMerge scans its JavaScript, finds the pure functions, and tests what each one quietly assumes — empty lists, nulls, negative numbers, inputs it never expected — until the weak spots show up on the wall, one by one.</p>
-    <p><a class="cta" href="/scan">Run your first scan — free, no signup</a></p>
-    <p class="note">Free: your first repo scan, no account needed. One connected repo, read-only — BlindMerge never writes to your repo.</p>
+    <p class="explainer">Connect a repo and BlindMerge scans its JavaScript, finds the pure functions, and tests what each one quietly assumes: empty lists, nulls, negative numbers, inputs it never expected, until the weak spots show up on the wall, one by one.</p>
+    <p><a class="cta" href="/scan">Run your first scan: free, no signup</a></p>
+    <p class="note">Free: your first repo scan, no account needed. One connected repo, read-only. BlindMerge never writes to your repo.</p>
   </header>
 
   <section aria-labelledby="how-heading">
     <h2 id="how-heading">How it works</h2>
     <ol>
-      <li><strong>Connect the repo.</strong> Connect one repo with GitHub. BlindMerge reads the code at a recorded commit — it never edits code, never applies a fix, and never writes to the repo.</li>
-      <li><strong>Watch the wall.</strong> BlindMerge walks the codebase, lists the testable pure functions it finds, and tests each one's assumptions against the inputs most likely to break them. Held assumptions stay green. Ones that did not hold flip red, with the exact input that broke them. Functions it cannot test are listed as skipped, with the reason — never silently dropped.</li>
-      <li><strong>See the count, then decide.</strong> Every scan ends in one sentence: tested against N inputs, X of Y assumptions held. Start with the red tiles — each one suggests a guard you can add yourself — then scan again and watch the count change.</li>
+      <li><strong>Connect the repo.</strong> Connect one repo with GitHub. BlindMerge reads the code at a recorded commit. It never edits code, never applies a fix, and never writes to the repo.</li>
+      <li><strong>Watch the wall.</strong> BlindMerge walks the codebase, lists the testable pure functions it finds, and tests each one's assumptions against the inputs most likely to break them. Held assumptions stay green. Ones that did not hold flip red, with the exact input that broke them. Functions it cannot test are listed as skipped, with the reason, never silently dropped.</li>
+      <li><strong>See the count, then decide.</strong> Every scan ends in one sentence: tested against N inputs, X of Y assumptions held. Start with the red tiles (each one suggests a guard you can add yourself), then scan again and watch the count change.</li>
     </ol>
   </section>
 
   <section aria-labelledby="example-heading">
     <h2 id="example-heading">What a result looks like</h2>
-    <p>calculateTotal — tested against 15 inputs, 12 assumptions held · 3 didn't hold</p>
+    <p>calculateTotal: tested against 15 inputs, 12 assumptions held · 3 didn't hold</p>
     <div class="tile">
       <span class="status">Didn't hold</span>
       <p><strong>Assumes items is always a list, never null</strong></p>
       <code>calculateTotal(null, 10)</code>
       <p>→ threw TypeError: items is not iterable</p>
     </div>
-    <p class="note">That is the whole result format: the function, the inputs that were run, and what actually happened on each one. No score, no badge — the count and the evidence.</p>
+    <p class="note">That is the whole result format: the function, the inputs that were run, and what actually happened on each one. No score, no badge: the count and the evidence.</p>
   </section>
 
   <section aria-labelledby="why-heading">
     <h2 id="why-heading">Why developers use it</h2>
     <h3>It finds the break you didn't know about.</h3>
-    <p>AI-written code reviews well and demos well — then meets an empty list in production. BlindMerge hunts the inputs your functions never planned for, across the whole repo, before your users do.</p>
+    <p>AI-written code reviews well and demos well, then meets an empty list in production. BlindMerge hunts the inputs your functions never planned for, across the whole repo, before your users do.</p>
     <h3>It's independent.</h3>
-    <p>The tool that wrote the code doesn't get to mark its own homework. BlindMerge doesn't ask anyone's opinion — it executes your functions against real inputs and shows you the outputs.</p>
+    <p>The tool that wrote the code doesn't get to mark its own homework. BlindMerge doesn't ask anyone's opinion. It executes your functions against real inputs and shows you the outputs.</p>
     <h3>The result is an artefact, not a vibe.</h3>
     <p>Every scan is a wall of input → output pairs you can re-run: which functions were tested, which were skipped and why, and exactly which inputs broke which assumptions. "Tested against 42 inputs, 39 assumptions held" beats "looks fine to me."</p>
     <h3>It is honest about what it didn't test.</h3>
@@ -68,19 +68,19 @@
 
   <section aria-labelledby="pr-heading">
     <h2 id="pr-heading">And on every pull request</h2>
-    <p>Once a repo is connected, BlindMerge checks the pure functions changed in each pull request and posts one check and one summary comment — edited in place on every push, never a new comment per push. The check title is the count: tested against N inputs, X of Y assumptions held. It never edits code, never applies a guard, and never approves or requests changes on a PR — it reports, and the count is the report.</p>
+    <p>Once a repo is connected, BlindMerge checks the pure functions changed in each pull request and posts one check and one summary comment, edited in place on every push, never a new comment per push. The check title is the count: tested against N inputs, X of Y assumptions held. It never edits code, never applies a guard, and never approves or requests changes on a PR. It reports, and the count is the report.</p>
   </section>
 
   <section aria-labelledby="free-heading">
-    <h2 id="free-heading">Free — the full first scan</h2>
+    <h2 id="free-heading">Free: the full first scan</h2>
     <ul>
       <li>Your first repo scan, end to end, with no signup.</li>
       <li>One connected repo at a time, scanned at a recorded commit.</li>
-      <li>The full wall: every tested function, every skipped function with its reason, and the count — tested against N inputs, X assumptions held.</li>
+      <li>The full wall: every tested function, every skipped function with its reason, and the count: tested against N inputs, X assumptions held.</li>
       <li>Scans walk at most 1,000 files and test at most 200 eligible functions, within a 10-minute limit. If a bound is reached, the scan is labelled partial and everything not scanned is listed by name.</li>
       <li>Read-only. BlindMerge never writes to your repo; its only writes anywhere are the check and the one summary comment on a pull request.</li>
     </ul>
-    <p>Free is the complete first scan, not a teaser. There is no paid tier yet — if one is ever added, it will be the workflow around the scan, never the scan itself rationed.</p>
+    <p>Free is the complete first scan, not a teaser. There is no paid tier yet. If one is ever added, it will be the workflow around the scan, never the scan itself rationed.</p>
   </section>
 
   <section aria-labelledby="faq-heading">
@@ -88,21 +88,21 @@
     <h3>What does BlindMerge actually test?</h3>
     <p>The assumptions your code makes without saying so: that a list is never empty, that a value is never null, that a number is never negative, that text is always plain ASCII, that inputs arrive in order. BlindMerge generates the inputs that stress each assumption, runs them, and shows you the real outputs.</p>
     <h3>Does a wall where everything held mean my code handles every input?</h3>
-    <p>No — and BlindMerge will never claim that. A held assumption means it survived every input in that run. The wall reports exactly what was run: how many inputs each function was tested against, and how many of its assumptions held. Inputs that weren't run say nothing, and the wall says so.</p>
+    <p>No. BlindMerge will never claim that. A held assumption means it survived every input in that run. The wall reports exactly what was run: how many inputs each function was tested against, and how many of its assumptions held. Inputs that weren't run say nothing, and the wall says so.</p>
     <h3>What kind of code can it scan?</h3>
-    <p>JavaScript pure functions — functions that take inputs and return a result, without touching the DOM, the network, files, randomness or the clock. Other languages, and functions that do I/O or render UI, are listed as skipped with the reason, not ignored and never guessed at.</p>
+    <p>JavaScript pure functions: functions that take inputs and return a result, without touching the DOM, the network, files, randomness or the clock. Other languages, and functions that do I/O or render UI, are listed as skipped with the reason, not ignored and never guessed at.</p>
     <h3>What do I do when a tile flips red?</h3>
-    <p>You get the exact input that broke the assumption and what the function actually did. Usually the fix is one guard line — each red tile suggests one. Add it yourself, scan again, and the tile only turns green when a re-run shows the assumption holding. BlindMerge never applies the guard for you.</p>
+    <p>You get the exact input that broke the assumption and what the function actually did. Usually the fix is one guard line: each red tile suggests one. Add it yourself, scan again, and the tile only turns green when a re-run shows the assumption holding. BlindMerge never applies the guard for you.</p>
     <h3>What happens with a big repo?</h3>
     <p>A scan walks at most 1,000 files and tests at most 200 eligible functions, in file order, within 10 minutes. If your repo is bigger, the scan finishes as a partial scan: the tested functions carry real results, and every function that wasn't scanned is listed by name with its reason. A partial scan is never presented as a complete one.</p>
     <h3>Why not just ask the AI to check its own code?</h3>
-    <p>Because it shares the blind spots that wrote the code. The assumptions an AI makes silently are the same ones it will silently make again when reviewing. BlindMerge doesn't ask for an opinion — it executes the function against real inputs and shows you what actually happened.</p>
+    <p>Because it shares the blind spots that wrote the code. The assumptions an AI makes silently are the same ones it will silently make again when reviewing. BlindMerge doesn't ask for an opinion. It executes the function against real inputs and shows you what actually happened.</p>
     <h3>Is my code written back to, or changed in any way?</h3>
-    <p>No. BlindMerge reads your repo at a recorded commit and writes nothing to it. On pull requests its only writes are one check result and one summary comment. Guards are suggested as text only — adding one is always your edit. Scan results are held in BlindMerge against the repo and commit they came from, so the wall for a scan can be opened again from the same connection. Your repo itself is never copied into BlindMerge as a place your code is edited or stored for editing.</p>
+    <p>No. BlindMerge reads your repo at a recorded commit and writes nothing to it. On pull requests its only writes are one check result and one summary comment. Guards are suggested as text only: adding one is always your edit. Scan results are held in BlindMerge against the repo and commit they came from, so the wall for a scan can be opened again from the same connection. Your repo itself is never copied into BlindMerge as a place your code is edited or stored for editing.</p>
   </section>
 
   <footer>
-    <p>BlindMerge — That's the whole promise.</p>
+    <p>BlindMerge: That's the whole promise.</p>
   </footer>
 </body>
 </html>

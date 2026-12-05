@@ -1,5 +1,5 @@
 {
-  "description": "BlindMerge \u2014 connect a repo and test what its JavaScript quietly assumes: tested against N inputs, X assumptions held.",
+  "description": "BlindMerge: connect a repo and test what its JavaScript quietly assumes: tested against N inputs, X assumptions held.",
   "engines": {
     "node": ">=18"
   },

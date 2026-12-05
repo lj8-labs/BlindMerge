@@ -56,9 +56,9 @@ export const OUTCOME = Object.freeze({
 // entry's `reason` is always one of these shapes; a plainer detail,
 // where one helps, travels separately as `detail`.
 export const NOT_CHECKED = Object.freeze({
-  bound: "not checked — PR check bound reached",
-  error: "not checked — the check could not run this function",
-  timedOut: "not checked — timed out in sandbox",
+  bound: "not checked: PR check bound reached",
+  error: "not checked: the check could not run this function",
+  timedOut: "not checked: timed out in sandbox",
 });
 
 function byFileThenLine(a, b) {
@@ -185,7 +185,7 @@ export async function checkChangedFunctions({ changed, notChanged = [], headFile
       notChecked.push({
         name: fn.name, file: fn.file, line: fn.line,
         reason: NOT_CHECKED.error, kind: "error",
-        detail: `execution stopped — ${err && err.message ? err.message : String(err)}`,
+        detail: `execution stopped: ${err && err.message ? err.message : String(err)}`,
       });
       continue;
     }
@@ -302,16 +302,16 @@ export async function checkChangedFunctions({ changed, notChanged = [], headFile
     outcome = OUTCOME.neutral;
     outcomeReason = ordered.length === 0 && notChanged.length === 0
       ? "no functions changed in this PR, so nothing was tested"
-      : "no changed function in this PR can be tested — each one is listed below with its reason, so nothing was tested";
+      : "no changed function in this PR can be tested. Each one is listed below with its reason, so nothing was tested";
   } else if (checked.length === 0) {
     outcome = OUTCOME.neutral;
-    outcomeReason = "the check could not run any changed function to completion — each one is listed below with its reason, so nothing was tested";
+    outcomeReason = "the check could not run any changed function to completion. Each one is listed below with its reason, so nothing was tested";
   } else if (partial) {
     outcome = OUTCOME.neutral;
     outcomeReason = "this check is partial: the PR check bound left some changed functions unexamined, listed below";
   } else if (eligibleErrored) {
     outcome = OUTCOME.neutral;
-    outcomeReason = "the check did not complete for every changed function — the ones it could not run are listed below";
+    outcomeReason = "the check did not complete for every changed function. The ones it could not run are listed below";
   } else {
     outcome = OUTCOME.success;
   }

@@ -871,7 +871,7 @@ export function generateBattery(source, options = {}) {
       standard.push({
         id: `${functionName}:standard:${descriptor.name}:${kind}`,
         assumption:
-          `Standard battery: a ${kind} value for ${descriptor.name} — ` +
+          `Standard battery: a ${kind} value for ${descriptor.name}, ` +
           `assumes the function handles it`,
         args,
         kind: "standard",
@@ -904,11 +904,11 @@ export function generateBattery(source, options = {}) {
 // wherever a proof is presented.
 export function batteryLine(battery) {
   if (!battery.testable) {
-    return `Input battery: no inputs — ${battery.rejectionReason}`;
+    return `Input battery: no inputs (${battery.rejectionReason})`;
   }
   const base = `Input battery: ${battery.total} inputs, cap ${battery.cap}`;
   return battery.truncated
-    ? `${base} — ${battery.generated - battery.total} held back by the cap`
+    ? `${base}, ${battery.generated - battery.total} held back by the cap`
     : base;
 }
 

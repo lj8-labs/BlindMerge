@@ -490,7 +490,7 @@ export async function scanFunction(fn, context, options = {}) {
   } catch (err) {
     return {
       notScanned: notScannedEntry(NOT_SCANNED.error,
-        `execution stopped — ${err && err.message ? err.message : String(err)}`),
+        `execution stopped: ${err && err.message ? err.message : String(err)}`),
     };
   }
   if (result.rejected) {
@@ -656,7 +656,7 @@ export async function scanTree(files, options = {}) {
     repo,
     sha,
     label: repo
-      ? (sha ? `${repo} @ ${sha}` : `${repo} (no recorded SHA — local tree)`)
+      ? (sha ? `${repo} @ ${sha}` : `${repo} (no recorded SHA, local tree)`)
       : "local tree (no recorded SHA)",
     state,
     complete: state === "complete" || state === "no testable functions found",

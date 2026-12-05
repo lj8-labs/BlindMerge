@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BlindMerge — Repo scan wall</title>
+  <title>BlindMerge: Repo scan wall</title>
   <style>
     :root { color-scheme: light dark; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -67,7 +67,7 @@
 </head>
 <body>
   <header>
-    <p class="skeleton-label">Repo scan wall — fed by the scan engine's real output.</p>
+    <p class="skeleton-label">Repo scan wall: fed by the scan engine's real output.</p>
     <h1>The proof wall for a whole repo.</h1>
     <p class="explainer">A completed scan, rendered live: every testable function in the repo, its assumptions as tiles flipping as results land, and the functions that were skipped or not yet tested listed with their reasons.</p>
   </header>
@@ -87,11 +87,11 @@
     <div id="chips-root"></div>
     <div id="wall-root"></div>
     <p class="visually-hidden" id="live-region" aria-live="polite"></p>
-    <p class="note">The scan comes from <code>src/wall/sample-scan.json</code> — real output of the scan engine (src/scan/) run over a small sample repo, with its full accounting. Serve this folder over HTTP (for example <code>npx serve .</code>) so the page can load that file.</p>
+    <p class="note">The scan comes from <code>src/wall/sample-scan.json</code>: real output of the scan engine (src/scan/) run over a small sample repo, with its full accounting. Serve this folder over HTTP (for example <code>npx serve .</code>) so the page can load that file.</p>
   </section>
 
   <footer>
-    <p>BlindMerge — tested against N inputs, X assumptions held. That count is the whole claim.</p>
+    <p>BlindMerge: tested against N inputs, X assumptions held. That count is the whole claim.</p>
   </footer>
 
   <script type="module">
@@ -166,7 +166,7 @@
           runWall();
         })
         .catch(function () {
-          root.innerHTML = "<p>The sample scan could not be loaded — serve this folder over HTTP and try again.</p>";
+          root.innerHTML = "<p>The sample scan could not be loaded. Serve this folder over HTTP and try again.</p>";
         })
         .finally(function () { runBtn.disabled = false; });
     });

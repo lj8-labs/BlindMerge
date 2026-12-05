@@ -51,21 +51,21 @@ const DISCLAIMER =
 // aggregate phrasing with N = 0 dressed up as a result.
 export function checkTitle(result) {
   if (result.outcome === "neutral") {
-    if (result.couldNotRun) return "BlindMerge — couldn't test this PR";
-    if (result.checked.length === 0) return "BlindMerge — no testable functions changed in this PR";
-    if (result.partial) return `BlindMerge — partial check: ${result.summaryLine.replace(/\.$/, "")}`;
-    return "BlindMerge — couldn't test every changed function in this PR";
+    if (result.couldNotRun) return "BlindMerge: couldn't test this PR";
+    if (result.checked.length === 0) return "BlindMerge: no testable functions changed in this PR";
+    if (result.partial) return `BlindMerge: partial check: ${result.summaryLine.replace(/\.$/, "")}`;
+    return "BlindMerge: couldn't test every changed function in this PR";
   }
   // The summary line already ends in "N broke" on a failure, so
   // the title does not append a second phrasing of the same count
   // (card 47 §7.2's pattern is one or the other, not both).
-  return `BlindMerge — ${result.summaryLine.replace(/\.$/, "")}`;
+  return `BlindMerge: ${result.summaryLine.replace(/\.$/, "")}`;
 }
 
 function outcomeHeading(result) {
   if (result.outcome === "failure") return "Some assumptions didn't hold in this run.";
   if (result.outcome === "success") return "Every assumption in this run held.";
-  return `No verdict — ${result.outcomeReason}.`;
+  return `No verdict: ${result.outcomeReason}.`;
 }
 
 function aggregateLine(result) {
@@ -99,7 +99,7 @@ function brokeBlocks(result, cap) {
       shown += 1;
       const guard = detail.guard ? `\n  Suggested guard: \`${detail.guard}\`` : "";
       blocks.push(
-        `- **\`${fn.name}\`** — \`${fn.file}\`\n` +
+        `- **\`${fn.name}\`** · \`${fn.file}\`\n` +
         `  **${detail.assumption}**\n` +
         `  Input: \`${detail.input}\` → ${detail.output}${guard}`);
     }
@@ -123,11 +123,11 @@ function allResultsSection(result, includeHeldDetail, maxRows = Infinity) {
       : fn.rows.filter((row) => row.status !== "held");
     totalRows += rows.length;
     if (shownRows >= maxRows && rows.length > 0) continue;
-    lines.push(`**\`${fn.name}\`** — \`${fn.file}\` — ${fn.summaryLine}`);
+    lines.push(`**\`${fn.name}\`** · \`${fn.file}\` · ${fn.summaryLine}`);
     for (const row of rows) {
       if (shownRows >= maxRows) break;
       shownRows += 1;
-      lines.push(`- ${row.status === "held" ? "Held" : "Didn't hold"}: ${row.assumption} — \`${row.input}\` → ${row.output}`);
+      lines.push(`- ${row.status === "held" ? "Held" : "Didn't hold"}: ${row.assumption} · \`${row.input}\` → ${row.output}`);
     }
   }
   if (lines.length === 0 && totalRows === 0) return null;
@@ -136,7 +136,7 @@ function allResultsSection(result, includeHeldDetail, maxRows = Infinity) {
       `The totals above are for the full run (${totalRows} result rows in total); the full results referenced below have all of them.`);
   }
   if (lines.length === 0) return null;
-  return `<details>\n<summary>All results — every function, every assumption</summary>\n\n` +
+  return `<details>\n<summary>All results: every function, every assumption</summary>\n\n` +
     `${lines.join("\n")}\n\n</details>`;
 }
 
@@ -145,8 +145,8 @@ function notCheckedSection(result, maxEntries = Infinity) {
   const shown = result.notChecked.slice(0, maxEntries);
   const lines = shown.map((entry) => {
     const moved = entry.toFile ? ` (to \`${entry.toFile}\`)` : "";
-    const detail = entry.detail ? ` — ${entry.detail}` : "";
-    return `- \`${entry.name}\` — \`${entry.file}\`${moved}: ${entry.reason}${detail}`;
+    const detail = entry.detail ? `, ${entry.detail}` : "";
+    return `- \`${entry.name}\` · \`${entry.file}\`${moved}: ${entry.reason}${detail}`;
   });
   if (result.notChecked.length > shown.length) {
     lines.push(`- … ${result.notChecked.length - shown.length} more entries trimmed to fit the comment size limit. ` +
@@ -180,7 +180,7 @@ export function renderPrComment(result, options = {}) {
   const extraNote = options.extraNote ?? null;
   const build = ({ brokeCap, includeHeldDetail, maxAllRows = Infinity, maxNotChecked = Infinity }) => {
     const parts = [
-      `${COMMENT_MARKER}\n## BlindMerge — PR check${result.partial ? " (partial)" : ""}`,
+      `${COMMENT_MARKER}\n## BlindMerge: PR check${result.partial ? " (partial)" : ""}`,
       `Head: \`${headSha}\` · Check conclusion: ${result.conclusion} (GitHub check vocabulary)\n\n${outcomeHeading(result)}`,
       aggregateLine(result),
     ];
@@ -189,7 +189,7 @@ export function renderPrComment(result, options = {}) {
     if (result.outcome === "success" && result.checked.length > 0) {
       parts.push("### Nothing broke in this run\n\n" +
         `Every assumption in the ${result.checked.length === 1 ? "changed function" : "changed functions"} held ` +
-        `across ${result.totals.inputs} inputs. That covers the inputs that were run — not every possible input.`);
+        `across ${result.totals.inputs} inputs. That covers the inputs that were run, not every possible input.`);
     } else if (broke) {
       parts.push(broke);
     }
@@ -254,9 +254,9 @@ export function buildCheckOutput(result, options = {}) {
     : `${aggregateLine(result)} ${DISCLAIMER}`;
   const lines = [aggregateLine(result), ""];
   for (const fn of result.checked) {
-    lines.push(`${fn.name} — ${fn.file} — ${fn.summaryLine}`);
+    lines.push(`${fn.name} · ${fn.file} · ${fn.summaryLine}`);
     for (const row of fn.rows) {
-      lines.push(`- ${row.status === "held" ? "Held" : "Didn't hold"}: ${row.assumption} — ${row.input} → ${row.output}`);
+      lines.push(`- ${row.status === "held" ? "Held" : "Didn't hold"}: ${row.assumption} · ${row.input} → ${row.output}`);
     }
     lines.push("");
   }

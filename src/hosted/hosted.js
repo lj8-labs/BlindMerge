@@ -207,14 +207,14 @@ export async function startHostedScan(request = {}, options = {}) {
   if (repo !== DEMONSTRATION_REPO) {
     return {
       started: false,
-      reason: `${repo} is outside the v1 scope — only ${DEMONSTRATION_REPO} can be ` +
+      reason: `${repo} is outside the v1 scope: only ${DEMONSTRATION_REPO} can be ` +
         "connected in this sprint, and any other repo needs Lewie's approval first",
     };
   }
   if (request.sha && !/^[0-9a-f]{7,40}$/i.test(String(request.sha))) {
     return {
       started: false,
-      reason: `${request.sha} does not look like a commit — a scan needs a commit ` +
+      reason: `${request.sha} does not look like a commit: a scan needs a commit ` +
         "SHA (7 to 40 hex characters). Nothing was scanned and nothing was changed.",
     };
   }
@@ -259,7 +259,7 @@ export async function startHostedScan(request = {}, options = {}) {
   if (!response.ok) {
     return {
       started: false,
-      reason: `The scan could not be started — GitHub replied with status ${response.status}. ` +
+      reason: `The scan could not be started: GitHub replied with status ${response.status}. ` +
         "Nothing was scanned and nothing was changed.",
     };
   }
@@ -324,7 +324,7 @@ export async function readHeldScan(repo, sha, options = {}) {
     return {
       found: false,
       scanId,
-      reason: `The held results could not be read — GitHub replied with status ${response.status}.`,
+      reason: `The held results could not be read: GitHub replied with status ${response.status}.`,
     };
   }
   let record;
@@ -343,7 +343,7 @@ export async function readHeldScan(repo, sha, options = {}) {
     return {
       found: false,
       scanId,
-      reason: "The held results could not be read — the held artefact for this scan " +
+      reason: "The held results could not be read: the held artefact for this scan " +
         "appears to be damaged. Nothing was changed.",
     };
   }

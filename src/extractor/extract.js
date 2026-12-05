@@ -1163,7 +1163,7 @@ const RULES = [
       if (!/Math\s*\.\s*floor\s*\(\s*\(\s*[A-Za-z_$][\w$]*\s*\+\s*[A-Za-z_$][\w$]*\s*\)\s*\/\s*2\s*\)/.test(ctx.body)) return [];
       if (!/sorted or not|any list/.test(ctx.docLower)) return [];
       return [
-        { inputClass: "assumes-sorted-input", construct: "a lo/hi/mid search loop", assumption: "Assumes the list is sorted, so halving the search range never walks past a present value — while the contract says any list works", breakingInput: "An unsorted list holding the target away from the halving path" },
+        { inputClass: "assumes-sorted-input", construct: "a lo/hi/mid search loop", assumption: "Assumes the list is sorted, so halving the search range never walks past a present value, while the contract says any list works", breakingInput: "An unsorted list holding the target away from the halving path" },
       ];
     },
   },

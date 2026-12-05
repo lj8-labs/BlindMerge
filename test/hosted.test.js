@@ -389,7 +389,7 @@ test("run-hosted-scan writes a results record for a real tree", async () => {
 test("landing page carries the approved wording and no pricing or signup machinery", () => {
   const html = readFileSync(join(repoRoot, "index.html"), "utf8");
   assert.ok(html.includes("Your AI wrote it. Did anyone check it?"));
-  assert.ok(html.includes("Run your first scan — free, no signup"));
+  assert.ok(html.includes("Run your first scan: free, no signup"));
   assert.ok(html.includes(PRIVACY_SENTENCE_A));
   assert.ok(!html.includes("Pricing"));
   assert.ok(!/notify me/i.test(html));
@@ -404,8 +404,8 @@ test("scan page carries the connect, queued and disconnect wording", () => {
     "Connect with GitHub",
     "Choose a repo to scan",
     "Scan this repo",
-    "Your scan is queued. It will start automatically — you don't need to stay on this page.",
-    "Read-only. Nothing in your repo is being changed. You can leave this page — the scan keeps running and the wall will be here when you come back.",
+    "Your scan is queued. It will start automatically. You don't need to stay on this page.",
+    "Read-only. Nothing in your repo is being changed. You can leave this page. The scan keeps running and the wall will be here when you come back.",
     "BlindMerge will stop checking PRs in this repo straight away.",
     "Keep connected",
     "Scan again",

@@ -34,13 +34,13 @@ export const DISCLAIMER =
 // when at least one red tile carries a suggested guard (see the
 // note at the top of this file).
 export const NEXT_STEP_WITH_GUARDS =
-  "Start with the red tiles. Most fixes are one guard line — each red tile " +
+  "Start with the red tiles. Most fixes are one guard line: each red tile " +
   "suggests one, and nothing is applied to your code unless you add it yourself.";
 
 // §6.4 — the follow-up line under a tile's suggested guard.
 export const GUARD_LABEL = "Suggested guard:";
 export const GUARD_FOLLOW_UP =
-  "Add it yourself, then scan again — this tile only turns green when a " +
+  "Add it yourself, then scan again. This tile only turns green when a " +
   "re-run shows the assumption holding.";
 
 // §5.5 — partial scan strings.
@@ -65,7 +65,7 @@ export const SKIP_REASONS = Object.freeze({
     "Skipped: uses randomness or the current time, so its results change between runs.",
   state:
     "Skipped: changes state outside itself, so it can't be tested on inputs alone.",
-  notJavaScript: "Skipped: not JavaScript — BlindMerge tests JavaScript only, for now.",
+  notJavaScript: "Skipped: not JavaScript. BlindMerge tests JavaScript only, for now.",
   unsupported:
     "Skipped: BlindMerge couldn't lift this function out to test it on its own yet.",
 });
@@ -114,12 +114,12 @@ export function summarySentence(scan) {
     : `${tested} ${plural(tested, "function", "functions")}`;
   if (assumptionsBroke > 0) {
     return (
-      `BlindMerge — tested against ${inputs} inputs across ${across}, ` +
+      `BlindMerge: tested against ${inputs} inputs across ${across}, ` +
       `${assumptionsHeld} of ${assumptionsTested} assumptions held, ${assumptionsBroke} broke.`
     );
   }
   return (
-    `BlindMerge — tested against ${inputs} inputs across ${across}, ` +
+    `BlindMerge: tested against ${inputs} inputs across ${across}, ` +
     `${assumptionsHeld} assumptions held.`
   );
 }
@@ -189,7 +189,7 @@ export function allHeldLead(scan) {
 export function allHeldFollowOn(scan) {
   return (
     "That means these functions survived this battery. It doesn't mean they " +
-    `handle every possible input — only the ${scan.totals.inputs} that were run. ` +
+    `handle every possible input, only the ${scan.totals.inputs} that were run. ` +
     "Add your own inputs on any function to push it harder."
   );
 }
@@ -204,7 +204,7 @@ export const ACTION_ADD_INPUT = "Add your own input";
 export const ACTION_RETEST = "Re-test this function";
 export const ACTION_COPY_RESULT = "Copy result";
 export const OWN_INPUT_RUN = "Run this input";
-export const OWN_INPUT_PLACEHOLDER = "Arguments as a JSON list — e.g. [null, 10]";
+export const OWN_INPUT_PLACEHOLDER = "Arguments as a JSON list, e.g. [null, 10]";
 export const OWN_INPUT_UNREADABLE =
   "That input couldn't be read as a JSON list of arguments. Nothing was run.";
 
@@ -213,7 +213,7 @@ export function partialExplanation(scan) {
   const { scanned, notScanned } = scan.counts;
   return (
     `Only the ${scanned} tested ${plural(scanned, "function has", "functions have")} ` +
-    `results. The other ${notScanned} are listed as not yet tested — this scan ` +
+    `results. The other ${notScanned} are listed as not yet tested. This scan ` +
     "says nothing about them."
   );
 }
@@ -224,13 +224,13 @@ export function noTestableHeading(scan) {
 }
 
 export const NO_TESTABLE_BODY =
-  "BlindMerge tests JavaScript pure functions — functions that take inputs and " +
+  "BlindMerge tests JavaScript pure functions: functions that take inputs and " +
   "return a result, without touching the DOM, the network, files, randomness " +
   "or the clock. This scan didn't find any that fit. That usually means one " +
   "of these:";
 
 export const NO_TESTABLE_REASONS = Object.freeze([
-  "The code is in another language — BlindMerge tests JavaScript only, for now.",
+  "The code is in another language. BlindMerge tests JavaScript only, for now.",
   "The functions mostly do I/O, render UI, or call services, rather than transforming inputs into a result.",
   "The logic lives inside classes, callbacks or framework hooks in a shape BlindMerge can't lift out and test yet.",
 ]);
@@ -239,13 +239,13 @@ export function noTestableSeenLine(scan) {
   return (
     `The scan walked ${scan.files.walked} files and found ` +
     `${scan.counts.discovered} ${plural(scan.counts.discovered, "function", "functions")}, ` +
-    "all skipped. Every skipped function and its reason is listed below — " +
-    "check the list if you expected something to be tested."
+    "all skipped. Every skipped function and its reason is listed below. " +
+    "Check the list if you expected something to be tested."
   );
 }
 
 // §6.1 / §9 — a scanned function's own row line, in the design's
-// format: "calculateTotal — tested against 15 inputs, 12
+// format: "calculateTotal: tested against 15 inputs, 12
 // assumptions held · 3 didn't hold".
 export function functionLine(fn) {
   const { inputs, assumptionsHeld, assumptionsBroke } = fn.summary;
