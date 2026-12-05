@@ -433,25 +433,22 @@
   .eye-backdrop ~ main .body-copy{text-shadow:0 2px 26px rgba(0,0,0,.95)}
   .eye-backdrop ~ main .wall-fn, .eye-backdrop ~ main .wall-count,
   .eye-backdrop ~ main .wall-note, .eye-backdrop ~ main .free-list li{text-shadow:0 2px 18px rgba(0,0,0,.95)}
-  /* Tint plates behind the open text blocks (the blocks that carry
-     data-quiet): a semi-transparent dark plate sits behind each one, so
-     the eye shows through calmed instead of competing with the words.
-     Lighter than the stats plate (.86): the eye stays visible through
-     it, just quieter. The plate is a pseudo-element bled a little past
-     the block's own box; the block gets its own stacking context so the
-     plate stays directly behind its text and above the backdrop. The
-     hero's text sits on one shared plate (.tint-hero), a tinted panel
-     behind the whole header block. The reveal band's line is
-     deliberately not plated: the band is the eye's showcase, and the
-     line keeps its quiet zone and shadow only. */
-  .tint-box{position:relative;z-index:0}
-  .tint-box::before{content:"";position:absolute;inset:-14px -18px;background:rgba(9,9,11,.55);border:1px solid rgba(31,31,35,.55);border-radius:16px;z-index:-1;pointer-events:none}
-  .tint-box.tint-hero::before{inset:-24px -28px;border-radius:20px}
+  /* Hero panel: the header block sits on ONE tinted panel that spans
+     the full width of the hero, with a visible border all the way
+     round. The tint is a single uniform background on the panel
+     itself, the same darkness behind the headline, the paragraph and
+     the empty space; nothing is fitted darker behind individual text
+     blocks, here or anywhere else on the page. At .55 the panel is
+     dark enough for the hero text to stand out strongly, while the
+     eye still shows through it, calmed. No other section carries a
+     plate: the rest of the page relies on the quiet zones and the
+     text shadows above, exactly as it did before the plates. The
+     reveal band below the hero is not panelled either: the band is
+     the eye's showcase, and its line keeps its quiet zone and shadow
+     only. */
+  .hero-panel{background:rgba(9,9,11,.55);border:1px solid rgba(63,63,70,.6);border-radius:20px;padding:46px 48px 42px}
   @media (max-width:900px){
-    /* The wrap's side padding drops to 20px at this width; keep the
-       plate bleed inside it so the plates never push the page sideways. */
-    .tint-box::before{inset:-12px -14px}
-    .tint-box.tint-hero::before{inset:-18px -14px}
+    .hero-panel{padding:30px 22px 26px;border-radius:16px}
   }
   /* Stats band: the big numbers sit on a translucent dark plate so the
      eye can pass behind the band without ever touching a glyph. */
