@@ -18,12 +18,12 @@
 
    Readability is protected two ways, and both are required:
    1. Surfaces cover the layer: opaque ones (wall tiles, cards, the
-      stats plate, the footer) completely, and the hero text sits on
-      one tinted panel (the .hero-panel rule in blackout.css) that
-      spans the full width of the header with a uniform tint, so the
-      eye shows through calmed behind the whole header block, evenly,
-      instead of competing with the words. No other open text block
-      carries a plate.
+      stats plate, the footer) completely, and the hero text sits
+      inside one tinted band (the .hero rule in blackout.css) that
+      spans the full width of the page, edge to edge, with a uniform
+      tint, so the eye shows through calmed behind the whole header,
+      evenly, instead of competing with the words. No other open text
+      block carries a plate.
    2. Open text blocks carry a data-quiet attribute. The renderer
       measures their live viewport rectangles and fades glyphs toward the
       page background within a feathered distance of any rectangle, iris

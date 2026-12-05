@@ -497,17 +497,18 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   assert.ok(html.includes("<h1 data-quiet>"));
   assert.ok(html.includes('class="wall-head" data-quiet'));
   assert.ok(html.includes('<div class="statsband">'));
-  // The hero text sits on ONE tinted panel that spans the full width
-  // of the header. No other open text block carries a plate: the
-  // per-block tint plates from PR #32 are gone, in the markup and in
-  // the stylesheet. The reveal band's line is not panelled either;
-  // the band stays the eye's showcase.
-  assert.ok(html.includes('<div class="hero-panel">'));
+  // The hero is ONE tinted band that spans the full width of the
+  // page: the tint lives on the hero section itself, not on a boxed
+  // panel inside the content column. No other open text block
+  // carries a plate: the per-block tint plates from PR #32 are gone,
+  // in the markup and in the stylesheet. The reveal band's line is
+  // not tinted either; that band stays the eye's showcase.
+  assert.ok(html.includes('<section class="hero">'));
+  assert.ok(!html.includes("hero-panel"),
+    "the hero must not go back to a boxed panel inside the content column");
   assert.ok(!html.includes("tint-box"),
     "no per-block tint plate classes may remain in the landing markup");
   assert.ok(html.includes('class="free-list" data-quiet'));
-  assert.ok(!html.includes("eye-line hero-panel") && !html.includes("hero-panel eye-line"),
-    "the eye line in the reveal band must not sit on the hero panel");
   // The eye line lives in the open reveal band between the hero and the
   // wall: one stretch of page where nothing covers the backdrop, so the
   // whole eye shows there. It no longer sits in the hero.
@@ -532,11 +533,17 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   assert.ok(css.includes(".statsband{"));
   assert.ok(css.includes("rgba(9,9,11,.86)"));
   assert.ok(css.includes(".eye-reveal{min-height:100vh"));
-  // The hero panel: one uniform tinted panel with a visible border,
-  // lighter than the stats plate so the eye reads through it. The
-  // per-block tint plates must not come back.
-  assert.ok(css.includes(".hero-panel{"));
+  // The hero band: one uniform tint on the hero section itself,
+  // running the full width of the page, with its border as the top
+  // and bottom edges of the band. Lighter than the stats plate so
+  // the eye reads through it. The boxed panel and the per-block
+  // tint plates must not come back.
+  assert.ok(css.includes(".hero{"));
   assert.ok(css.includes("background:rgba(9,9,11,.55)"));
+  assert.ok(css.includes("border-top:1px solid rgba(63,63,70,.6)"));
+  assert.ok(css.includes("border-bottom:1px solid rgba(63,63,70,.6)"));
+  assert.ok(!css.includes(".hero-panel"),
+    "the boxed hero panel rules must not remain in the stylesheet");
   assert.ok(!css.includes(".tint-box"),
     "the per-block tint plate rules must not remain in the stylesheet");
   const eye = readFileSync(join(repoRoot, "assets/eye.js"), "utf8");

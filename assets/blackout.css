@@ -32,7 +32,18 @@
   .page.on{display:block}
 
   /* ---------- hero ---------- */
-  .hero{padding:64px 0 0;text-align:left}
+  /* The hero is a full-width tinted band: the section itself carries
+     the tint, so it runs edge to edge across the whole page with no
+     side gaps, and its border reads as the top and bottom edges of
+     the band rather than a box drawn around the content column. The
+     text stays in its normal readable column (.wrap), padded inside
+     the band. The tint is a single uniform background, the same
+     darkness behind the headline, the paragraph and the empty space;
+     nothing is fitted darker behind individual text blocks, here or
+     anywhere else on the page. At .55 the band is dark enough for the
+     hero text to stand out strongly, while the eye still shows
+     through it, calmed. */
+  .hero{padding:64px 0 56px;text-align:left;background:rgba(9,9,11,.55);border-top:1px solid rgba(63,63,70,.6);border-bottom:1px solid rgba(63,63,70,.6)}
   .kicker{font-family:var(--mono);font-size:12.5px;letter-spacing:.18em;color:var(--faint);text-transform:uppercase;margin-bottom:26px}
   .kicker b{color:var(--red);font-weight:600}
   h1{font-size:76px;line-height:.98;letter-spacing:-.045em;font-weight:800;max-width:900px}
@@ -347,7 +358,7 @@
     .nav-links { display: none; }
     .gh { display: none; }
     h1 { font-size: 42px; }
-    .hero { padding-top: 44px; }
+    .hero { padding: 44px 0 40px; }
     /* The wall stays a wall on phones: three compact columns so the rows
        fill evenly (15 tiles make 5 full rows) instead of one long column
        of full-size tiles with a ragged bottom. Same content and order,
@@ -433,23 +444,12 @@
   .eye-backdrop ~ main .body-copy{text-shadow:0 2px 26px rgba(0,0,0,.95)}
   .eye-backdrop ~ main .wall-fn, .eye-backdrop ~ main .wall-count,
   .eye-backdrop ~ main .wall-note, .eye-backdrop ~ main .free-list li{text-shadow:0 2px 18px rgba(0,0,0,.95)}
-  /* Hero panel: the header block sits on ONE tinted panel that spans
-     the full width of the hero, with a visible border all the way
-     round. The tint is a single uniform background on the panel
-     itself, the same darkness behind the headline, the paragraph and
-     the empty space; nothing is fitted darker behind individual text
-     blocks, here or anywhere else on the page. At .55 the panel is
-     dark enough for the hero text to stand out strongly, while the
-     eye still shows through it, calmed. No other section carries a
-     plate: the rest of the page relies on the quiet zones and the
-     text shadows above, exactly as it did before the plates. The
-     reveal band below the hero is not panelled either: the band is
-     the eye's showcase, and its line keeps its quiet zone and shadow
-     only. */
-  .hero-panel{background:rgba(9,9,11,.55);border:1px solid rgba(63,63,70,.6);border-radius:20px;padding:46px 48px 42px}
-  @media (max-width:900px){
-    .hero-panel{padding:30px 22px 26px;border-radius:16px}
-  }
+  /* The hero band itself is the tinted surface (see the .hero rule
+     above): no section below it carries a plate. The rest of the page
+     relies on the quiet zones and the text shadows above, exactly as
+     it did before the plates. The reveal band below the hero is not
+     tinted either: the band is the eye's showcase, and its line keeps
+     its quiet zone and shadow only. */
   /* Stats band: the big numbers sit on a translucent dark plate so the
      eye can pass behind the band without ever touching a glyph. */
   .statsband{margin:26px 0 8px;background:rgba(9,9,11,.86);border:1px solid var(--line);border-radius:16px;padding:30px 34px 24px}
