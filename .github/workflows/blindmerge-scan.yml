@@ -4,13 +4,16 @@
 # the live scan workflow for the hosted free tier.
 #
 # Triggered by the hosted front door (api/scan.js) via
-# workflow_dispatch, carrying only {repo, sha, scan_id}: no
-# tokens, no code. Execution follows the hosting decision's
-# token-isolation layout:
+# workflow_dispatch, carrying only {repo, sha, scan_id,
+# installation_id}: no tokens, no code. Execution follows the
+# hosting decision's token-isolation layout:
 #
-#   fetch   - holds the read token, runs no scanned code: checks
-#             out the target repo at the exact commit and stores
-#             the snapshot as a run artefact.
+#   fetch   - holds the app identity, runs no scanned code:
+#             verifies the repo belongs to the named BlindMerge
+#             app installation, downloads that repo's snapshot
+#             at the exact commit under a token minted for that
+#             installation, and stores the snapshot as a run
+#             artefact.
 #   execute - checks out the engine from main with credentials
 #             NOT persisted, holds no secrets, downloads the
 #             snapshot, runs the scan, and publishes the results
@@ -23,10 +26,16 @@
 # That is the behaviour the approved §11 Option A sentence
 # describes.
 #
-# v1 boundary: only lj8-labs/BlindMerge may be scanned (the same
-# scope rule src/connect/connect.js enforces). The guard step
-# below fails any other dispatch rather than reading a repo the
-# v1 scope does not cover.
+# Installed-repo boundary (card 114, replacing the v1
+# single-repo guard): a dispatch may name any repo, but only
+# one the named installation can see. The fetch job enforces it
+# before any download (tools/fetch-target-snapshot.js): it
+# mints a token for the named installation from the app private
+# key held as an Actions secret on this repo, reads the
+# installation's repository list back from GitHub, and fails
+# the run in plain language when the repo is not in it. The key
+# reaches only the fetch job; the execute job's environment
+# stays secret-free, as before.
 
 name: BlindMerge scan
 
@@ -34,15 +43,17 @@ on:
   workflow_dispatch:
     inputs:
       repo:
-        description: "Repo to scan (owner/name) — v1 boundary: lj8-labs/BlindMerge only"
+        description: "Repo to scan (owner/name); must belong to the named installation"
         required: true
-        default: "lj8-labs/BlindMerge"
       sha:
         description: "Commit to scan; empty means the repo's default-branch HEAD"
         required: false
         default: ""
       scan_id:
         description: "Scan ID derived from repo + commit by the dispatcher"
+        required: true
+      installation_id:
+        description: "BlindMerge app installation the repo belongs to"
         required: true
 
 permissions:
@@ -56,24 +67,24 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     outputs:
-      sha: ${{ steps.resolve.outputs.sha }}
+      sha: ${{ steps.fetch.outputs.sha }}
     steps:
-      - name: Enforce the v1 boundary
-        run: |
-          if [ "${{ inputs.repo }}" != "lj8-labs/BlindMerge" ]; then
-            echo "Refused: ${{ inputs.repo }} is outside the v1 scope — only lj8-labs/BlindMerge can be connected in this sprint."
-            exit 1
-          fi
-      - name: Check out the target repo at the scan commit
+      - name: Check out the engine from main (credentials not persisted)
         uses: actions/checkout@v4
         with:
-          repository: ${{ inputs.repo }}
-          ref: ${{ inputs.sha }}
-          path: target
+          ref: main
+          path: engine
           persist-credentials: false
-      - name: Resolve the exact commit
-        id: resolve
-        run: echo "sha=$(git -C target rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Verify the installation covers this repo and fetch its snapshot
+        id: fetch
+        env:
+          BLINDMERGE_APP_PRIVATE_KEY: ${{ secrets.BLINDMERGE_APP_PRIVATE_KEY }}
+        run: >
+          node engine/tools/fetch-target-snapshot.js
+          --repo "${{ inputs.repo }}"
+          --sha "${{ inputs.sha }}"
+          --installation "${{ inputs.installation_id }}"
+          --out target
       - name: Store the snapshot for the execute job
         uses: actions/upload-artifact@v4
         with:

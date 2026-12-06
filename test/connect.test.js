@@ -53,8 +53,7 @@ function fakeFetch({ failAt = null, sha = "abc123" } = {}) {
   return impl;
 }
 
-test("connect records the repo and the HEAD SHA it will scan", async () => {
-  disconnect();
+test("connect records the repo and the HEAD SHA it will scan", async () => {  disconnect();
   const fetchImpl = fakeFetch();
   const result = await connectRepo(DEMONSTRATION_REPO, { token: "test-token", fetchImpl });
   assert.equal(result.connected, true);
@@ -145,4 +144,61 @@ test("a truncated tree response fails plainly instead of scanning a partial tree
   assert.equal(tree.ok, false);
   assert.match(tree.reason, /truncated/);
   disconnect();
+});
+
+// ---------------------------------------------------------------------------
+// Card 114: the installed-repo check
+// ---------------------------------------------------------------------------
+
+// A fake fetch for an arbitrary repo, in the same shape as
+// fakeFetch above but keyed to the named repo.
+function fakeFetchFor(repo, { sha = "def456" } = {}) {
+  const calls = [];
+  const impl = async (url, options) => {
+    calls.push({ url, method: options.method });
+    const fail = (status) => ({ ok: false, status, json: async () => ({}) });
+    if (url.endsWith(`/repos/${repo}`)) {
+      return { ok: true, status: 200, json: async () => ({ default_branch: "main" }) };
+    }
+    if (url.includes("/commits/")) {
+      return { ok: true, status: 200, json: async () => ({ sha }) };
+    }
+    if (url.includes("/git/trees/")) {
+      return { ok: true, status: 200, json: async () => ({
+        tree: [{ type: "blob", path: "src/a.js", sha: "blob1" }],
+      }) };
+    }
+    if (url.includes("/contents/")) {
+      return { ok: true, status: 200, json: async () => ({ content: "x" }) };
+    }
+    return fail(404);
+  };
+  impl.calls = calls;
+  return impl;
+}
+
+test("a repo in the installation's list connects through the installed-repo check", async () => {
+  disconnect();
+  const fetchImpl = fakeFetchFor("octo/widgets");
+  const result = await connectRepo("octo/widgets", {
+    token: "installation-token", fetchImpl,
+    installedRepos: ["octo/widgets", "octo/other"],
+  });
+  assert.equal(result.connected, true);
+  assert.equal(result.repo, "octo/widgets");
+  assert.equal(result.headSha, "def456");
+  disconnect();
+});
+
+test("a repo outside the installation's list is refused before any request", async () => {
+  disconnect();
+  const fetchImpl = fakeFetchFor("octo/secret");
+  const result = await connectRepo("octo/secret", {
+    token: "installation-token", fetchImpl,
+    installedRepos: ["octo/widgets"],
+  });
+  assert.equal(result.connected, false);
+  assert.match(result.reason, /not one of the repos BlindMerge is installed on/);
+  assert.equal(fetchImpl.calls.length, 0);
+  assert.equal(getConnection(), null);
 });
