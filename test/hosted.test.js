@@ -585,7 +585,7 @@ test("Blackout pages share the design system, favicon and site navigation", () =
     assert.ok(html.includes('<link rel="icon" type="image/x-icon" href="/assets/favicon.ico" />'), `${page} is missing the ICO favicon`);
     assert.ok(html.includes('<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png" />'), `${page} is missing the 32px favicon`);
     assert.ok(html.includes('<link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png" />'), `${page} is missing the 16px favicon`);
-    assert.ok(html.includes('class="brand-mark" src="/assets/blindmerge-eye-small-32.png"'), `${page} is missing the eye brand mark`);
+    assert.ok(html.includes('class="brand-mark" src="/assets/blindmerge-eye-transparent-web-256.png"'), `${page} is missing the eye brand mark`);
     assert.ok(!html.includes("blindmerge-mark"), `${page} still uses the retired tile mark`);
     assert.ok(!html.includes("Verify Lab"), `${page} still mentions Verify Lab`);
     assert.ok(!html.includes("Diff Proof"), `${page} still mentions Diff Proof`);
@@ -600,7 +600,7 @@ test("Blackout pages share the design system, favicon and site navigation", () =
     assert.ok(!html.includes('href="https://github.com/lj8-labs"'), `${page} still links to the GitHub org`);
     assert.ok(!html.includes('href="https://github.com/lj8-labs/BlindMerge/pulls"'), `${page} still links to the pull requests list`);
   }
-  for (const asset of ["assets/favicon.ico", "assets/favicon-32.png", "assets/favicon-16.png", "assets/blindmerge-eye-small-32.png", "assets/blindmerge-eye-256.png"]) {
+  for (const asset of ["assets/favicon.ico", "assets/favicon-32.png", "assets/favicon-16.png", "assets/blindmerge-eye-transparent-web-256.png", "assets/blindmerge-eye-256.png"]) {
     assert.ok(existsSync(join(repoRoot, asset)), `${asset} is missing`);
   }
   const css = readFileSync(join(repoRoot, "assets/blackout.css"), "utf8");

@@ -16,8 +16,8 @@
   nav{position:sticky;top:0;z-index:50;background:rgba(6,6,7,.88);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
   .nav-in{max-width:1200px;margin:0 auto;padding:0 32px;height:68px;display:flex;align-items:center;gap:36px}
   .brand{display:flex;align-items:center;gap:13px;font-weight:800;font-size:21px;letter-spacing:-.03em}
-  .brand-mark{width:26px;height:26px;display:block;flex:none}
-  .foot-brand .brand-mark{width:24px;height:24px}
+  .brand-mark{width:32px;height:32px;display:block;flex:none}
+  .foot-brand .brand-mark{width:30px;height:30px}
   .nav-links{display:flex;gap:28px;margin-left:12px}
   .nav-links a{font-size:14.5px;color:var(--muted);font-weight:550;padding:6px 2px;border-bottom:2px solid transparent;cursor:pointer}
   .nav-links a:hover{color:var(--text)}
