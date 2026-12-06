@@ -1,4 +1,4 @@
-// Repo connect tests (card 49). Run with: npm test
+// Repo connect tests. Run with: npm test
 //
 // Covers the §2 acceptance behaviour with an injected fetch — no
 // network: connect records the repo and its HEAD SHA (C1), all three
@@ -147,7 +147,7 @@ test("a truncated tree response fails plainly instead of scanning a partial tree
 });
 
 // ---------------------------------------------------------------------------
-// Card 114: the installed-repo check
+// The installed-repo check
 // ---------------------------------------------------------------------------
 
 // A fake fetch for an arbitrary repo, in the same shape as

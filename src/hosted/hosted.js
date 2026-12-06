@@ -1,6 +1,6 @@
-// Hosted free-tier path for BlindMerge (card 37).
+// Hosted path for BlindMerge.
 //
-// The shape (hosting decided by Lewie, 1 Dec): the front door is a
+// The shape: the front door is a
 // static site on Vercel connected to this repo; scans execute on
 // GitHub Actions runners; the browser never holds a token and never
 // executes scanned code. This module is the testable core the thin
@@ -9,8 +9,8 @@
 //   - connect: a repo is connected server-side under the
 //     BlindMerge GitHub App's identity: a short-lived
 //     installation token minted per use from the app's private
-//     key (src/hosted/app-token.js, card 80), the functions hold
-//     no standing token. Since card 114 the installation is the
+//     key (src/hosted/app-token.js), the functions hold
+//     no standing token. The installation is the
 //     visitor's own: they install the app on their account or
 //     org, and connect lists the repos of THEIR installation
 //     (src/hosted/installation.js). Our own repo connects
@@ -32,7 +32,7 @@
 //     tools/run-hosted-scan.js).
 //   - wall: the results file is read back from the artefact store.
 //
-// §11 Option A — the privacy sentence Lewie approved — says scan
+// The privacy sentence says scan
 // results are held in BlindMerge against the repo and commit they
 // came from, so the wall for a scan can be opened again from the
 // same connection. The mechanism that makes that sentence true is
@@ -66,9 +66,8 @@ export const SCAN_WORKFLOW_FILE = "blindmerge-scan.yml";
 export const RESULTS_FILENAME = "scan-results.json";
 const API_BASE = "https://api.github.com";
 
-// §11 Option A, verbatim from the approved wording pack (§11 of
-// ~/workspace/blindmerge/launch/exact-wording-approval-pack.md).
-// The FAQ on the landing page renders this same string.
+// The privacy sentence, verbatim from the approved wording
+// pack (§11). The FAQ page renders this same string.
 export const PRIVACY_SENTENCE_A =
   "Scan results are held in BlindMerge against the repo and commit they came from, " +
   "so the wall for a scan can be opened again from the same connection. " +
@@ -93,8 +92,8 @@ export function artefactNameFor(scanId) {
 // it so a reader can verify the file it opened is the wall it asked
 // for, not merely a file with a matching name.
 //
-// The record also carries the scan's launch-readiness metrics
-// (card 63, C-B4): a counts-only summary derived by
+// The record also carries the scan's launch-readiness metrics:
+// a counts-only summary derived by
 // src/hosted/metrics.js, plus the runner's start stamp when the
 // caller supplies one, so the time to this completed scan is
 // arithmetic on the record itself. The metrics ride inside the
@@ -134,10 +133,10 @@ export function resultsRecord(scan, completedAt, options = {}) {
 // Production calls pass neither and mint. When the app identity
 // is not configured, this returns { token: null, reason } with
 // the plain-language not-configured state — there is no
-// fallback to any other identity, by design (card 80).
+// fallback to any other identity, by design.
 //
-// Which installation the token is FOR depends on the call
-// (card 114): options.installationId names the visitor's
+// Which installation the token is FOR depends on the call:
+// options.installationId names the visitor's
 // installation and is used for that visitor's repo reads. The
 // service calls (the workflow dispatch and the artefact store,
 // which both live in SERVICE_REPO) resolve through
@@ -190,7 +189,7 @@ export function hostedErrorReason(err) {
     "Nothing was scanned and nothing was changed.";
 }
 
-// Scans started, counted at the dispatch source (card 63): every
+// Scans started, counted at the dispatch source: every
 // successful startHostedScan dispatch creates exactly one run of
 // the scan workflow, so the workflow-runs total is the started
 // count. Caveat for whoever reads the number: a manual re-run of
@@ -232,8 +231,8 @@ async function getJson(fetchImpl, token, url) {
 
 // Connect under the hosted identity. Two shapes:
 //
-//   hostedConnect({ installationId }): the visitor path
-//   (card 114): the installation is the visitor's own. A token
+//   hostedConnect({ installationId }): the visitor path:
+//   the installation is the visitor's own. A token
 //   is minted for THAT installation and its repository list is
 //   read back from GitHub; the result carries the list, which
 //   is what the scan page's repo picker renders. The visitor
@@ -270,14 +269,13 @@ export async function hostedConnect(request = {}, options = {}) {
 // ---------------------------------------------------------------------------
 
 // Validate and dispatch a scan. The repo must belong to the
-// connection's installation (the installed-repo check, card
-// 114): with an installation named in the request, that is the
+// connection's installation (the installed-repo check): with an installation named in the request, that is the
 // visitor's installation and its repository list is read back
 // from GitHub before anything is dispatched; with none named,
 // the only repo in scope is our own, under the service
 // installation it has always used. Anything else is refused in
 // plain language before any dispatch. No caller identity is
-// accepted or required: the free tier has no signup to check
+// accepted or required: there is no signup to check
 // against.
 export async function startHostedScan(request = {}, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
@@ -375,7 +373,7 @@ export async function startHostedScan(request = {}, options = {}) {
   // A wall already held for this repo and commit is the finished
   // scan: serve it instead of dispatching the same scan again.
   // The check costs one artefact lookup and saves a whole
-  // Actions run (minutes are the free tier's scarce resource),
+  // Actions run (minutes are the scarce resource),
   // and the caller's first status poll finds the wall complete.
   // alreadyHeld says plainly that nothing new was dispatched.
   const held = await readHeldScan(repo, sha, { ...options, token: serviceToken, fetchImpl });

@@ -1,10 +1,10 @@
-// Launch-readiness metrics tests (card 63, C-B4). Run with: npm test
+// Launch-readiness metrics tests. Run with: npm test
 //
 // Covers the counts-only contract: a real scan's metrics summary
 // carries only numbers, fixed-vocabulary keys and timestamps (no
 // function names, file paths, inputs or free-text reasons — an
 // ineligible reason embedding a caller's identifier is bucketed,
-// never copied); the C-B4 aggregates (started/completed, time to
+// never copied); the aggregates (started/completed, time to
 // first completed scan, broke rate, skipped-by-reason, partial
 // rate, guard copy stated as not observable); the metrics riding
 // inside the held results record; the started count read at the
@@ -129,7 +129,7 @@ test("an ineligible reason embedding an identifier is bucketed, not copied", () 
 });
 
 // ---------------------------------------------------------------------------
-// The held record carries the metrics (card 37 shape, extended)
+// The held record carries the metrics (the hosted record shape, extended)
 // ---------------------------------------------------------------------------
 
 test("results record carries metrics and derives duration from its stamps", () => {
@@ -156,7 +156,7 @@ test("started scans are counted from the scan workflow's runs", async () => {
 });
 
 test("started count is null with no identity configured", async () => {
-  // Since card 80 the hosted identity is the BlindMerge GitHub
+  // The hosted identity is the BlindMerge GitHub
   // App: with no app private key configured, no token can be
   // minted, no call is made, and the count is null — never a
   // guess, and never a fallback to a standing token.
@@ -170,14 +170,14 @@ test("started count is null with no identity configured", async () => {
 });
 
 // ---------------------------------------------------------------------------
-// Aggregate readout: every C-B4 rate, with its denominator
+// Aggregate readout: every rate, with its denominator
 // ---------------------------------------------------------------------------
 
 function record(scan, completedAt, timing) {
   return resultsRecord(scan, completedAt, timing);
 }
 
-test("aggregate reports the C-B4 rates over held records", () => {
+test("aggregate reports the rates over held records", () => {
   const records = [
     record(syntheticScan(), "2026-12-03T00:01:00.000Z", { durationMs: 30000 }),
     record(syntheticScan({

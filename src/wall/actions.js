@@ -1,5 +1,5 @@
-// Per-function actions for the scan results wall (card 56,
-// design §6.7).
+// Per-function actions for the scan results wall
+// (design §6.7).
 //
 // The wall itself (scan-wall.js) only renders; this module is the
 // engine wiring behind its three per-function actions:

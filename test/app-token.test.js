@@ -1,4 +1,4 @@
-// GitHub App token-minting tests (card 80). Run with: npm test
+// GitHub App token-minting tests. Run with: npm test
 //
 // Covers the BlindMerge app identity the hosted functions now
 // use: the env-var contract (App ID / installation ID defaults,

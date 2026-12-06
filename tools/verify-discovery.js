@@ -4,7 +4,7 @@
 //   node tools/verify-discovery.js <corpus-version-dir>
 //
 // <corpus-version-dir> holds expected-discovery.json and the package
-// folders it names (for example ~/workspace/blindmerge/scan-corpus/v1).
+// folders it names (for example a scan-corpus/v1 directory).
 // The corpus root for paths in the ground truth is that directory:
 // each entry's file is "<package>/src/..." relative to it.
 //

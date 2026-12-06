@@ -1,6 +1,6 @@
 // Input battery tests. Run with: npm test
 //
-// Every behaviour in card 35's done criteria has a test here: every
+// Every behaviour in the done criteria has a test here: every
 // assumption the extractor can emit has at least one targeted input
 // designed to break it (checked per fixture, and as a whole against
 // the extractor's own class list), the standard battery is applied

@@ -1,6 +1,6 @@
 // Runner and wall tests. Run with: npm test
 //
-// Every behaviour in card 33's done criteria has a test here: sandbox
+// Every behaviour in the done criteria has a test here: sandbox
 // execution, isolation, hard time and memory limits landing as failed
 // rows, plain-language rejection of non-pure functions, the live wall
 // rows, and the permitted summary phrasing only.

@@ -1,10 +1,9 @@
-// Copy for the repo-scan results wall (card 52).
+// Copy for the repo-scan results wall.
 //
 // Every user-facing string the scan wall renders lives in this one
 // module, so a wording pass touches one file. The strings are the
-// [COPY] / [PATTERN] strings from Design & Growth's repo-scan flow
-// draft (card 47, ~/workspace/blindmerge/design/repo-scan-flow-and-copy.md
-// §§5–6 and §8), with the bracketed values substituted at runtime.
+// [COPY] / [PATTERN] strings from the repo-scan flow draft
+// (§§5–6 and §8), with the bracketed values substituted at runtime.
 //
 // Language rule (acceptance criteria §1.4): the wall reports counts
 // and nothing else. The only summary claim is the count sentence —
@@ -14,7 +13,7 @@
 // rule bans appear nowhere in this file.
 //
 // Two fields the design's tile anatomy names are not in the scan
-// result the engine produces (card 50): a per-tile "why it matters"
+// result the engine produces: a per-tile "why it matters"
 // sentence and a suggested guard. The renderer shows both when a
 // tile carries them and omits them when it does not — nothing here
 // invents either one. The next-step line below is therefore only
@@ -173,7 +172,7 @@ export function failuresLead(scan) {
 // shipped (PR #9), because it invites the §6.7 per-function
 // actions and those did not exist yet; shipping the invitation
 // first would have promised functionality that was not there. The
-// §6.7 actions have now landed (card 56, src/wall/actions.js), so
+// §6.7 actions have now landed (src/wall/actions.js), so
 // the sentence is restored and the invitation is true. The
 // mandatory caution — the part §5.4 exists for — is unchanged.
 export function allHeldLead(scan) {

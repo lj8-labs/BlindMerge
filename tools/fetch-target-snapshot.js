@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Fetch the snapshot of the repo a hosted scan will run on
-// (card 114). Runs in the scan workflow's fetch job, which runs
+// Fetch the snapshot of the repo a hosted scan will run on.
+// Runs in the scan workflow's fetch job, which runs
 // no scanned code.
 //
 //   BLINDMERGE_APP_PRIVATE_KEY=<app private key> \

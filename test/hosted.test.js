@@ -1,4 +1,4 @@
-// Hosted free-tier tests (card 37). Run with: npm test
+// Hosted tests. Run with: npm test
 //
 // Covers the hosted path's contract with injected fakes — no
 // network: the no-signup scan dispatch (only the v1 boundary
@@ -187,8 +187,8 @@ test("start refuses a caller-supplied sha that is not a commit SHA before any re
   assert.equal(fetchImpl.calls.length, 0);
 });
 
-test("start uses one hosted identity for HEAD resolution and dispatch (card 80)", async () => {
-  // Since card 80 there is a single identity — a short-lived
+test("start uses one hosted identity for HEAD resolution and dispatch", async () => {
+  // There is a single identity — a short-lived
   // installation token minted from the BlindMerge GitHub App —
   // where the earlier split (a read token for connect, a
   // separate dispatch token) used to be. One resolution serves
@@ -215,7 +215,7 @@ test("start uses one hosted identity for HEAD resolution and dispatch (card 80)"
 });
 
 // ---------------------------------------------------------------------------
-// Card 80: the hosted functions mint from the BlindMerge app
+// The hosted functions mint from the BlindMerge app
 // ---------------------------------------------------------------------------
 
 // A throwaway keypair for the minting path, generated inside
@@ -459,7 +459,7 @@ test("run-hosted-scan writes a results record for a real tree", async () => {
   assert.equal(record.scanId, scanIdFor(DEMONSTRATION_REPO, SHA));
   assert.equal(record.scan.counts.scanned, 1);
   assert.ok(record.scan.totals.inputs > 0);
-  // Card 63: the record carries its counts-only metrics and the
+  // The record carries its counts-only metrics and the
   // runner's start stamp, so the time to this completed scan is
   // arithmetic on the record itself.
   assert.equal(record.metrics.completed, true);
@@ -544,7 +544,7 @@ test("landing page labels the example wall and backs the problem with sourced fi
   ]) {
     assert.ok(html.includes(line), `index.html is missing: ${line}`);
   }
-  // The 11.4 hours stat named no publisher in the team's
+  // The 11.4 hours stat named no publisher in the project
   // records, so the card is removed rather than dressed up
   // with an invented source.
   assert.ok(!html.includes("11.4"), "index.html must not carry the unsourced 11.4 hours stat");
@@ -877,7 +877,7 @@ test("scan page carries the install, connect, queued and disconnect wording", ()
     "Choose a repo to scan",
     "Scan this repo",
     "Your first scan is free and needs no signup.",
-    "After the first scan, repeat scans and ongoing PR checks on the repos BlindMerge is installed on are included in the free tier.",
+    "After the first scan, repeat scans and ongoing PR checks on the repos BlindMerge is installed on stay free too.",
     "Your scan is queued. It will start automatically. You don't need to stay on this page.",
     "Read-only. Nothing in your repo is being changed. You can leave this page. The scan keeps running and the wall will be here when you come back.",
     "Disconnecting forgets this connection on this device",
@@ -894,14 +894,14 @@ test("scan page carries the install, connect, queued and disconnect wording", ()
 
 test("the workflow publishes the held wall under the derived artefact name", () => {
   // The workflow lives at .github/workflows/blindmerge-scan.yml — it was
-  // staged at the repo root until the lj8-builder app held the Workflows
-  // permission needed to push it there (card 82).
+  // staged at the repo root until the app identity held the Workflows
+  // permission needed to push it there.
   const yml = readFileSync(join(repoRoot, ".github/workflows/blindmerge-scan.yml"), "utf8");
   assert.ok(yml.includes("workflow_dispatch"));
   assert.ok(yml.includes("name: blindmerge-${{ inputs.scan_id }}"));
   assert.ok(yml.includes("retention-days: 90"));
   assert.ok(yml.includes("tools/run-hosted-scan.js"));
-  // Card 114: the single-repo guard is gone; the fetch job runs
+  // The single-repo guard is gone; the fetch job runs
   // the installed-repo check with the app identity instead.
   assert.ok(!yml.includes("outside the v1 scope"));
   assert.ok(yml.includes("installation_id"));
@@ -936,10 +936,10 @@ test("host config carries the basic security headers and no content security pol
   assert.ok(!byKey.has("content-security-policy"), "no CSP in this change");
 });
 
-test("the deploy ignore list excludes tests, tools and notes, and keeps what the site loads", () => {
+test("the deploy ignore list excludes tests and tools, and keeps what the site loads", () => {
   const lines = readFileSync(join(repoRoot, ".vercelignore"), "utf8")
     .split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
-  for (const excluded of ["/test", "/tools", "/NOTES.md", "/src/README.md", "/src/pr", "/src/guard", "/src/wall/actions.js"]) {
+  for (const excluded of ["/test", "/tools", "/src/README.md", "/src/pr", "/src/guard", "/src/wall/actions.js"]) {
     assert.ok(lines.includes(excluded), `.vercelignore is missing: ${excluded}`);
   }
   // The pages import src/wall modules and fetch its sample
@@ -952,7 +952,7 @@ test("the deploy ignore list excludes tests, tools and notes, and keeps what the
 });
 
 // ---------------------------------------------------------------------------
-// Card 114: visitors scan their own repos
+// Visitors scan their own repos
 // ---------------------------------------------------------------------------
 
 // Fake GitHub for the visitor flow: the token exchange mints a

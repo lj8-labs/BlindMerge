@@ -1,9 +1,9 @@
-// The PR summary comment and the check-run output (card 53).
+// The PR summary comment and the check-run output.
 //
 // Implements §6 of the v1 acceptance criteria (the comment's
 // required contents, M1–M8) and §5.2 P8 (the check's title and
-// summary), following the flow and copy in Design & Growth's
-// card 47 draft (§7 of the repo-scan flow draft), with one stated
+// summary), following the flow and copy in the repo-scan flow
+// draft (§7), with one stated
 // difference: the acceptance criteria (§6.1) require a comment for
 // all three demonstration outcomes, including a PR with nothing
 // testable, so this integration always keeps its one comment
@@ -58,7 +58,7 @@ export function checkTitle(result) {
   }
   // The summary line already ends in "N broke" on a failure, so
   // the title does not append a second phrasing of the same count
-  // (card 47 §7.2's pattern is one or the other, not both).
+  // (the flow draft's §7.2 pattern is one or the other, not both).
   return `BlindMerge: ${result.summaryLine.replace(/\.$/, "")}`;
 }
 

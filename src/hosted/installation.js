@@ -1,7 +1,6 @@
-// Per-installation access for the BlindMerge GitHub App
-// (card 114).
+// Per-installation access for the BlindMerge GitHub App.
 //
-// Until this card the hosted flow knew exactly one installation:
+// Originally the hosted flow knew exactly one installation:
 // ours, on lj8-labs/BlindMerge. A visitor now installs the
 // BlindMerge app on their own account or org and chooses the
 // repos it can see (GitHub's standard app installation flow),
@@ -24,7 +23,7 @@
 // The installation ID is a connection handle, not a password:
 // it names which installation a request belongs to, the same
 // way a held wall's repo and commit name that wall under the
-// approved section 11 model. It is never logged here and never
+// stated privacy model. It is never logged here and never
 // appears in an error.
 //
 // All network access goes through an injectable fetch so tests
@@ -36,7 +35,7 @@ import { mintInstallationToken, NOT_CONFIGURED_REASON } from "./app-token.js";
 const API_BASE = "https://api.github.com";
 
 // Where the site sends a visitor to install the app. The app
-// slug is "blindmerge" (the app Lewie created on 4 Dec 2026).
+// slug is "blindmerge".
 export const APP_INSTALL_URL =
   "https://github.com/apps/blindmerge/installations/new";
 

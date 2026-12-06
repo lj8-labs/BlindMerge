@@ -4,7 +4,7 @@
 //   node tools/run-scan.js <dir> [--cap N] [--max-functions N]
 //
 // <dir> is a local tree in the shape readLocalTree reads — a test
-// fixture, or the card 45 scan corpus used as one (§2 C6). When the
+// fixture, or the scan corpus used as one (§2 C6). When the
 // directory holds corpus version folders (v1/, v2/ each with a
 // manifest.json), the scan covers exactly the files their manifests
 // list, the same set tools/verify-discovery.js checks.

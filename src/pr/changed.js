@@ -1,7 +1,6 @@
-// Changed-function detection for the PR integration (card 53).
+// Changed-function detection for the PR integration.
 //
-// Implements §5.1 P3 of the v1 acceptance criteria
-// (~/workspace/blindmerge/v1-acceptance-criteria.md):
+// Implements §5.1 P3 of the v1 acceptance criteria:
 //
 //   - A function counts as changed when its definition — signature
 //     or body — was added or modified in the PR. Comparison is on
@@ -64,8 +63,8 @@ export function changedFilesBetween(baseFiles, headFiles) {
 //   changed    head discovery entries whose definition was added
 //              or modified: { name, file, line, exported, eligible,
 //              reason?, source, change: "added" | "modified" }.
-//              Eligibility is discovery's classification (card 49,
-//              D5) — this module invents no second definition.
+//              Eligibility is discovery's classification
+//              (D5) — this module invents no second definition.
 //   notChanged entries for definitions the PR touched around but
 //              did not change, and for definitions that left:
 //              { name, file, reason } where reason is one of

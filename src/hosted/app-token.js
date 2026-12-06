@@ -1,7 +1,6 @@
-// GitHub App token minting for the hosted BlindMerge functions
-// (card 80).
+// GitHub App token minting for the hosted BlindMerge functions.
 //
-// Token custody (Lewie's decision, 3 Dec 2026): the dedicated
+// Token custody: the dedicated
 // BlindMerge GitHub App is the product's own identity — what
 // users see on PR checks and comments, and what they install.
 // The hosted site functions hold no standing GitHub token at
@@ -13,7 +12,7 @@
 //      at 10 minutes);
 //   2. exchange it at POST /app/installations/{id}/access_tokens
 //      for an installation access token for the installation the
-//      call names. Since card 114 that is usually the visitor's
+//      call names. That is usually the visitor's
 //      own installation (they installed the app on their repos);
 //      the default below is the service installation, on
 //      lj8-labs/BlindMerge, which the dispatch and artefact

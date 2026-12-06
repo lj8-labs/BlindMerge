@@ -8,7 +8,7 @@
 //   batteryLine(battery)             -> the battery's size line, so the
 //     cap and the count are visible wherever a proof is shown
 //
-// The battery consumes the extractor's entries (card 34): every
+// The battery consumes the extractor's entries: every
 // assumption the extractor can emit has at least one targeted case
 // designed to break it, built from that entry's input class. On top of
 // the targeted cases sits the standard battery — empty, null, huge,

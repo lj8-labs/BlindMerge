@@ -1,4 +1,4 @@
-// Repo connect for BlindMerge v1 (card 49).
+// Repo connect for BlindMerge v1.
 //
 // Implements §2 of the v1 acceptance criteria: a repo is connected
 // when it is identified by its full name (owner/name) with the
@@ -11,7 +11,7 @@
 // it, no further reads are made and the repo reports as not
 // connected.
 //
-// Scope boundary (C6/C7, widened by card 114): a repo may be
+// Scope boundary (C6/C7): a repo may be
 // connected when the connection's identity is entitled to it.
 // The default stays the demonstration repo. A hosted visitor
 // connection passes the repo list of the BlindMerge app
@@ -65,7 +65,7 @@ async function getJson(fetchImpl, token, url, step) {
   }
   if (!response.ok) {
     const hint = response.status === 401 || response.status === 403
-      ? "the app token was refused; check it is the lj8-builder app token with read access"
+      ? "the app token was refused; check it is a GitHub App token with read access"
       : response.status === 404
         ? "the repo was not found under this identity, or the token cannot see it"
         : `GitHub replied with status ${response.status}`;
@@ -102,7 +102,7 @@ export async function connectRepo(repo, options = {}) {
     if (repo !== allowed) {
       return plainFailure("identify the repo",
         `${repo} is outside the v1 scope: only ${allowed} can be connected ` +
-        "in this sprint, and any other repo needs Lewie's approval first");
+        "and any other repo is refused");
     }
   }
   if (!token) {

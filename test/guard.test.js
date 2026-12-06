@@ -1,6 +1,6 @@
 // Guard suggester tests. Run with: npm test
 //
-// Every behaviour in card 36's done criteria has a test here: every
+// Every behaviour in the done criteria has a test here: every
 // broke row offers at most one one-line guard stating the assumption
 // it guards, suggestions are deterministic and rule-based (the whole
 // extractor class list is covered by a builder or a stated no-guard

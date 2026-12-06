@@ -1,7 +1,7 @@
-# BlindMerge hosted scan (card 37) and PR check (card 114).
+# BlindMerge hosted scan and PR check.
 #
 # This file lives at .github/workflows/blindmerge-scan.yml and is
-# the live workflow for the hosted free tier.
+# the live workflow for the hosted service.
 #
 # Triggered by the hosted front door (api/scan.js) via
 # workflow_dispatch, carrying only {repo, sha, scan_id,
@@ -23,10 +23,10 @@
 # against this repo and the scan it belongs to, under a name
 # derived from the scanned repo + commit (src/hosted/hosted.js),
 # and the front door reads it back from the same connection.
-# That is the behaviour the approved §11 Option A sentence
+# That is the behaviour the privacy sentence
 # describes.
 #
-# Installed-repo boundary (card 114, replacing the v1
+# Installed-repo boundary (replacing the v1
 # single-repo guard): a dispatch may name any repo, but only
 # one the named installation can see. The fetch job enforces it
 # before any download (tools/fetch-target-snapshot.js): it
@@ -37,7 +37,7 @@
 # reaches only the fetch job; the execute job's environment
 # stays secret-free, as before.
 #
-# PR checks (card 114, PR 2) ride the same workflow and the
+# PR checks ride the same workflow and the
 # same layout, dispatched by the BlindMerge app's webhook
 # (api/webhook.js) with kind=pr-check:
 #

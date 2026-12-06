@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Post one hosted PR check's result (card 114, PR 2). Runs in
+// Post one hosted PR check's result. Runs in
 // the scan workflow's report job, the one job in the PR check
 // path that holds the app identity after the check has run.
 //
@@ -25,7 +25,7 @@
 //      identity (blindmerge[bot]): one check run for the head
 //      commit and the one summary comment, updated in place.
 // The comment carries no signature: this is the product
-// speaking on a user's repo, not the team speaking on its own.
+// speaking on a user's repo, in the product's own voice.
 // Exits 1 when either write failed, so a caller never mistakes
 // a half-posted run for a completed one. The tokens minted here
 // live only in this process's memory and are never printed.

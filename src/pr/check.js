@@ -1,8 +1,7 @@
-// The PR proof check (card 53): run the engine over a PR's changed
+// The PR proof check: run the engine over a PR's changed
 // pure functions and judge the outcome.
 //
-// Implements §5.2–§5.3 of the v1 acceptance criteria
-// (~/workspace/blindmerge/v1-acceptance-criteria.md):
+// Implements §5.2–§5.3 of the v1 acceptance criteria:
 //
 //   - PASS (check conclusion "success", P5): at least one changed
 //     function was eligible and fully checked, and every assumption
@@ -27,10 +26,10 @@
 // are the scan's own: the battery cap and the sandbox limits.
 //
 // Eligibility and execution are the engine's own, reused — the
-// extractor's classification via discovery (D5), the battery
-// (card 35), the sandbox (card 33) and the scan's execution
-// context (card 50), so a function is checked in a PR exactly as
-// it would be in a repo scan. Guard suggestions (card 36) are
+// extractor's classification via discovery (D5), the battery,
+// the sandbox and the scan's execution
+// context, so a function is checked in a PR exactly as
+// it would be in a repo scan. Guard suggestions are
 // attached to broke assumptions as text only; they never change
 // the outcome and are never applied to anyone's code.
 //
@@ -243,7 +242,7 @@ export async function checkChangedFunctions({ changed, notChanged = [], headFile
       }
     }
 
-    // Guard suggestions for the broke assumptions (card 36, M4):
+    // Guard suggestions for the broke assumptions (M4):
     // text only, attached after the outcome is already decided.
     try {
       const suggestions = suggestForResult(fn.source, result, { battery, extraction });

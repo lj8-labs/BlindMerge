@@ -1,4 +1,4 @@
-// Discovery tests (card 49). Run with: npm test
+// Discovery tests. Run with: npm test
 //
 // Covers the §3 acceptance behaviour: deterministic walk order,
 // in-scope and excluded paths counted by category, named-function

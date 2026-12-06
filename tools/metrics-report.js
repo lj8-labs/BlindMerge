@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-// Launch-readiness metrics readout for the hosted free tier
-// (card 63, C-B4; the readout Design & Growth's C-D4 template
-// consumes).
+// Launch-readiness metrics readout for the hosted service.
 //
 //   node tools/metrics-report.js <record.json> [<record.json> ...]
 //   node tools/metrics-report.js --api
