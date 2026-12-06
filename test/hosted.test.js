@@ -14,7 +14,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -485,6 +485,26 @@ test("Blackout pages share the design system, favicon and site navigation", () =
   assert.ok(motion.includes('classList.add("motion")'));
   assert.ok(motion.includes("[data-count-up]"));
   assert.ok(motion.includes("prefers-reduced-motion: reduce"));
+});
+
+test("every page carries share preview tags pointing at the share image", () => {
+  for (const page of ["index.html", "scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html", "benchmark.html", "compare.html", "changelog.html"]) {
+    const html = readFileSync(join(repoRoot, page), "utf8");
+    const title = html.match(/<title>([^<]+)<\/title>/)[1];
+    assert.ok(html.includes('<meta name="description" content="'), `${page} is missing a meta description`);
+    assert.ok(html.includes('<meta property="og:type" content="website" />'), `${page} is missing og:type`);
+    assert.ok(html.includes('<meta property="og:site_name" content="BlindMerge" />'), `${page} is missing og:site_name`);
+    assert.ok(html.includes(`<meta property="og:title" content="${title}" />`), `${page} og:title does not match its title`);
+    assert.ok(html.includes('<meta property="og:description" content="'), `${page} is missing og:description`);
+    assert.ok(html.includes('<meta property="og:image" content="/assets/share-image.png" />'), `${page} is missing og:image`);
+    assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image" />'), `${page} is missing the twitter card type`);
+    assert.ok(html.includes(`<meta name="twitter:title" content="${title}" />`), `${page} twitter:title does not match its title`);
+    assert.ok(html.includes('<meta name="twitter:description" content="'), `${page} is missing twitter:description`);
+    assert.ok(html.includes('<meta name="twitter:image" content="/assets/share-image.png" />'), `${page} is missing twitter:image`);
+    const head = html.slice(0, html.indexOf("</head>"));
+    assert.ok(!head.includes("—"), `${page} share copy must not use em dashes`);
+  }
+  assert.ok(existsSync(join(repoRoot, "assets/share-image.png")), "the share image is missing");
 });
 
 test("landing page carries the ASCII eye backdrop and no other page does", () => {
