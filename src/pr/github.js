@@ -8,16 +8,25 @@
 // labels, no reviews, no merges.
 //
 // Identity (§1.6): every request carries the app token the caller
-// supplies — in production the lj8-builder app token, minted by
-// the caller and passed in or set as BLINDMERGE_GITHUB_TOKEN. If a
-// request is refused, the failure is reported in plain language
-// and nothing falls back to any other identity.
+// supplies: in the hosted path the BlindMerge GitHub App's
+// installation token for the repo's own installation, minted per
+// use by the caller (that is the identity users see on the check
+// and the comment: blindmerge[bot]); the team's local
+// demonstration tool passes the lj8-builder app token it has
+// always used, or sets BLINDMERGE_GITHUB_TOKEN. If a request is
+// refused, the failure is reported in plain language and nothing
+// falls back to any other identity.
 //
-// Scope (P2): the only repo this module will act on is the
-// demonstration repo, lj8-labs/BlindMerge. Any other repo is refused
-// before any request is made; acting on one would need Lewie's
-// approval first. (Tests may name a fixture repo through the
-// allowRepo option, exactly as the connect module allows.)
+// Scope (P2, widened by card 114): this module acts on the repos
+// of the caller's BlindMerge app installation: the caller passes
+// the installation's repo list (options.installedRepos, read back
+// from GitHub by src/hosted/installation.js) and any repo outside
+// it is refused before any request is made. That installed-repo
+// check is the same one the hosted connect and scan paths run.
+// (With no list passed, the original v1 boundary stands: only the
+// demonstration repo, lj8-labs/BlindMerge, or the single repo a
+// test names through the allowRepo option, exactly as the connect
+// module allows.)
 //
 // Rate-limit and payload discipline follow the check-run API
 // spike: the installation token is supplied once and reused, the
@@ -71,11 +80,25 @@ async function request(fetchImpl, token, method, path, body) {
 
 function context(options) {
   const repo = options.repo ?? DEMONSTRATION_REPO;
-  const allowed = options.allowRepo ?? DEMONSTRATION_REPO;
-  if (repo !== allowed) {
-    throw new Error(
-      `${repo} is outside the v1 scope: only ${allowed} gets BlindMerge checks and comments ` +
-      "in this sprint, and any other repo needs Lewie's approval first");
+  // The installed-repo check (card 114): when the caller passes
+  // the repo list of the BlindMerge app installation this call
+  // runs under, exactly those repos may be acted on, the same
+  // rule src/connect/connect.js applies to connects. With no
+  // list passed, the v1 boundary below stands.
+  if (Array.isArray(options.installedRepos)) {
+    if (!options.installedRepos.includes(repo)) {
+      throw new Error(
+        `${repo} is not one of the repos BlindMerge is installed on for this ` +
+        "connection. Install the BlindMerge app on that repo, or choose one of " +
+        "the repos it is already installed on. Nothing was posted and nothing was changed.");
+    }
+  } else {
+    const allowed = options.allowRepo ?? DEMONSTRATION_REPO;
+    if (repo !== allowed) {
+      throw new Error(
+        `${repo} is outside the v1 scope: only ${allowed} gets BlindMerge checks and comments ` +
+        "in this sprint, and any other repo needs Lewie's approval first");
+    }
   }
   const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
   if (!token) throw new Error("no app token was supplied, so no GitHub call could be attempted");
