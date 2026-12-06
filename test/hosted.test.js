@@ -29,6 +29,9 @@ import {
 } from "../src/hosted/hosted.js";
 import { unzipTextFiles } from "../src/hosted/zip.js";
 import { DEMONSTRATION_REPO } from "../src/connect/connect.js";
+import connectHandler from "../api/connect.js";
+import scanHandler from "../api/scan.js";
+import wallHandler from "../api/wall.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -294,6 +297,89 @@ test("start resolves the commit through the same connection when none is named",
     { repo: DEMONSTRATION_REPO }, { token: "t", fetchImpl });
   assert.equal(result.started, true);
   assert.equal(result.sha, SHA);
+});
+
+test("start serves a wall already held for the repo and commit instead of dispatching again", async () => {
+  const record = resultsRecord(sampleScan, "2026-12-02T00:00:00.000Z");
+  const fetchImpl = fakeGitHub({ heldRecord: record });
+  const result = await startHostedScan(
+    { repo: DEMONSTRATION_REPO, sha: SHA }, { token: "t", fetchImpl });
+  assert.equal(result.started, true);
+  assert.equal(result.alreadyHeld, true);
+  assert.equal(result.scanId, scanIdFor(DEMONSTRATION_REPO, SHA));
+  assert.ok(!fetchImpl.calls.some((c) => c.method === "POST"),
+    "no dispatch may be sent when the wall is already held");
+});
+
+// ---------------------------------------------------------------------------
+// The api handlers: an unexpected throw becomes JSON, not a 500
+// ---------------------------------------------------------------------------
+
+function mockResponse() {
+  return {
+    statusCode: null, body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; },
+  };
+}
+
+// Run fn with BLINDMERGE_APP_PRIVATE_KEY set to value (removed
+// when value is undefined), restoring the real environment
+// afterwards. The handlers read process.env directly, exactly
+// as the platform runs them; the malformed-key path throws
+// before any network call, so these tests need no fake fetch.
+async function withAppKeyEnv(value, fn) {
+  const saved = process.env.BLINDMERGE_APP_PRIVATE_KEY;
+  try {
+    if (value === undefined) delete process.env.BLINDMERGE_APP_PRIVATE_KEY;
+    else process.env.BLINDMERGE_APP_PRIVATE_KEY = value;
+    return await fn();
+  } finally {
+    if (saved === undefined) delete process.env.BLINDMERGE_APP_PRIVATE_KEY;
+    else process.env.BLINDMERGE_APP_PRIVATE_KEY = saved;
+  }
+}
+
+test("api handlers return the plain-language reason as JSON when the app key is malformed", async () => {
+  await withAppKeyEnv("pasted text, not a PEM key", async () => {
+    const connectRes = mockResponse();
+    await connectHandler({ method: "POST" }, connectRes);
+    assert.equal(connectRes.statusCode, 502);
+    assert.equal(connectRes.body.connected, false);
+    assert.match(connectRes.body.reason, /could not sign the app token request/);
+    assert.ok(!connectRes.body.reason.includes("pasted text"),
+      "the reason must never carry key material");
+
+    const startRes = mockResponse();
+    await scanHandler({ method: "POST", body: {} }, startRes);
+    assert.equal(startRes.statusCode, 502);
+    assert.equal(startRes.body.started, false);
+    assert.match(startRes.body.reason, /could not sign the app token request/);
+
+    const statusRes = mockResponse();
+    await scanHandler(
+      { method: "GET", query: { repo: DEMONSTRATION_REPO, sha: SHA } }, statusRes);
+    assert.equal(statusRes.statusCode, 502);
+    assert.equal(statusRes.body.state, "unknown");
+    assert.match(statusRes.body.reason, /could not sign the app token request/);
+
+    const wallRes = mockResponse();
+    await wallHandler(
+      { method: "GET", query: { repo: DEMONSTRATION_REPO, sha: SHA } }, wallRes);
+    assert.equal(wallRes.statusCode, 502);
+    assert.equal(wallRes.body.found, false);
+    assert.match(wallRes.body.reason, /could not sign the app token request/);
+  });
+});
+
+test("api connect still fails cleanly, not with a throw, when the app key is missing", async () => {
+  await withAppKeyEnv(undefined, async () => {
+    const res = mockResponse();
+    await connectHandler({ method: "POST" }, res);
+    assert.equal(res.statusCode, 502);
+    assert.equal(res.body.connected, false);
+    assert.match(res.body.reason, /not configured/);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -722,4 +808,44 @@ test("the workflow publishes the held wall under the derived artefact name", () 
   assert.ok(yml.includes("outside the v1 scope"));
   const config = JSON.parse(readFileSync(join(repoRoot, "vercel.json"), "utf8"));
   assert.equal(config.cleanUrls, true);
+});
+
+test("scan page bounds the wait for a scan at the scan job's own limit", () => {
+  const html = readFileSync(join(repoRoot, "scan.html"), "utf8");
+  assert.ok(html.includes("var POLL_WINDOW_MS = 15 * 60 * 1000;"),
+    "the polling window must be the execute job's 15 minutes");
+  assert.ok(html.includes("Date.now() - state.startedAt >= POLL_WINDOW_MS"),
+    "polling must stop at the window bound");
+  assert.ok(html.includes("This scan is taking longer than expected"),
+    "the wait must end in an honest state, not an endless timer");
+  assert.ok(html.includes("the wall will be held at the same link"),
+    "the end state must say a finished wall is held at the same link");
+  const yml = readFileSync(join(repoRoot, ".github/workflows/blindmerge-scan.yml"), "utf8");
+  assert.ok(yml.includes("timeout-minutes: 15"),
+    "the workflow's execute job must carry the timeout the window matches");
+});
+
+test("host config carries the basic security headers and no content security policy", () => {
+  const config = JSON.parse(readFileSync(join(repoRoot, "vercel.json"), "utf8"));
+  const all = (config.headers ?? []).flatMap((rule) => rule.headers ?? []);
+  const byKey = new Map(all.map((h) => [h.key.toLowerCase(), h.value]));
+  assert.equal(byKey.get("x-content-type-options"), "nosniff");
+  assert.ok(byKey.get("referrer-policy"), "a referrer policy must be set");
+  assert.equal(byKey.get("x-frame-options"), "DENY");
+  assert.ok(!byKey.has("content-security-policy"), "no CSP in this change");
+});
+
+test("the deploy ignore list excludes tests, tools and notes, and keeps what the site loads", () => {
+  const lines = readFileSync(join(repoRoot, ".vercelignore"), "utf8")
+    .split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  for (const excluded of ["/test", "/tools", "/NOTES.md", "/src/README.md", "/src/pr", "/src/guard", "/src/wall/actions.js"]) {
+    assert.ok(lines.includes(excluded), `.vercelignore is missing: ${excluded}`);
+  }
+  // The pages import src/wall modules and fetch its sample
+  // data; the api functions import src/hosted, src/connect
+  // and, through them, the engine modules under src/. None of
+  // those may be excluded or the live site breaks.
+  for (const kept of ["/src/wall", "/src/wall/scan-wall.js", "/src/hosted", "/src/connect", "/src/scan", "/src/runner", "/src/runner/worker.js"]) {
+    assert.ok(!lines.includes(kept), `.vercelignore must not exclude: ${kept}`);
+  }
 });

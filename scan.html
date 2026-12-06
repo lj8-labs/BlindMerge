@@ -134,6 +134,14 @@
 
     var views = ["connect-view", "picker-view", "scanning-view", "failed-view", "wall-view"];
     var state = { repo: null, sha: null, scan: null, view: { filter: "all", query: "", sort: "failures" }, timer: null, startedAt: null };
+    // The wait for a scan is bounded by the scan job's own
+    // limit: the execute job in the scan workflow is allowed
+    // 15 minutes (timeout-minutes in
+    // .github/workflows/blindmerge-scan.yml), and GitHub stops
+    // a run that passes it, so polling past the same window can
+    // never find this run's wall. At the bound the wait ends in
+    // an honest state instead of an endless elapsed timer.
+    var POLL_WINDOW_MS = 15 * 60 * 1000;
 
     function show(id) {
       views.forEach(function (v) { document.getElementById(v).hidden = v !== id; });
@@ -154,7 +162,26 @@
       var s = Math.floor((Date.now() - state.startedAt) / 1000);
       document.getElementById("elapsed").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
     }
+    function stopWaiting() {
+      clearInterval(state.timer);
+      state.timer = null;
+      if (!document.getElementById("wall-view").hidden) {
+        // A rescan started from the wall: the previous wall
+        // stays on screen and the banner carries the end state.
+        var banner = document.getElementById("rescan-banner");
+        banner.textContent = "The new scan is taking longer than expected and may have failed. The wall below is still the previous scan. If the new scan does finish, its wall will be held at the same link.";
+        banner.hidden = false;
+        return;
+      }
+      document.getElementById("scanning-heading").textContent = "This scan is taking longer than expected";
+      document.getElementById("scan-phase").textContent = "It may have failed, or it may still finish. If it does finish, the wall will be held at the same link, so you can come back to this page and see it. Nothing in your repo has been changed.";
+      document.getElementById("elapsed").parentElement.hidden = true;
+    }
     function poll() {
+      if (state.startedAt !== null && Date.now() - state.startedAt >= POLL_WINDOW_MS) {
+        stopWaiting();
+        return;
+      }
       fetch("/api/scan?repo=" + encodeURIComponent(state.repo) + "&sha=" + encodeURIComponent(state.sha))
         .then(json)
         .then(function (status) {
