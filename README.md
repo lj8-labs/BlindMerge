@@ -78,7 +78,7 @@ The suite runs on Node's built-in test runner (`node --test`). There is no test 
 ```text
 index.html                  Landing page for the hosted site
 scan.html                   Hosted scan page (connect a repo, watch the wall)
-api/                        Vercel serverless functions (connect, scan, wall)
+api/                        Serverless functions behind the hosted site (connect, scan, wall)
 src/
   discovery/                Walk a repo tree and find the pure functions
   extractor/                Extract what each function assumes about its inputs
@@ -94,47 +94,11 @@ src/
 tools/                      Command-line entry points (see above)
 test/                       Test suite (node --test)
 .github/workflows/blindmerge-scan.yml  The scan workflow (GitHub Actions)
-vercel.json                 Vercel config (clean URLs, no build command)
 ```
 
-## The hosted service
+## The BlindMerge GitHub App
 
-The hosted service is a landing page with the tool behind it, hosted on **Vercel** and deployed from this repo (root is the repo root, no build command). Scans do not run on Vercel. The site functions dispatch a **GitHub Actions** workflow, the scan executes on an Actions runner, and the results are held as a run artefact that the site reads back to reopen the wall.
-
-The first repo scan is the full scan, with no signup, within the bounds above.
-
-## Hosted identity: the BlindMerge GitHub App
-
-The hosted service runs as the dedicated BlindMerge GitHub App (App ID 6058513). This is the identity users see on PR checks and comments, and the app visitors install to use BlindMerge. Anyone can install the app on the repos they choose: scans and PR checks work on any repo in an installation, and a repo the app is not installed on is refused in plain language before anything runs.
-
-There is no standing token. For each use, a short-lived app JWT is signed with the app's private key and exchanged for an installation access token (`src/hosted/app-token.js`), used for that call, and let go. Nothing is cached or stored. Tokens are minted per installation, where they are used: the site functions mint for the service installation (this repo's own installation, 189016655) to dispatch the scan workflow and read held results back; the workflow's fetch job mints for the visitor's installation to read that visitor's repos, and its report job mints for the same installation to post PR check results. The workflow job that executes scanned code holds no secrets and no token.
-
-### Secrets
-
-Configuration lives in environment variables and secret stores only. Nothing is committed to this repo.
-
-| Name | Where it lives | What it is for |
-| --- | --- | --- |
-| `BLINDMERGE_APP_PRIVATE_KEY` | The Vercel project env, and an Actions secret on this repo | The app's private key (PEM). The site functions use the Vercel copy; the scan workflow's fetch and report jobs use the Actions copy, because they mint visitor installation tokens where the work happens. Generated once, at deployment, and set in both stores. Never committed, never logged. There is no default. |
-| `BLINDMERGE_WEBHOOK_SECRET` | The Vercel project env, and the webhook secret in the app's settings (the same value) | Lets `/api/webhook` verify that a pull_request delivery really came from GitHub before anything is dispatched. Generated at deployment and set in both places. It is never an Actions value. |
-| `BLINDMERGE_APP_ID` | The Vercel project env (optional) | Override for the app ID. Defaults to `6058513`. |
-| `BLINDMERGE_APP_INSTALLATION_ID` | The Vercel project env (optional) | Override for the service installation the site functions mint for. Defaults to `189016655`. |
-
-If the private key is not set, the hosted functions report a plain "not configured" state and do nothing. They never fall back to any other identity.
-
-### App settings
-
-Two settings on the BlindMerge GitHub App complete the setup:
-
-- **Setup URL:** the deployed site's `/scan` page, with redirect on update, so a visitor who installs the app lands back on the site with their installation named.
-- **Webhook:** active, pointing at the deployed site's `/api/webhook` endpoint, with the **pull_request** event selected and the webhook secret set to the same value as `BLINDMERGE_WEBHOOK_SECRET` above. Until this is done the endpoint receives nothing and PR checks on installed repos do not fire; repo scans are unaffected.
-
-### Deploy order
-
-1. Import this repo into Vercel. The project root is the repo root and there is no build command; `vercel.json` carries the config.
-2. Set the Vercel env vars and the Actions secret from the table above, and complete the two app settings.
-3. Deploy.
-4. Call `POST /api/connect` once and read the response before announcing anything. A connected reply confirms the app identity is configured and minting as expected; a "not configured" reply names what is missing.
+The hosted service runs as the dedicated BlindMerge GitHub App (App ID 6058513). This is the identity users see on PR checks and comments, and the app you install to use BlindMerge. Anyone can install the app on the repos they choose: scans and PR checks work on any repo in an installation, and a repo the app is not installed on is refused in plain language before anything runs.
 
 ## Contributing
 
@@ -144,7 +108,7 @@ Changes land under these conventions:
 - **PR titles are commit-message style**: imperative present tense ("Add", not "Added"), with no PR number in the title.
 - **Every change runs the suite** (`npm test`) before it is opened, and the suite is re-run independently in review.
 - **Honest wording is a product rule, not a style choice.** Never describe code as "proven" or "correct". Say "tested against N inputs" instead.
-- **No secrets in the repo.** Keys and tokens live in environment variables only (see the hosted identity section above). `.env` files are git-ignored.
+- **No secrets in the repo.** Keys and tokens live in environment variables only. `.env` files are git-ignored.
 
 ## Licence
 
