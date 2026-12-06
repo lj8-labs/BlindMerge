@@ -479,6 +479,8 @@ test("landing page carries the approved wording and no pricing or signup machine
   assert.ok(html.includes("Did anyone check it?"));
   assert.ok(!html.includes('<div class="kicker">BlindMerge</div>'));
   assert.ok(html.includes("Run your first scan"));
+  assert.ok(html.includes("Repeat scans and every PR check stay free too, with no limit on the number of scans"),
+    "the hero smallprint must state what stays free after the first scan");
   assert.ok(!html.includes("Run your first scan: free, no signup"));
   assert.ok(!html.includes("Pricing"));
   assert.ok(!/notify me/i.test(html));
