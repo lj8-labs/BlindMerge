@@ -580,14 +580,28 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   assert.ok(eye.includes("fitW"));
   // At the top of the page the eye shifts down so the whole eye sits
   // below the hero band's bottom edge instead of the band cutting the
-  // eye in half, and the shift eases back to nothing as the reveal
-  // band centres. It is scroll-driven from the band's measured centre
-  // and the hero's measured bottom edge, it is sized from the eye's
-  // full half-height (0.46, the outline height), and it rides in the
-  // canvas transform the stylesheet centres the canvas with.
+  // eye in half. The shift is tied to the reveal band's position: it
+  // falls in direct proportion to the scroll, reaches nothing exactly
+  // when the band centres, and stays at nothing after that. The frame
+  // loop applies the target in full each frame, with no easing step
+  // and no lag, and the shift never switches off just because the
+  // page has scrolled. It is measured from the hero's bottom edge and
+  // the band's centre, it is sized from the eye's full half-height
+  // (0.46, the outline height), and it rides in the canvas transform
+  // the stylesheet centres the canvas with.
   assert.ok(eye.includes("heroBottom"));
   assert.ok(eye.includes("shiftTargetNow"));
   assert.ok(eye.includes("shiftMaxPx"));
+  assert.ok(eye.includes("return clamp(1 - window.scrollY / centreAt, 0, 1);"),
+    "the shift must fall in direct proportion to the scroll toward the band centre");
+  assert.ok(eye.includes("this.shift = this.shiftTargetNow();"),
+    "the frame loop must apply the shift target in full, not ease toward it");
+  assert.ok(!eye.includes("this.shift += (this.shiftTargetNow()"),
+    "the eased shift step must not come back");
+  assert.ok(!eye.includes("window.scrollY > 0 ? 0 : 1"),
+    "the shift must not switch off the moment the page scrolls");
+  assert.ok(!eye.includes("1 - t * t * (3 - 2 * t)"),
+    "the shift must fall linearly with the scroll, not on a smoothstep curve");
   assert.ok(eye.includes("0.46 / (2 * this.yRange)"),
     "the shift must be sized from the whole eye's half-height, not the iris radius");
   assert.ok(eye.includes("applyShift"));
