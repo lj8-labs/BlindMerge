@@ -1,0 +1,26 @@
+# What the Vercel deployment does not need. Paths are relative
+# to the repo root, in the ignore-file style the host expects.
+#
+# Excluded: the tests; the command-line tools (they run
+# locally and in GitHub Actions from the repo checkout, not
+# from this deployment); the working notes; and the parts of
+# src/ that nothing in the live site loads, verified against
+# the pages' imports and the api functions' import chain:
+# the PR check (it runs in Actions), the guard suggester and
+# the per-function wall actions (both loaded only by the
+# tools and the tests), and the src readme.
+#
+# Deliberately NOT excluded: src/wall (the scan and wall
+# pages import its modules and fetch its sample data),
+# src/hosted and src/connect (the api functions import
+# them), and the engine modules under src/ that the api
+# functions load through src/hosted/metrics.js and
+# src/scan/scan.js, including src/runner/worker.js, which
+# src/runner/sandbox.js names by path.
+/test
+/tools
+/NOTES.md
+/src/README.md
+/src/pr
+/src/guard
+/src/wall/actions.js

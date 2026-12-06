@@ -136,6 +136,21 @@ async function resolveHostedToken(options = {}) {
   return { token: minted.token };
 }
 
+// The plain-language reason for an unexpected failure inside a
+// hosted call, for the thin api/ wrappers to return as JSON.
+// The hosted code's own error messages are written to be safe
+// to surface: they name the problem and the fix and carry no
+// key material and no token (see src/hosted/app-token.js). An
+// error with no usable message gets a plain fallback instead,
+// so a caller never sees an empty reason or a stack trace.
+export function hostedErrorReason(err) {
+  if (err && typeof err.message === "string" && err.message.trim()) {
+    return err.message;
+  }
+  return "The hosted service hit an unexpected problem. " +
+    "Nothing was scanned and nothing was changed.";
+}
+
 // Scans started, counted at the dispatch source (card 63): every
 // successful startHostedScan dispatch creates exactly one run of
 // the scan workflow, so the workflow-runs total is the started
@@ -245,6 +260,18 @@ export async function startHostedScan(request = {}, options = {}) {
   }
 
   const scanId = scanIdFor(repo, sha);
+
+  // A wall already held for this repo and commit is the finished
+  // scan: serve it instead of dispatching the same scan again.
+  // The check costs one artefact lookup and saves a whole
+  // Actions run (minutes are the free tier's scarce resource),
+  // and the caller's first status poll finds the wall complete.
+  // alreadyHeld says plainly that nothing new was dispatched.
+  const held = await readHeldScan(repo, sha, { ...options, token, fetchImpl });
+  if (held.found) {
+    return { started: true, repo, sha, scanId, alreadyHeld: true };
+  }
+
   const response = await fetchImpl(
     `${API_BASE}/repos/${SERVICE_REPO}/actions/workflows/${SCAN_WORKFLOW_FILE}/dispatches`,
     {
