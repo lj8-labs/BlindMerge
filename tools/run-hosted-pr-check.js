@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Run one hosted PR check on a GitHub Actions runner and write
-// the two records it produces (card 114, PR 2).
+// the two records it produces.
 //
 //   node tools/run-hosted-pr-check.js --root <dir> --out <dir>
 //

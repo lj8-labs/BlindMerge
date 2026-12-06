@@ -1,4 +1,4 @@
-// The held wall for a PR check (card 114, PR 2).
+// The held wall for a PR check.
 //
 // A scan's wall is held as a results record in the service
 // repo's Actions artefact store, keyed by repo and commit

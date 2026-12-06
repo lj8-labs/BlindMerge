@@ -19,7 +19,7 @@ AI-written code tends to work on the inputs its author had in mind. The risk is 
 
 BlindMerge has two surfaces, sharing one engine:
 
-- **Repo scan (the free tier).** Connect a repo and get a full first scan with no signup: every pure function found, tested, and reported on the wall. A scan covers up to 200 functions across 1,000 files.
+- **Repo scan.** Connect a repo and get a full first scan with no signup: every pure function found, tested, and reported on the wall. A scan covers up to 200 functions across 1,000 files.
 - **PR integration.** On a pull request, BlindMerge checks the functions the PR changed and posts one check run and one summary comment: PASS where the assumptions held, FAIL where one broke, NO VERDICT where a function could not be tested (for example, because it is not a pure function). The check is informational. It is not a required check.
 
 Scan results are held against the repo and commit they came from, so the wall for a scan can be opened again later from the same connection.
@@ -76,7 +76,7 @@ The suite runs on Node's built-in test runner (`node --test`). There is no test 
 ## Repository structure
 
 ```text
-index.html                  Landing page for the hosted free tier
+index.html                  Landing page for the hosted site
 scan.html                   Hosted scan page (connect a repo, watch the wall)
 api/                        Vercel serverless functions (connect, scan, wall)
 src/
@@ -89,7 +89,7 @@ src/
   wall/                     Render results as the input and output wall
   connect/                  Repo connection for the local and PR flows
   pr/                       PR integration: changed functions, check, comment
-  hosted/                   Hosted free-tier core: scan dispatch, held walls,
+  hosted/                   Hosted core: scan dispatch, held walls,
                             metrics, and the GitHub App token minting
 tools/                      Command-line entry points (see above)
 test/                       Test suite (node --test)
@@ -97,15 +97,15 @@ test/                       Test suite (node --test)
 vercel.json                 Vercel config (clean URLs, no build command)
 ```
 
-## The hosted free tier
+## The hosted service
 
-The free tier is a landing page with the tool behind it, hosted on **Vercel** and deployed from this repo (root is the repo root, no build command). Scans do not run on Vercel. The site functions dispatch a **GitHub Actions** workflow, the scan executes on an Actions runner, and the results are held as a run artefact that the site reads back to reopen the wall.
+The hosted service is a landing page with the tool behind it, hosted on **Vercel** and deployed from this repo (root is the repo root, no build command). Scans do not run on Vercel. The site functions dispatch a **GitHub Actions** workflow, the scan executes on an Actions runner, and the results are held as a run artefact that the site reads back to reopen the wall.
 
-The free tier is the full first repo scan with no signup, within the bounds above. There is no paid tier yet.
+The first repo scan is the full scan, with no signup, within the bounds above.
 
 ## Hosted identity: the BlindMerge GitHub App
 
-The hosted tier acts as the dedicated BlindMerge GitHub App (App ID 6058513). This is the identity users see on PR checks and comments, and the app visitors install to use the hosted tier. Anyone can install the app on the repos they choose: scans and PR checks work on any repo in an installation, and a repo the app is not installed on is refused in plain language before anything runs.
+The hosted service runs as the dedicated BlindMerge GitHub App (App ID 6058513). This is the identity users see on PR checks and comments, and the app visitors install to use BlindMerge. Anyone can install the app on the repos they choose: scans and PR checks work on any repo in an installation, and a repo the app is not installed on is refused in plain language before anything runs.
 
 There is no standing token. For each use, a short-lived app JWT is signed with the app's private key and exchanged for an installation access token (`src/hosted/app-token.js`), used for that call, and let go. Nothing is cached or stored. Tokens are minted per installation, where they are used: the site functions mint for the service installation (this repo's own installation, 189016655) to dispatch the scan workflow and read held results back; the workflow's fetch job mints for the visitor's installation to read that visitor's repos, and its report job mints for the same installation to post PR check results. The workflow job that executes scanned code holds no secrets and no token.
 
@@ -138,11 +138,11 @@ Two settings on the BlindMerge GitHub App complete the setup:
 
 ## Contributing
 
-This repo is built by Lewie's agent team (Builder builds, Reviewer reviews) under these conventions:
+Changes land under these conventions:
 
-- **Pull requests only.** Nothing lands on `main` except through a PR. Lewie is the final reviewer and the only person who merges.
+- **Pull requests only.** Nothing lands on `main` except through a PR, and every PR is reviewed before it merges.
 - **PR titles are commit-message style**: imperative present tense ("Add", not "Added"), with no PR number in the title.
-- **Every change runs the suite** (`npm test`) before it is opened, and Reviewer re-runs it independently.
+- **Every change runs the suite** (`npm test`) before it is opened, and the suite is re-run independently in review.
 - **Honest wording is a product rule, not a style choice.** Never describe code as "proven" or "correct". Say "tested against N inputs" instead.
 - **No secrets in the repo.** Keys and tokens live in environment variables only (see the hosted identity section above). `.env` files are git-ignored.
 

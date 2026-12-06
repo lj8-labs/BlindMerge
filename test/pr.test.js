@@ -1,4 +1,4 @@
-// PR integration tests (card 53). Run with: npm test
+// PR integration tests. Run with: npm test
 //
 // Covers the §5–§6 acceptance behaviour: what counts as a changed
 // function (P3); the three check outcomes and their rules (P5–P7)
@@ -246,7 +246,7 @@ test("the comment for a partial check is labelled partial in its header (M6)", a
 test("check titles use the aggregate phrasing, or a plain no-verdict statement (P8)", async () => {
   const fail = (await checkPair(BASE, HEAD_FAIL)).result;
   // One phrasing of the broke count, not both: the summary line
-  // already ends in "N broke" (card 47 §7.2 is either/or).
+  // already ends in "N broke" (the flow draft's §7.2 is either/or).
   assert.match(checkTitle(fail), /^BlindMerge: tested against \d+ inputs, \d+ of \d+ assumptions held, \d+ broke$/);
   assert.ok(!checkTitle(fail).includes("didn't hold"));
   const pass = (await checkPair(BASE, HEAD_PASS)).result;
@@ -447,7 +447,7 @@ test("a repo outside the v1 scope is refused before any request (P2)", async () 
 });
 
 // ---------------------------------------------------------------------------
-// The installed-repo guard (card 114): the PR module acts on the
+// The installed-repo guard: the PR module acts on the
 // repos of the caller's BlindMerge app installation
 // ---------------------------------------------------------------------------
 
@@ -494,7 +494,7 @@ test("end to end on an installed repo: the guard admits the run's own repo", asy
 });
 
 // ---------------------------------------------------------------------------
-// The held wall and the comment's website link (card 114, PR 2)
+// The held wall and the comment's website link
 // ---------------------------------------------------------------------------
 
 test("the wall address is built from the site base, and is null without one", () => {
@@ -674,7 +674,7 @@ test("end to end: FAIL, PASS and NO VERDICT runs post one check and one comment 
   const baseSource = BASE[0].source;
   const headRef = { sha: "head-fail", source: HEAD_FAIL[0].source };
   const { fetchImpl, state } = fakeGitHub({ baseSource, headSourceRef: headRef });
-  const options = { token: "t", fetchImpl, allowRepo: "lj8-labs/BlindMerge", signature: "Builder agent",
+  const options = { token: "t", fetchImpl, allowRepo: "lj8-labs/BlindMerge", signature: "BlindMerge (local run)",
     checkOptions: { runner: FAST } };
 
   const failRun = await runPrCheck(10, options);
@@ -685,7 +685,7 @@ test("end to end: FAIL, PASS and NO VERDICT runs post one check and one comment 
   assert.equal(state.checkRuns[0].conclusion, "failure");
   assert.equal(state.comments.length, 1);
   assert.ok(state.comments[0].body.includes("`head-fail`"));
-  assert.ok(state.comments[0].body.includes("\n\nBuilder agent"));
+  assert.ok(state.comments[0].body.includes("\n\nBlindMerge (local run)"));
 
   // Re-push: a new head SHA gets its own check run, and the same
   // comment is edited to describe it — never a second comment.

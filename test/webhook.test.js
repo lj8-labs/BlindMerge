@@ -1,4 +1,4 @@
-// Webhook tests (card 114, PR 2). Run with: npm test
+// Webhook tests. Run with: npm test
 //
 // Covers the BlindMerge app webhook's contract: a delivery is
 // acted on only when its HMAC signature verifies against the

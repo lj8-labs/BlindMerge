@@ -1,7 +1,6 @@
-// Codebase function discovery for BlindMerge (card 49).
+// Codebase function discovery for BlindMerge.
 //
-// Implements §3 of the v1 acceptance criteria
-// (~/workspace/blindmerge/v1-acceptance-criteria.md):
+// Implements §3 of the v1 acceptance criteria:
 //
 //   - The walk visits files in lexicographic path order and functions
 //     within a file in source order (D1), so the same tree at the same
@@ -14,7 +13,7 @@
 //     callbacks are not standalone functions; they are counted once
 //     per file under "anonymous — not a named function".
 //   - Eligibility is the extractor's classification (D5): a function
-//     is eligible exactly when the deterministic extractor (card 34)
+//     is eligible exactly when the deterministic extractor
 //     can extract assumptions from it. Discovery adds no second
 //     definition of purity of its own, with two documented extensions
 //     the extractor cannot see from a single function's source alone,
@@ -34,7 +33,7 @@
 // Internal-helper policy (stated, per the scan corpus ground truth):
 // a named function that is not exported anywhere is still discovered,
 // marked exported: false, and classified like any other function —
-// included, never silently missed. Card 50 decides which surface a
+// included, never silently missed. The scan decides which surface a
 // scan runs; discovery reports both.
 //
 // Everything here is deterministic rules over source text. No model
@@ -702,7 +701,7 @@ function specificReason(viewSlice, rawSlice) {
 // The function's own source in the form the extractor and the
 // runner accept: the raw slice for declarations and bindings, and a
 // rebuilt binding (or declaration, for method shorthand) for the
-// property / export-assignment shapes. Card 50's scan runs exactly
+// property / export-assignment shapes. The scan runs exactly
 // this source per function, so what was classified is what is run.
 export function extractorSourceFor(source, candidate) {
   const rawSlice = source.slice(candidate.sliceStart, candidate.sliceEnd);
@@ -1128,7 +1127,7 @@ function classifyFunction(source, view, candidate, bindings) {
 // one file — for example the many same-named methods D4 lists per
 // occurrence. With { includeSource: true } each entry also carries
 // `source`: the function's own source in extractor form (see
-// extractorSourceFor), which is what card 50's scan runs. Callers
+// extractorSourceFor), which is what the scan runs. Callers
 // that do not ask for it get the shape above, unchanged.
 export function discoverInSource(path, source, options = {}) {
   const view = buildCodeView(source);

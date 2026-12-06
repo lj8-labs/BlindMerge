@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Run one hosted scan on a GitHub Actions runner and write the
-// results record the wall is held as (card 37).
+// results record the wall is held as.
 //
 //   node tools/run-hosted-scan.js --root <dir> --repo <owner/name> \
 //     --sha <commit> --out <file>
@@ -10,7 +10,7 @@
 // reads anything outside that snapshot and this repo's engine).
 // The output is the resultsRecord shape from src/hosted/hosted.js:
 // the scan itself, plus the repo/commit/scan-ID it is held against
-// and its counts-only launch-readiness metrics (card 63) — the
+// and its counts-only launch-readiness metrics — the
 // runner's start is stamped above so the record carries the time
 // this scan took to complete.
 // The workflow uploads it as a run artefact under the scan's

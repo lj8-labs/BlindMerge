@@ -1,12 +1,11 @@
-// Proof-wall rendering for repo scan results (card 52).
+// Proof-wall rendering for repo scan results.
 //
 // Turns one scan result — the object src/scan/scan.js produces —
 // into the results wall: the repo summary block, then the
 // per-function wall grouped by file, with skipped and not-yet-
 // tested functions listed alongside what was tested. It follows
-// Design & Growth's repo-scan draft (card 47,
-// ~/workspace/blindmerge/design/repo-scan-flow-and-copy.md §5–§6):
-// the tile is the demo wall's tile (render.js, card 33), unchanged;
+// the repo-scan flow draft (§5–§6):
+// the tile is the demo wall's tile (render.js), unchanged;
 // this module adds the summary block, grouping, ordering, filters
 // and the outcome states around it.
 //
@@ -169,7 +168,7 @@ function sourceRef(fn) {
 // The per-function actions (§6.7): three buttons keyed by the
 // same identity the tile grid carries, plus the input field the
 // first action opens. This module renders them; the engine wiring
-// behind them is actions.js (card 56) — a host page routes a
+// behind them is actions.js — a host page routes a
 // click by data-action and data-actions-for, runs the action, and
 // re-renders from the scan the action returns. The field takes
 // the input as a JSON list of arguments, which parseOwnInput in

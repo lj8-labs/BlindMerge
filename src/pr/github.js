@@ -1,4 +1,4 @@
-// GitHub access for the PR integration (card 53).
+// GitHub access for the PR integration.
 //
 // The two permitted writes of v1 (§1.5, §5.4 P11) live here and
 // nowhere else in the PR path: one check run per head SHA, and one
@@ -11,13 +11,13 @@
 // supplies: in the hosted path the BlindMerge GitHub App's
 // installation token for the repo's own installation, minted per
 // use by the caller (that is the identity users see on the check
-// and the comment: blindmerge[bot]); the team's local
-// demonstration tool passes the lj8-builder app token it has
-// always used, or sets BLINDMERGE_GITHUB_TOKEN. If a request is
+// and the comment: blindmerge[bot]); a local
+// demonstration tool passes its own GitHub App token, or sets
+// BLINDMERGE_GITHUB_TOKEN. If a request is
 // refused, the failure is reported in plain language and nothing
 // falls back to any other identity.
 //
-// Scope (P2, widened by card 114): this module acts on the repos
+// Scope (P2): this module acts on the repos
 // of the caller's BlindMerge app installation: the caller passes
 // the installation's repo list (options.installedRepos, read back
 // from GitHub by src/hosted/installation.js) and any repo outside
@@ -80,7 +80,7 @@ async function request(fetchImpl, token, method, path, body) {
 
 function context(options) {
   const repo = options.repo ?? DEMONSTRATION_REPO;
-  // The installed-repo check (card 114): when the caller passes
+  // The installed-repo check: when the caller passes
   // the repo list of the BlindMerge app installation this call
   // runs under, exactly those repos may be acted on, the same
   // rule src/connect/connect.js applies to connects. With no
@@ -97,7 +97,7 @@ function context(options) {
     if (repo !== allowed) {
       throw new Error(
         `${repo} is outside the v1 scope: only ${allowed} gets BlindMerge checks and comments ` +
-        "in this sprint, and any other repo needs Lewie's approval first");
+        "and any other repo is refused");
     }
   }
   const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;

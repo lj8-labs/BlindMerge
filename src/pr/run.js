@@ -1,4 +1,4 @@
-// End-to-end PR check run (card 53): read a PR on the connected
+// End-to-end PR check run: read a PR on the connected
 // demonstration repo, check its changed pure functions, and post
 // the two permitted writes — one check run for the head SHA and
 // the one summary comment, updated in place (P11/P12).
@@ -22,10 +22,10 @@
 // attempted, so the PR carries the result in at least one place;
 // the caller (the tool) surfaces both facts plainly.
 //
-// The comment body posted by this module's caller in the team's
-// own demonstration is signed by the caller (see
+// The comment body posted by this module's caller in the local
+// demonstration is signed by the caller (see
 // tools/run-pr-check.js); the rendered product body itself is kept
-// free of team bookkeeping.
+// free of that bookkeeping.
 //
 // The posting half is its own function (postPrCheckResult)
 // because the hosted path runs it separately from the checking

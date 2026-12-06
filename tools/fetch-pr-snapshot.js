@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fetch what a hosted PR check will run on (card 114, PR 2).
+// Fetch what a hosted PR check will run on.
 // Runs in the scan workflow's fetch job on a pr-check dispatch,
 // which runs no scanned code.
 //

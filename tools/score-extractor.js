@@ -7,8 +7,6 @@
 // { "claims": [ { "function": ..., "inputClass": ... }, ... ] }.
 // With no output path the claims JSON goes to stdout and the
 // per-function listing goes to stderr, so the two never mix.
-//
-// Builder agent
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { extractAll, toHarnessClaims } from "../src/extractor/extract.js";

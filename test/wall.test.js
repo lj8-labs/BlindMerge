@@ -1,6 +1,6 @@
-// Proof-wall tests for repo scan results (card 52). Run with: npm test
+// Proof-wall tests for repo scan results. Run with: npm test
 //
-// Covers the card 47 design draft's wall specification (§§5–6) and
+// Covers the design draft's wall specification (§§5–6) and
 // the acceptance criteria's wall requirements (§4 S4/S7, §1.4):
 // the summary block and its four outcome states, per-function
 // tiles carrying the breaking input and what happened, the
@@ -9,8 +9,8 @@
 // counts, the live (pending) tile state, and the language rule on
 // everything the wall renders. One test renders a real scanTree
 // result end to end, so the wall is checked against the shape the
-// merged scan orchestration (card 50) actually produces. The last
-// section covers the §6.7 per-function actions (card 56): their
+// merged scan orchestration actually produces. The last
+// section covers the §6.7 per-function actions: their
 // rendering, the copy-result text, the own-input parsing, and the
 // single-function re-run wiring exercised end to end against a
 // real scanTree result.
@@ -161,9 +161,9 @@ test("everything held: the mandatory follow-on line renders and held functions s
   const html = plain(renderScanWall(scan));
   assert.ok(html.includes("Every assumption in this run held."));
   // The mandatory caution is verbatim, and the follow-on's final
-  // sentence — held back in PR #9 until the §6.7 per-function
-  // actions existed — is restored now that they have landed
-  // (card 56): the invitation is rendered because it is true.
+  // sentence — held back until the §6.7 per-function
+  // actions existed — is restored now that they have landed:
+  // the invitation is rendered because it is true.
   assert.ok(html.includes(
     "That means these functions survived this battery. It doesn't mean they handle every possible input, only the 1 that were run. Add your own inputs on any function to push it harder."));
   assert.ok(!html.includes('data-status="held" open'));
@@ -387,7 +387,7 @@ test("no rendered wall upgrades a count into a claim", () => {
 });
 
 // ---------------------------------------------------------------------------
-// End to end against the real scan shape (card 50)
+// End to end against the real scan shape
 // ---------------------------------------------------------------------------
 
 test("a real scanTree result renders with its label, totals and skipped reasons", async () => {
@@ -414,7 +414,7 @@ module.exports = { add, stamp };
 });
 
 // ---------------------------------------------------------------------------
-// Per-function actions (card 56, design §6.7)
+// Per-function actions (design §6.7)
 // ---------------------------------------------------------------------------
 
 test("every scanned function renders the three §6.7 actions and the own-input field", () => {

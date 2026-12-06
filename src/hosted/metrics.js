@@ -1,19 +1,17 @@
-// Launch-readiness metrics for the hosted free tier (card 63, C-B4).
+// Launch-readiness metrics for the hosted service.
 //
-// What governs here: the C-B4 list in the continuation sprint plan
-// (~/workspace/team/sprint-2026-12-07-blindmerge-continuation.md §5),
-// reconciled with the launch-readiness note
-// (~/workspace/blindmerge/launch/launch-metrics.md, card 30). The note
-// was written for the paste-a-function proof shape: it assumes a
+// What governs here is the launch-readiness metric list below.
+// An earlier draft of the list was written for the
+// paste-a-function proof shape: it assumes a
 // persistent per-user ID, per-row user judgements ("new to me" /
 // dismissal taps) and guard re-run linkage. The hosted shape is a
-// repo scan with no signup and no user record anywhere, and C-B4
-// forbids any metric that requires signup — so the note's per-user
+// repo scan with no signup and no user record anywhere, and the
+// list forbids any metric that requires signup, so the draft's per-user
 // metrics (proofs per user per week, 7-day return rate, unknown-
 // failure rate, dismissal rate, guard-verified rate) are NOT
 // recorded here; there is no honest counts-only way to derive them
 // from a scan record, and inventing a user identity to get them
-// would break the free tier's no-signup rule. What C-B4 names for
+// would break the no-signup rule. What the list names for
 // this shape is recorded, from the first hosted scan onward:
 //
 //   - scans started / completed (started: see below; completed:
@@ -209,9 +207,9 @@ function mergeCounts(target, source) {
   }
 }
 
-// Aggregate the metrics summaries of held records into the C-B4
+// Aggregate the metrics summaries of held records into the
 // readout. Every rate carries its denominator alongside it (the
-// launch note's rule: no percentage without its denominator).
+// rule: no percentage without its denominator).
 // `records` are results records ({ metrics, completedAt, ... });
 // records written before instrumentation have no metrics and are
 // counted as such, never silently included. `options.scansStarted`

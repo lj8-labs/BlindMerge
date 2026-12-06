@@ -3,13 +3,13 @@
 // short-lived installation token minted per use from the app
 // private key in this function's environment
 // (BLINDMERGE_APP_PRIVATE_KEY: see src/hosted/app-token.js for
-// the full env contract). Since card 114 the installation is
+// the full env contract). The installation is
 // the visitor's own: the request body names the installation
 // GitHub's install flow sent them back with
 // ({ installation_id }), and the reply carries that
 // installation's repo list for the picker. With no installation
 // named, the reply is the original connection to our own repo.
-// The visitor sends no account and no token; the free tier has
+// The visitor sends no account and no token; there is
 // no signup.
 //
 // Every outcome is JSON with a plain-language reason, including

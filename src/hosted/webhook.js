@@ -1,4 +1,4 @@
-// The BlindMerge app's webhook core (card 114, PR 2).
+// The BlindMerge app's webhook core.
 //
 // GitHub delivers pull_request events for every repo the
 // BlindMerge app is installed on to the deployed endpoint

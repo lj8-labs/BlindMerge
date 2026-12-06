@@ -1,4 +1,4 @@
-// Per-installation tests (card 114). Run with: npm test
+// Per-installation tests. Run with: npm test
 //
 // Covers the visitor install flow's core: an installation ID
 // is parsed strictly, tokens are minted for the installation

@@ -4,14 +4,15 @@
 // permitted writes: one check run for the PR's head SHA and the
 // one summary comment, updated in place on re-runs.
 //
-//   BLINDMERGE_GITHUB_TOKEN=<lj8-builder app token> \
+//   BLINDMERGE_GITHUB_TOKEN=<GitHub App token> \
 //     node tools/run-pr-check.js <pr-number> [--dry-run]
 //
 // --dry-run reads the PR and runs the check, then prints the
 // outcome and the comment it would post, without any write.
 //
-// The posted comment is signed "Builder agent", per the team's
-// attribution rule for everything an agent posts. Exits 1 when
+// The posted comment is signed "BlindMerge (local run)", so a
+// comment posted by this local tool is never mistaken for one
+// posted by the hosted app. Exits 1 when
 // either permitted write failed, so a caller never mistakes a
 // half-posted run for a completed one.
 
@@ -54,7 +55,7 @@ if (dryRun) {
   process.exit(0);
 }
 
-const run = await runPrCheck(prNumber, { signature: "Builder agent" });
+const run = await runPrCheck(prNumber, { signature: "BlindMerge (local run)" });
 console.log(`PR #${run.pr.number} @ ${run.pr.headSha}`);
 console.log(`Outcome: ${run.result.outcome}${run.result.outcomeReason ? ` — ${run.result.outcomeReason}` : ""}`);
 if (run.result.summaryLine) console.log(`Summary: ${run.result.summaryLine}`);

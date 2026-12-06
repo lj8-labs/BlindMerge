@@ -12,8 +12,8 @@
 //   runWithGuards(source, options)            -> the whole flow: battery,
 //     result, suggestions, guarded re-run, per-assumption verdicts
 //
-// The suggester reads a proof run (extractor entries, card 34; input
-// battery, card 35; sandbox runner, card 33) and, for every assumption
+// The suggester reads a proof run (extractor entries, the input
+// battery and the sandbox runner) and, for every assumption
 // that did not hold, offers at most one guard: a single line of code
 // the reader can paste at the top of the function body themselves,
 // stating which assumption it guards. An assumption counts as broke

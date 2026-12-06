@@ -1,4 +1,4 @@
-// Scan orchestration tests (card 50). Run with: npm test
+// Scan orchestration tests. Run with: npm test
 //
 // Covers the §4 acceptance behaviour: a function counts as scanned
 // only when the full engine ran on it (S1); bounds label a scan
@@ -6,8 +6,8 @@
 // reconciles exactly or the scan is failed (S4/S5); a repo with no
 // eligible functions produces the S6 state; re-running at the same
 // SHA reproduces the same result (S3e); and every result carries
-// its repo and SHA label (S8). The card 45 corpus end-to-end test
-// runs when the workspace corpus is present on disk and skips
+// its repo and SHA label (S8). The scan corpus end-to-end test
+// runs when the corpus is present on disk and skips
 // otherwise — the corpus is a local fixture (§2 C6), not part of
 // this repo.
 
@@ -278,7 +278,7 @@ const corpusRoot = process.env.BLINDMERGE_CORPUS_DIR ??
 const corpusPresent = existsSync(join(corpusRoot, "v1", "manifest.json")) &&
   existsSync(join(corpusRoot, "v2", "manifest.json"));
 
-test("end-to-end scan of the card 45 corpus reconciles, with per-function results",
+test("end-to-end scan of the scan corpus reconciles, with per-function results",
   { skip: !corpusPresent }, async () => {
     const files = [];
     for (const version of ["v1", "v2"]) {

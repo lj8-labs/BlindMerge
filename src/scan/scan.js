@@ -1,12 +1,11 @@
-// Scan orchestration across a codebase for BlindMerge (card 50).
+// Scan orchestration across a codebase for BlindMerge.
 //
-// Implements §4 of the v1 acceptance criteria
-// (~/workspace/blindmerge/v1-acceptance-criteria.md):
+// Implements §4 of the v1 acceptance criteria:
 //
 //   - A function counts as scanned (S1) only when the full engine
-//     has run on it at the scan's recorded SHA: assumptions extracted
-//     (card 34), battery generated (card 35), every battery input
-//     executed in the sandbox (card 33), and a per-assumption
+//     has run on it at the scan's recorded SHA: assumptions extracted,
+//     battery generated, every battery input
+//     executed in the sandbox, and a per-assumption
 //     held/broke result recorded. Anything less is recorded as not
 //     scanned, with one of the S4 reasons.
 //   - A repo scan is complete (S2) only when every eligible function
@@ -34,8 +33,8 @@
 //   - Every result is labelled with the repo name and the exact
 //     commit SHA scanned (S8).
 //
-// Eligibility is the extractor's classification, owned by card 34
-// and applied by discovery (card 49, §3 D5). This module adds no
+// Eligibility is the extractor's classification, applied by
+// discovery (§3 D5). This module adds no
 // second definition of purity: it runs exactly the functions
 // discovery marked eligible, and never runs an ineligible one.
 //
@@ -276,7 +275,7 @@ function resolveLocalPath(fromFile, rel, fileMap) {
 // source first (the shape the runner reads its name from), then the
 // supporting definitions it needs, then any shims binding a local
 // name to an included definition of a different name. Exported so
-// the PR integration (card 53) executes a changed function in
+// the PR integration executes a changed function in
 // exactly the context a repo scan would — one execution rule, not
 // two.
 export function buildExecutionSource(target, context) {
@@ -445,8 +444,8 @@ export function buildExecutionSource(target, context) {
 // sandbox, and record the per-assumption held/broke result — the
 // S1 standard for a single function. This is the one place that
 // standard is implemented: scanTree runs it for every function in
-// a repo scan, and the wall's per-function actions (card 56,
-// design §6.7) run it to re-test a single function, so a re-test
+// a repo scan, and the wall's per-function actions
+// (design §6.7) run it to re-test a single function, so a re-test
 // is the same run a scan performs, not a second engine.
 //
 // fn is a discovery record carrying its source; context is the
@@ -562,7 +561,7 @@ export async function scanFunction(fn, context, options = {}) {
 //   maxFiles      — files walked (S3a, at most 1,000)
 //   maxFunctions  — eligible functions scanned (S3b)
 //   timeLimitMs   — whole-scan limit (S3d)
-//   batteryCap    — per-function battery cap (S3c, card 35)
+//   batteryCap    — per-function battery cap (S3c)
 //   runner        — { timeoutMs, memoryLimitMb } for the sandbox
 //   now           — clock for the time bound only; injectable so
 //                   the bound can be exercised deterministically
@@ -685,7 +684,7 @@ export async function scanTree(files, options = {}) {
   };
 }
 
-// Scan the connected repo (card 49) at its recorded SHA. Refuses in
+// Scan the connected repo at its recorded SHA. Refuses in
 // plain language when nothing is connected, and passes a read
 // failure through the same way — a scan that could not read the
 // repo is not a scan result.
@@ -700,7 +699,7 @@ export async function scanConnectedRepo(options = {}) {
   return { ok: true, scan };
 }
 
-// Scan a local directory (a test fixture, or the card 45 scan
+// Scan a local directory (a test fixture, or the scan
 // corpus used as one under §2 C6). Repo and SHA labelling are the
 // caller's to supply in options; a local tree has no recorded SHA
 // of its own.

@@ -1,7 +1,7 @@
-# Engine core — sandbox runner and proof wall (card 33)
+# Engine core — sandbox runner and proof wall
 
 This is the foundation the rest of the engine builds on: the extractor
-(card 34) and the input battery (card 35) feed cases into this runner,
+and the input battery feed cases into this runner,
 and the wall renders what comes back.
 
 ## Runner — `src/runner/`
@@ -36,7 +36,7 @@ and the wall renders what comes back.
 
 ## Extractor — `src/extractor/`
 
-- `extract.js` — the deterministic assumption extractor (card 34).
+- `extract.js` — the deterministic assumption extractor.
   - `extractAssumptions(source)` reads one function (the same source
     shapes the runner accepts) and returns either a list of
     assumptions or an explicit "can't test this yet" result carrying
@@ -50,7 +50,7 @@ and the wall renders what comes back.
     `assumption` (plain language), `construct` (the code construct
     that implies it), `breakingInput` (that input class in words),
     and `caseTemplate` — the runner-case shape the input battery
-    (card 35) starts from, keeping the entry's `id` and `assumption`
+    starts from, keeping the entry's `id` and `assumption`
     text and adding concrete `args`.
   - Rules fire on constructs, never on function names, and each rule
     is guard-aware: a construct with a guard that neutralises it (a
@@ -69,11 +69,11 @@ and the wall renders what comes back.
     function the screen turns away is out of scope here too.
   - `tools/score-extractor.js <functions.js> [claims-out.json]` runs
     the extractor over a module and writes harness claims, for the
-    precision measurement (card 46).
+    precision measurement.
 
 ## Battery — `src/battery/`
 
-- `generate.js` — the input battery generator (card 35).
+- `generate.js` — the input battery generator.
   - `generateBattery(source, options)` consumes one function's
     extractor result (or runs the extractor itself) and returns a
     capped list of runner cases: `{ functionName, testable, cap,
@@ -112,7 +112,7 @@ and the wall renders what comes back.
 
 ## Guard suggester — `src/guard/`
 
-- `suggest.js` — the guard suggester (card 36).
+- `suggest.js` — the guard suggester.
   - `suggestForResult(source, result, options)` reads one runner
     result and, for every assumption that did not hold, offers at
     most one guard: a single line the reader can paste at the top
@@ -174,9 +174,11 @@ and the wall renders what comes back.
   (metadata, tree, file contents at that SHA) must work or connect
   fails visibly, names the failing step, and leaves no half-connected
   state. All requests are GETs under the app-token identity — read
-  access only, no writes of any kind. For this sprint the only repo
-  that may be connected is `lj8-labs/BlindMerge`; any other repo is
-  refused in plain language before any request. `disconnect()` stops
+  access only, no writes of any kind. A connection may only
+  name a repo its identity is entitled to: the repos of the
+  BlindMerge app installation it runs under, or, for the local
+  default, the demonstration repo `lj8-labs/BlindMerge`; any
+  other repo is refused in plain language before any request. `disconnect()` stops
   all further reads; `readConnectedTree()` returns the connected
   repo's files at the recorded SHA in the `{ path, source }` shape
   discovery consumes.
@@ -193,7 +195,7 @@ and the wall renders what comes back.
   declaration, a function/arrow bound to a variable, an object
   property, a class method, or an export — and anonymous inline
   callbacks are counted per file, never listed as functions.
-  Eligibility is the extractor's classification (card 34), plus two
+  Eligibility is the extractor's classification, plus two
   documented extensions the extractor cannot see from one function
   alone: reading or mutating module-level mutable state, and
   mutating an input argument. Every ineligible function carries a
@@ -211,14 +213,14 @@ and the wall renders what comes back.
   `{ path, source }` shape, for fixtures and the scan corpus.
 - `tools/verify-discovery.js <corpus-dir>` checks discovery against
   a scan corpus ground truth (`expected-discovery.json`). Against
-  the workspace scan corpus it matches exactly: v1 — 60 functions,
+  the scan corpus it matches exactly: v1 — 60 functions,
   49 eligible (48 exported + 1 internal), 11 ineligible with
   reasons; v2 — 39 functions, 31 eligible, 8 ineligible.
 
 ## Scan orchestration — `src/scan/`
 
-- `scan.js` — runs the full engine across a codebase (card 50,
-  acceptance criteria §4). `scanTree(files, options)` takes the
+- `scan.js` — runs the full engine across a codebase
+  (acceptance criteria §4). `scanTree(files, options)` takes the
   `{ path, source }` shape discovery consumes, runs discovery with
   each function's own source attached, and for every eligible
   function — in deterministic discovery order — extracts its
@@ -227,7 +229,7 @@ and the wall renders what comes back.
   for the wall. The per-function run itself is `scanFunction(fn,
   context, options)` — the one implementation of the S1 standard,
   which `scanTree` applies to every function and the wall's
-  per-function actions (card 56) apply to a single one.
+  per-function actions apply to a single one.
   `scanConnectedRepo()` scans the connected repo at
   its recorded SHA; `scanLocalTree(dir)` scans a local fixture.
   Bounds: at most 1,000 files walked, 200 eligible functions
@@ -266,7 +268,7 @@ and the wall renders what comes back.
   in one module: the summary sentence and count line, the outcome
   state lines, the six plain-language skip reasons, the filter and
   search strings, and the per-function action labels (§6.7). The
-  wording follows Design & Growth's repo-scan draft (card 47); a
+  wording follows the repo-scan flow draft; a
   wording change touches this file only.
 - `scan-wall.js` — turns one scan result (the object `src/scan/`
   produces) into the results wall: the repo summary block with its
@@ -281,7 +283,7 @@ and the wall renders what comes back.
   (design §6.7) — buttons and an own-input field keyed by the
   function's identity, for a host page to wire.
 - `actions.js` — the engine wiring behind those per-function
-  actions (card 56): a session built from the scanned tree plus
+  actions: a session built from the scanned tree plus
   the scan result. Re-test re-runs one function through
   `scanFunction` with the identical battery plus any user-added
   inputs; Add your own input records an argument list and re-runs
@@ -324,7 +326,7 @@ and the wall renders what comes back.
   functions unexamined and nothing already failed — a partial
   check never passes, an error is never a pass, and an error in
   the tooling is never reported as a failure of the code. Guard
-  suggestions (card 36) are attached to broke assumptions as text
+  suggestions are attached to broke assumptions as text
   only. The result reconciles exactly: changed functions =
   checked + not checked, each not-checked entry with its reason.
 - `comment.js` — the summary comment (§6, M1–M8) and the check
@@ -338,7 +340,7 @@ and the wall renders what comes back.
   (GitHub refuses, rather than trims, anything over its caps) and
   trimmed by a fixed ladder that never drops the header, the
   aggregate, the totals or the not-checked list. One stated
-  difference from Design & Growth's card 47 draft: the criteria's
+  difference from the repo-scan flow draft: the criteria's
   §6.1 requires a comment for all three demonstration outcomes,
   so a nothing-testable PR still gets the comment, stating why,
   where the draft's default there was no comment.
@@ -360,7 +362,7 @@ and the wall renders what comes back.
   with the reason stated; a refused check creation is reported to
   the caller while the comment is still attempted.
 - `tools/run-pr-check.js <pr-number> [--dry-run]` runs that flow
-  against a real PR of this repo under the lj8-builder app token
+  against a real PR of this repo under a GitHub App token
   (`BLINDMERGE_GITHUB_TOKEN`); the dry run prints the outcome and
   the comment it would post, without any write. The demonstration
   set (§6.1) — a broke-assumption PR failing, an all-held PR

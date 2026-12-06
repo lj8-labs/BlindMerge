@@ -1,6 +1,6 @@
 // Extractor tests. Run with: npm test
 //
-// Every behaviour in card 34's done criteria has a test here: plain-
+// Every behaviour in the done criteria has a test here: plain-
 // language assumptions tied to their construct, full determinism,
 // out-of-scope functions getting an explicit "can't test this yet",
 // no model anywhere in the path (the module's imports are audited),
@@ -8,9 +8,9 @@
 // a guard that neutralises it produces no entry), dead code and
 // literal text never being read as constructs, and the precision
 // self-check figures against small in-repo fixtures shaped like the
-// locked benchmark families. The locked benchmark itself lives in the
-// workspace, not this repo; Reviewer's harness scores the real gate
-// (card 46) from the output of tools/score-extractor.js.
+// locked benchmark families. The locked benchmark itself is not
+// in this repo; the precision harness scores the real gate
+// from the output of tools/score-extractor.js.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
