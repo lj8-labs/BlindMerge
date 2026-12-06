@@ -20,11 +20,17 @@
    its iris would park behind the hero band and the band's bottom edge
    would cut the eye in half; instead a scroll-driven vertical shift
    holds the whole eye below the band's bottom edge while the hero is
-   in view, then eases back to nothing as the reveal band approaches
-   the centre of the viewport, arriving at centre with the band. The
-   shift is a transform on the canvas element, so it costs nothing per
-   frame. In reduced mode the still frame snaps to the shift the
-   current scroll position calls for.
+   in view. The shift is tied to the reveal band's position: it falls
+   in direct proportion to the scroll as the band approaches the
+   centre of the viewport, reaches nothing exactly when the band is
+   centred, and stays at nothing for the rest of the scroll. Because
+   the shift falls more slowly than the page scrolls, the eye only
+   ever travels down the page, never up, and it is never cut in half.
+   The value is applied in full on the frame it is measured, with no
+   easing step and no lag behind the scroll. The shift is a transform
+   on the canvas element, so it costs nothing per frame. In reduced
+   mode the still frame takes the shift the current scroll position
+   calls for.
 
    Readability is protected two ways, and both are required:
    1. Surfaces cover the layer: opaque ones (wall tiles, cards, the
@@ -298,20 +304,21 @@
   };
 
   /* How much of the shift applies at the current scroll position: all
-     of it at scroll 0, easing smoothly to none as the reveal band
-     reaches the centre of the viewport, and none beyond that. Driven
-     by the band's measured centre, the same measurement the fit and
-     the dim already use. */
+     of it at scroll 0, falling in direct proportion to the scroll as
+     the reveal band approaches the centre of the viewport, none from
+     the moment the band is centred onwards. Driven by the band's
+     measured centre, the same measurement the fit and the dim already
+     use. The fall is linear, so the eye's position down the page only
+     ever increases: it never jumps or drifts back up. */
   FixedEye.prototype.shiftTargetNow = function () {
     if (!this.bandCenter || !this.heroBottom) return 0;
     var vh = window.innerHeight || 800;
     var centreAt = this.bandCenter - vh / 2;
     if (centreAt <= 0) return 0;
-    var t = clamp(window.scrollY / centreAt, 0, 1);
-    return 1 - t * t * (3 - 2 * t);
+    return clamp(1 - window.scrollY / centreAt, 0, 1);
   };
 
-  /* Apply the eased shift as a transform on the canvas element: the
+  /* Apply the current shift as a transform on the canvas element: the
      stylesheet centres the canvas with translate(-50%, -50%), so the
      shift rides inside that same transform and the compositor moves
      the layer for free. At zero the inline transform is cleared and
@@ -514,9 +521,11 @@
        the rect key carries it so the cached base re-renders as it
        changes. */
     this.bandBoost += (this.boostTargetNow() - this.bandBoost) * 0.06;
-    /* Top-of-page shift eases with the same step: full shift while the
-       hero is in view, gone by the time the reveal band centres. */
-    this.shift += (this.shiftTargetNow() - this.shift) * 0.06;
+    /* Top-of-page shift: the band-tied target is applied in full on
+       this frame, with no easing step, so the shift is always exactly
+       where the current scroll position puts it and never trails
+       behind the scroll. */
+    this.shift = this.shiftTargetNow();
     this.applyShift();
     /* Scroll dim: full strength through the hero and the reveal band,
        half strength after the band, eased at about 6% of the remaining
@@ -531,6 +540,11 @@
   FixedEye.prototype.start = function (reduced) {
     this.stop();
     this.reduced = reduced;
+    /* Measure before the first frame either way: the shift carries
+       no easing, so the first painted frame must already carry the
+       value the current scroll position calls for, with no frame of
+       the centred eye flashing at the top of the page. */
+    this.refreshRects();
     if (reduced) {
       /* One still frame: fixed gaze, no following, no blinking. */
       this.gaze = { x: 0.30, y: 0.02 };
@@ -542,9 +556,8 @@
       this.fit = this.fitTargetNow();
       this.applyWidth();
       this.bandBoost = this.boostTargetNow();
-      /* No loop to ease the shift in reduced mode either: snap to the
-         shift the current scroll position calls for, so the still
-         frame sits where the animated eye would be. */
+      /* The still frame takes the shift the current scroll position
+         calls for, so it sits where the animated eye sits. */
       this.shift = this.shiftTargetNow();
       this.applyShift();
       this.dim = window.scrollY > this.dimStart() ? 0.5 : 1;
