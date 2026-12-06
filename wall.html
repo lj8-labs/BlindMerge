@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BlindMerge: Results wall</title>
+  <title>BlindMerge: Sample results wall</title>
   <link rel="icon" type="image/png" href="/assets/blindmerge-mark.png" />
   <link rel="stylesheet" href="/assets/blackout.css" />
 </head>
@@ -26,16 +26,16 @@
 <main>
   <section class="stub" style="padding-top:56px">
     <div class="wrap">
-      <div class="kicker">Results wall</div>
+      <div class="kicker">Sample results wall</div>
       <h1 class="stub-h">The proof wall, running live rows.</h1>
-      <p class="body-copy">Each tile below is one input the sandbox runner actually ran: the input, what came back, and whether the assumption held. Tiles land one at a time as results arrive.</p>
+      <p class="body-copy">This is a sample wall. Each tile below is one input the sandbox runner actually ran: the input, what came back, and whether the assumption held. Tiles land one at a time as results arrive.</p>
       <div class="controls" style="margin-top:30px">
         <button type="button" class="primary-button" id="run-btn">Run the wall</button>
         <button type="button" class="secondary-button" id="reset-btn">Reset</button>
       </div>
       <p class="sum-line" id="summary" role="status">Not run yet.</p>
       <div id="wall-root" style="margin-top:26px"></div>
-      <p class="smallprint" style="margin-top:18px">Rows come from the runner output in <code>src/wall/sample-results.json</code>, produced by running the sample functions through the sandbox. Serve this folder over HTTP (for example <code>npx serve .</code>) so the page can load that file.</p>
+      <p class="smallprint" style="margin-top:18px">A sample wall: real runner output for a set of sample functions, so you can see the shape of a finished result before you run a scan of your own.</p>
     </div>
   </section>
 </main>
@@ -136,7 +136,7 @@
         .then(function (res) { if (!res.ok) throw new Error("load failed"); return res.json(); })
         .then(function (results) { runWall(results); })
         .catch(function () {
-          summary.textContent = "The sample runner output could not be loaded. Serve this folder over HTTP and try again.";
+          summary.textContent = "The sample results could not be loaded. Please try again.";
         })
         .finally(function () { runBtn.disabled = false; });
     });
