@@ -105,17 +105,36 @@ The free tier is the full first repo scan with no signup, within the bounds abov
 
 ## Hosted identity: the BlindMerge GitHub App
 
-The hosted functions act as the dedicated BlindMerge GitHub App (App ID 6058513, installed on this repo only, installation 189016655). This is the identity users see on PR checks and comments. The functions hold no standing token. For each use, they sign a short-lived app JWT with the app's private key and exchange it for an installation access token (`src/hosted/app-token.js`), use it for that call, and let it go. Nothing is cached or stored.
+The hosted tier acts as the dedicated BlindMerge GitHub App (App ID 6058513). This is the identity users see on PR checks and comments, and the app visitors install to use the hosted tier. Anyone can install the app on the repos they choose: scans and PR checks work on any repo in an installation, and a repo the app is not installed on is refused in plain language before anything runs.
 
-Configuration is environment only. At the Vercel setup stage, set:
+There is no standing token. For each use, a short-lived app JWT is signed with the app's private key and exchanged for an installation access token (`src/hosted/app-token.js`), used for that call, and let go. Nothing is cached or stored. Tokens are minted per installation, where they are used: the site functions mint for the service installation (this repo's own installation, 189016655) to dispatch the scan workflow and read held results back; the workflow's fetch job mints for the visitor's installation to read that visitor's repos, and its report job mints for the same installation to post PR check results. The workflow job that executes scanned code holds no secrets and no token.
 
-| Env var | Value |
-| --- | --- |
-| `BLINDMERGE_APP_PRIVATE_KEY` | The app's private key (PEM). Generated at the Vercel setup stage and set only in the Vercel env. Never committed to this repo, never logged. There is no default. |
-| `BLINDMERGE_APP_ID` | Optional override. Defaults to `6058513`. |
-| `BLINDMERGE_APP_INSTALLATION_ID` | Optional override. Defaults to `189016655`. |
+### Secrets
+
+Configuration lives in environment variables and secret stores only. Nothing is committed to this repo.
+
+| Name | Where it lives | What it is for |
+| --- | --- | --- |
+| `BLINDMERGE_APP_PRIVATE_KEY` | The Vercel project env, and an Actions secret on this repo | The app's private key (PEM). The site functions use the Vercel copy; the scan workflow's fetch and report jobs use the Actions copy, because they mint visitor installation tokens where the work happens. Generated once, at deployment, and set in both stores. Never committed, never logged. There is no default. |
+| `BLINDMERGE_WEBHOOK_SECRET` | The Vercel project env, and the webhook secret in the app's settings (the same value) | Lets `/api/webhook` verify that a pull_request delivery really came from GitHub before anything is dispatched. Generated at deployment and set in both places. It is never an Actions value. |
+| `BLINDMERGE_APP_ID` | The Vercel project env (optional) | Override for the app ID. Defaults to `6058513`. |
+| `BLINDMERGE_APP_INSTALLATION_ID` | The Vercel project env (optional) | Override for the service installation the site functions mint for. Defaults to `189016655`. |
 
 If the private key is not set, the hosted functions report a plain "not configured" state and do nothing. They never fall back to any other identity.
+
+### App settings
+
+Two settings on the BlindMerge GitHub App complete the setup:
+
+- **Setup URL:** the deployed site's `/scan` page, with redirect on update, so a visitor who installs the app lands back on the site with their installation named.
+- **Webhook:** active, pointing at the deployed site's `/api/webhook` endpoint, with the **pull_request** event selected and the webhook secret set to the same value as `BLINDMERGE_WEBHOOK_SECRET` above. Until this is done the endpoint receives nothing and PR checks on installed repos do not fire; repo scans are unaffected.
+
+### Deploy order
+
+1. Import this repo into Vercel. The project root is the repo root and there is no build command; `vercel.json` carries the config.
+2. Set the Vercel env vars and the Actions secret from the table above, and complete the two app settings.
+3. Deploy.
+4. Call `POST /api/connect` once and read the response before announcing anything. A connected reply confirms the app identity is configured and minting as expected; a "not configured" reply names what is missing.
 
 ## Contributing
 
