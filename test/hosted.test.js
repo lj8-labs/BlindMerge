@@ -489,7 +489,11 @@ test("landing page carries the approved wording and no pricing or signup machine
 test("landing page labels the example wall and backs the problem with sourced figures", () => {
   const html = readFileSync(join(repoRoot, "index.html"), "utf8");
   assert.ok(html.includes('<h2 class="wall-title">Example wall</h2>'));
-  assert.ok(html.includes("calculateTotal(items, taxRate)"));
+  assert.ok(html.includes("calculateTaxedTotal(items, taxRate)"));
+  assert.ok(!html.includes("calculateTotal(items, taxRate)"),
+    "the landing example must not reuse the demo's calculateTotal name for a different function");
+  assert.ok(html.includes('<a class="text-link" href="/demo">See it run first</a>'),
+    "the hero must carry a quiet secondary demo link beside the main call to action");
   assert.ok(html.includes("tested against <b data-count-up>15</b> inputs"));
   for (const line of [
     "The problem is not writing code. It is checking it.",
@@ -505,12 +509,14 @@ test("landing page labels the example wall and backs the problem with sourced fi
     "96%",
     "do not fully trust AI-generated code",
     "Sonar State of Code 2026, 1,100+ developers",
-    "11.4",
-    "median time developers spend reviewing AI-generated code",
-    "Survey of 2,847 developers, Q1 2026",
   ]) {
     assert.ok(html.includes(line), `index.html is missing: ${line}`);
   }
+  // The 11.4 hours stat named no publisher in the team's
+  // records, so the card is removed rather than dressed up
+  // with an invented source.
+  assert.ok(!html.includes("11.4"), "index.html must not carry the unsourced 11.4 hours stat");
+  assert.ok(!html.includes("2,847"), "index.html must not carry the unsourced survey size");
   assert.ok(html.includes("How we test BlindMerge itself:"));
   assert.ok(html.includes('<a href="/benchmark">the benchmark and the method</a>'));
 });
@@ -736,6 +742,13 @@ test("FAQ page carries the approved questions and the privacy sentence", () => {
     assert.ok(html.includes(line), `faq.html is missing: ${line}`);
   }
   assert.ok(html.includes(PRIVACY_SENTENCE_A));
+  assert.ok(html.includes("TypeScript files are listed as skipped in this version."));
+  assert.ok(html.includes("Results are held as a GitHub Actions artefact for 90 days."));
+  assert.ok(html.includes("a held wall can be reopened from the same connection by anyone with the link for that repo and commit"));
+  assert.ok(html.includes("Disconnecting clears the connection on this device only."));
+  assert.ok(html.includes("What if I think a result is wrong?"));
+  assert.ok(html.includes("report it through the repo's GitHub issues"));
+  assert.ok(html.includes('<a href="https://github.com/lj8-labs/BlindMerge/issues">open an issue on GitHub</a>'));
 });
 
 test("changelog page lists version releases only, with 0.1.0 as the first public release", () => {
@@ -744,7 +757,8 @@ test("changelog page lists version releases only, with 0.1.0 as the first public
   assert.ok(html.includes("direction, not a schedule"));
   assert.ok(html.includes("Version 1.0.0 is reserved"));
   assert.ok(html.includes("0.1.0: the first public release"));
-  assert.ok(html.includes("5 December 2026"));
+  assert.ok(html.includes("6 December 2026"));
+  assert.ok(!html.includes("5 December 2026"));
   // Exactly one release entry at launch: a single version heading, and no
   // per-PR entries of the kind the page carried before the rewrite.
   const versionHeadings = html.match(/<h3>\d+\.\d+\.\d+/g) || [];
@@ -771,6 +785,11 @@ test("compare page concedes where the alternatives win and states BlindMerge's l
   ]) {
     assert.ok(html.includes(line), `compare.html is missing: ${line}`);
   }
+  assert.ok(html.includes("Careful reading does not scale to every function an AI can write in an afternoon."));
+  assert.ok(!html.includes("11.4"), "compare.html must not carry the unsourced 11.4 hours stat");
+  assert.ok(!html.includes("2,847"), "compare.html must not carry the unsourced survey size");
+  assert.ok(html.includes('The rest of the evidence so far: <a href="/benchmark">the benchmark and the method</a>.'),
+    "the compare proof line must point readers to /benchmark");
   const how = readFileSync(join(repoRoot, "how.html"), "utf8");
   assert.ok(
     how.includes("How this compares to reading the code yourself or asking a chatbot"),
@@ -783,6 +802,7 @@ test("scan page carries the connect, queued and disconnect wording", () => {
   for (const line of [
     "Connect a repo",
     "Connect with GitHub",
+    "TypeScript files are listed as skipped in this version.",
     "Choose a repo to scan",
     "Scan this repo",
     "Your scan is queued. It will start automatically. You don't need to stay on this page.",
