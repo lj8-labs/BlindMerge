@@ -11,15 +11,20 @@
 // it, no further reads are made and the repo reports as not
 // connected.
 //
-// Scope boundary (C6/C7): for this sprint the only repo that may be
-// connected is lj8-labs/BlindMerge. Any other repo is refused in plain
-// language before any request is made; connecting one would need
-// Lewie's explicit approval first. The identity is the existing
-// app-token setup (C8): the caller passes the lj8-builder app token
-// (or sets BLINDMERGE_GITHUB_TOKEN); the token is used only in the
-// Authorization header, never recorded in the connection state and
-// never logged. If a read fails, connect fails visibly, names the
-// failing step, and leaves no half-connected state (C2).
+// Scope boundary (C6/C7, widened by card 114): a repo may be
+// connected when the connection's identity is entitled to it.
+// The default stays the demonstration repo. A hosted visitor
+// connection passes the repo list of the BlindMerge app
+// installation it runs under (options.installedRepos, read back
+// from GitHub by src/hosted/installation.js), and then exactly
+// those repos may connect: the installed-repo check. Any other
+// repo is refused in plain language before any request is made.
+// The identity is the app-token setup (C8): the caller passes
+// the installation token (or sets BLINDMERGE_GITHUB_TOKEN); the
+// token is used only in the Authorization header, never recorded
+// in the connection state and never logged. If a read fails,
+// connect fails visibly, names the failing step, and leaves no
+// half-connected state (C2).
 //
 // All network access goes through an injectable fetch so tests run
 // with no network. Deterministic: the same repo state always records
@@ -69,23 +74,36 @@ async function getJson(fetchImpl, token, url, step) {
   return response.json();
 }
 
-// Connect the demonstration repo. `repo` must be "owner/name".
-// Options: { token, fetchImpl, allowRepo } — allowRepo exists so
-// tests can exercise the flow against a fixture name; production
-// callers leave it unset and only DEMONSTRATION_REPO is accepted.
+// Connect a repo. `repo` must be "owner/name".
+// Options: { token, fetchImpl, allowRepo, installedRepos }:
+// allowRepo exists so tests can exercise the flow against a
+// fixture name; installedRepos is the hosted path's installed-
+// repo check (the full names of the repos the caller's
+// BlindMerge app installation can see). Production callers pass
+// one of those two, or leave both unset and only
+// DEMONSTRATION_REPO is accepted.
 export async function connectRepo(repo, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
-  const allowed = options.allowRepo ?? DEMONSTRATION_REPO;
 
   if (typeof repo !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     return plainFailure("identify the repo",
       "a repo is named as owner/name, for example lj8-labs/BlindMerge");
   }
-  if (repo !== allowed) {
-    return plainFailure("identify the repo",
-      `${repo} is outside the v1 scope: only ${allowed} can be connected ` +
-      "in this sprint, and any other repo needs Lewie's approval first");
+  if (Array.isArray(options.installedRepos)) {
+    if (!options.installedRepos.includes(repo)) {
+      return plainFailure("identify the repo",
+        `${repo} is not one of the repos BlindMerge is installed on for this ` +
+        "connection. Install the BlindMerge app on that repo, or choose one " +
+        "of the repos it is already installed on");
+    }
+  } else {
+    const allowed = options.allowRepo ?? DEMONSTRATION_REPO;
+    if (repo !== allowed) {
+      return plainFailure("identify the repo",
+        `${repo} is outside the v1 scope: only ${allowed} can be connected ` +
+        "in this sprint, and any other repo needs Lewie's approval first");
+    }
   }
   if (!token) {
     return plainFailure("read repo metadata",

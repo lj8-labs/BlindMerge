@@ -6,18 +6,29 @@
 // executes scanned code. This module is the testable core the thin
 // Vercel functions in api/ wrap:
 //
-//   - connect: the v1 boundary repo (src/connect/connect.js) is
-//     connected server-side under the BlindMerge GitHub App's
-//     identity: a short-lived installation token minted per use
-//     from the app's private key (src/hosted/app-token.js, card
-//     80) — the functions hold no standing token. A visitor
-//     needs no account and no signup — there is no user record
-//     anywhere in this flow.
+//   - connect: a repo is connected server-side under the
+//     BlindMerge GitHub App's identity: a short-lived
+//     installation token minted per use from the app's private
+//     key (src/hosted/app-token.js, card 80), the functions hold
+//     no standing token. Since card 114 the installation is the
+//     visitor's own: they install the app on their account or
+//     org, and connect lists the repos of THEIR installation
+//     (src/hosted/installation.js). Our own repo connects
+//     through the same path under its own installation. A
+//     visitor needs no BlindMerge account and no signup: there
+//     is no user record anywhere in this flow; the installation
+//     ID from GitHub's install redirect is the only handle.
 //   - start scan: a workflow_dispatch into this repo's
-//     blindmerge-scan workflow, carrying only {repo, sha, scan_id}.
-//     The workflow runs the engine and publishes the results file
-//     as a run artefact (see the scan workflow at
-//     .github/workflows/blindmerge-scan.yml and
+//     blindmerge-scan workflow, carrying only {repo, sha,
+//     scan_id, installation_id}. The dispatch itself is made
+//     under the SERVICE installation (this repo's own, the env
+//     default), because the workflow lives here; the scan's
+//     repo reads and the workflow's snapshot fetch run under
+//     the visitor's installation, and a scan is only dispatched
+//     after the installed-repo check passes for that
+//     installation. The workflow runs the engine and publishes
+//     the results file as a run artefact (see the scan workflow
+//     at .github/workflows/blindmerge-scan.yml and
 //     tools/run-hosted-scan.js).
 //   - wall: the results file is read back from the artefact store.
 //
@@ -42,7 +53,13 @@
 import { connectRepo, DEMONSTRATION_REPO } from "../connect/connect.js";
 import { unzipTextFiles } from "./zip.js";
 import { summariseScan } from "./metrics.js";
-import { mintInstallationToken, NOT_CONFIGURED_REASON } from "./app-token.js";
+import {
+  mintInstallationToken, NOT_CONFIGURED_REASON, BLINDMERGE_INSTALLATION_ID,
+} from "./app-token.js";
+import {
+  parseInstallationId, listInstallationRepos, notInstalledReason,
+  NO_INSTALLATION_REASON,
+} from "./installation.js";
 
 export const SERVICE_REPO = "lj8-labs/BlindMerge";
 export const SCAN_WORKFLOW_FILE = "blindmerge-scan.yml";
@@ -107,9 +124,9 @@ export function resultsRecord(scan, completedAt, options = {}) {
 // Resolve the GitHub token for one hosted call. The hosted
 // functions hold no standing token: the token is a short-lived
 // installation token minted per use from the dedicated
-// BlindMerge GitHub App (src/hosted/app-token.js — App ID and
-// installation ID from the env contract there, the private key
-// from BLINDMERGE_APP_PRIVATE_KEY in the function's environment
+// BlindMerge GitHub App (src/hosted/app-token.js, App ID from
+// the env contract there, the private key from
+// BLINDMERGE_APP_PRIVATE_KEY in the function's environment
 // only). Two injection seams exist for tests and tools, in the
 // style of the rest of this module: options.token supplies a
 // token directly, and options.tokenProvider supplies one
@@ -118,6 +135,14 @@ export function resultsRecord(scan, completedAt, options = {}) {
 // is not configured, this returns { token: null, reason } with
 // the plain-language not-configured state — there is no
 // fallback to any other identity, by design (card 80).
+//
+// Which installation the token is FOR depends on the call
+// (card 114): options.installationId names the visitor's
+// installation and is used for that visitor's repo reads. The
+// service calls (the workflow dispatch and the artefact store,
+// which both live in SERVICE_REPO) resolve through
+// resolveServiceToken, which always mints for the service
+// installation (the env default) and never for a visitor's.
 async function resolveHostedToken(options = {}) {
   if (typeof options.token === "string" && options.token) {
     return { token: options.token };
@@ -131,9 +156,23 @@ async function resolveHostedToken(options = {}) {
   const minted = await mintInstallationToken({
     fetchImpl: options.fetchImpl ?? globalThis.fetch,
     env: options.env,
+    ...(options.installationId ? { installationId: options.installationId } : {}),
   });
   if (!minted.configured) return { token: null, reason: minted.reason };
   return { token: minted.token };
+}
+
+// The service installation's token: the installation on
+// SERVICE_REPO itself (ours). Used only for calls against
+// SERVICE_REPO: dispatching the scan workflow and reading the
+// artefact store the held walls live in. The explicit token and
+// tokenProvider seams pass straight through, as in
+// resolveHostedToken; an installationId in options is ignored
+// here on purpose, so a visitor's installation can never be
+// used against the service repo by accident.
+async function resolveServiceToken(options = {}) {
+  const { installationId, ...rest } = options;
+  return resolveHostedToken(rest);
 }
 
 // The plain-language reason for an unexpected failure inside a
@@ -162,7 +201,7 @@ export function hostedErrorReason(err) {
 // null, never estimated from completed records.
 export async function countScanStarts(options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const { token } = await resolveHostedToken(options);
+  const { token } = await resolveServiceToken(options);
   if (!token) return null;
   const data = await getJson(fetchImpl, token,
     `${API_BASE}/repos/${SERVICE_REPO}/actions/workflows/${SCAN_WORKFLOW_FILE}/runs?per_page=1`);
@@ -191,39 +230,64 @@ async function getJson(fetchImpl, token, url) {
 // Connect — no signup, no visitor account
 // ---------------------------------------------------------------------------
 
-// Connect the v1 boundary repo under the hosted identity: a
-// short-lived installation token minted per use from the
-// BlindMerge GitHub App. The visitor supplies nothing: no
-// account, no token, no form.
-export async function hostedConnect(options = {}) {
-  const { token, reason } = await resolveHostedToken(options);
+// Connect under the hosted identity. Two shapes:
+//
+//   hostedConnect({ installationId }): the visitor path
+//   (card 114): the installation is the visitor's own. A token
+//   is minted for THAT installation and its repository list is
+//   read back from GitHub; the result carries the list, which
+//   is what the scan page's repo picker renders. The visitor
+//   supplies no account and no token: the installation ID from
+//   GitHub's install redirect is the whole handle.
+//
+//   hostedConnect(), the original path: our own repo under
+//   the service installation, unchanged, and the regression
+//   case for the visitor path.
+export async function hostedConnect(request = {}, options = {}) {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const installationId = parseInstallationId(request.installationId);
+  if (request.installationId !== undefined && request.installationId !== null && !installationId) {
+    return { connected: false, reason: NO_INSTALLATION_REASON };
+  }
+  if (installationId) {
+    const listed = await listInstallationRepos(installationId, options);
+    if (!listed.ok) return { connected: false, reason: listed.reason };
+    return {
+      connected: true,
+      installationId,
+      repos: listed.repos,
+    };
+  }
+  const { token, reason } = await resolveServiceToken(options);
   if (!token) {
     return { connected: false, reason: reason ?? NOT_CONFIGURED_REASON };
   }
-  return connectRepo(DEMONSTRATION_REPO, {
-    token,
-    fetchImpl: options.fetchImpl ?? globalThis.fetch,
-  });
+  return connectRepo(DEMONSTRATION_REPO, { token, fetchImpl });
 }
 
 // ---------------------------------------------------------------------------
 // Start a scan — dispatch only; execution happens on Actions
 // ---------------------------------------------------------------------------
 
-// Validate and dispatch a first scan. Only the v1 boundary repo
-// can be scanned (the same scope rule connect enforces, C6/C7);
-// anything else is refused in plain language before any request.
-// No caller identity is accepted or required — the free tier has
-// no signup to check against.
+// Validate and dispatch a scan. The repo must belong to the
+// connection's installation (the installed-repo check, card
+// 114): with an installation named in the request, that is the
+// visitor's installation and its repository list is read back
+// from GitHub before anything is dispatched; with none named,
+// the only repo in scope is our own, under the service
+// installation it has always used. Anything else is refused in
+// plain language before any dispatch. No caller identity is
+// accepted or required: the free tier has no signup to check
+// against.
 export async function startHostedScan(request = {}, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const repo = request.repo ?? DEMONSTRATION_REPO;
 
-  if (repo !== DEMONSTRATION_REPO) {
+  if (typeof repo !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     return {
       started: false,
-      reason: `${repo} is outside the v1 scope: only ${DEMONSTRATION_REPO} can be ` +
-        "connected in this sprint, and any other repo needs Lewie's approval first",
+      reason: `${repo} does not look like a repo: a repo is named as owner/name. ` +
+        "Nothing was scanned and nothing was changed.",
     };
   }
   if (request.sha && !/^[0-9a-f]{7,40}$/i.test(String(request.sha))) {
@@ -233,26 +297,61 @@ export async function startHostedScan(request = {}, options = {}) {
         "SHA (7 to 40 hex characters). Nothing was scanned and nothing was changed.",
     };
   }
-  // One identity for the whole start: a short-lived installation
-  // token minted per use from the BlindMerge GitHub App (card
-  // 80). The earlier split — a read token for connect and a
-  // separate dispatch token — is gone: the app's installation
-  // token carries both, because the app itself holds Actions
-  // write and Contents read. If the app identity is not
-  // configured, the start fails cleanly here, before any
-  // request, and never falls back to another identity.
-  const resolved = await resolveHostedToken(options);
-  if (!resolved.token) {
-    return { started: false, reason: resolved.reason ?? NOT_CONFIGURED_REASON };
+
+  // The installation this connection runs under: the visitor's
+  // when one is named, otherwise the service installation (our
+  // own repo's). A named installation that is not an
+  // installation ID at all is refused before any call.
+  const namedInstallation = request.installationId !== undefined && request.installationId !== null;
+  const installationId = namedInstallation
+    ? parseInstallationId(request.installationId)
+    : BLINDMERGE_INSTALLATION_ID;
+  if (namedInstallation && !installationId) {
+    return { started: false, reason: NO_INSTALLATION_REASON };
   }
-  const token = resolved.token;
+
+  // The installed-repo check, and the token for this repo's
+  // reads. For a visitor installation the repository list is
+  // read back from GitHub with a token minted for that
+  // installation, and the repo must be in it. For the service
+  // installation the check is the one repo it covers.
+  let repoToken;
+  let installedNames;
+  if (namedInstallation) {
+    const listed = await listInstallationRepos(installationId, options);
+    if (!listed.ok) return { started: false, reason: listed.reason };
+    installedNames = listed.repos.map((r) => r.fullName);
+    if (!installedNames.includes(repo)) {
+      return { started: false, reason: notInstalledReason(repo) };
+    }
+    repoToken = listed.token;
+  } else {
+    if (repo !== DEMONSTRATION_REPO) {
+      return {
+        started: false,
+        reason: notInstalledReason(repo),
+      };
+    }
+    installedNames = [DEMONSTRATION_REPO];
+  }
 
   // Resolve the commit the scan will be held against: the caller
   // may name one; otherwise the repo's current HEAD, read under
-  // the same minted app identity the dispatch below uses.
+  // the repo's own installation token.
   let sha = request.sha ?? null;
   if (!sha) {
-    const connection = await hostedConnect({ ...options, token, fetchImpl });
+    if (!repoToken) {
+      const resolved = await resolveServiceToken(options);
+      if (!resolved.token) {
+        return { started: false, reason: resolved.reason ?? NOT_CONFIGURED_REASON };
+      }
+      repoToken = resolved.token;
+    }
+    const connection = await connectRepo(repo, {
+      token: repoToken,
+      fetchImpl,
+      installedRepos: installedNames,
+    });
     if (!connection.connected) {
       return { started: false, reason: connection.reason };
     }
@@ -261,25 +360,37 @@ export async function startHostedScan(request = {}, options = {}) {
 
   const scanId = scanIdFor(repo, sha);
 
+  // The dispatch and the held-wall store both live in
+  // SERVICE_REPO, so they run under the service installation's
+  // token, minted separately from the repo token above, per
+  // use, and never the visitor's (a visitor's installation has
+  // no access to this repo at all).
+  const service = await resolveServiceToken(
+    repoToken && !namedInstallation ? { ...options, token: repoToken } : options);
+  if (!service.token) {
+    return { started: false, reason: service.reason ?? NOT_CONFIGURED_REASON };
+  }
+  const serviceToken = service.token;
+
   // A wall already held for this repo and commit is the finished
   // scan: serve it instead of dispatching the same scan again.
   // The check costs one artefact lookup and saves a whole
   // Actions run (minutes are the free tier's scarce resource),
   // and the caller's first status poll finds the wall complete.
   // alreadyHeld says plainly that nothing new was dispatched.
-  const held = await readHeldScan(repo, sha, { ...options, token, fetchImpl });
+  const held = await readHeldScan(repo, sha, { ...options, token: serviceToken, fetchImpl });
   if (held.found) {
-    return { started: true, repo, sha, scanId, alreadyHeld: true };
+    return { started: true, repo, sha, scanId, installationId, alreadyHeld: true };
   }
 
   const response = await fetchImpl(
     `${API_BASE}/repos/${SERVICE_REPO}/actions/workflows/${SCAN_WORKFLOW_FILE}/dispatches`,
     {
       method: "POST",
-      headers: { ...headers(token), "Content-Type": "application/json" },
+      headers: { ...headers(serviceToken), "Content-Type": "application/json" },
       body: JSON.stringify({
         ref: "main",
-        inputs: { repo, sha, scan_id: scanId },
+        inputs: { repo, sha, scan_id: scanId, installation_id: installationId },
       }),
     },
   );
@@ -290,7 +401,7 @@ export async function startHostedScan(request = {}, options = {}) {
         "Nothing was scanned and nothing was changed.",
     };
   }
-  return { started: true, repo, sha, scanId };
+  return { started: true, repo, sha, scanId, installationId };
 }
 
 // ---------------------------------------------------------------------------
@@ -301,7 +412,7 @@ export async function startHostedScan(request = {}, options = {}) {
 // name, in this repo's Actions artefact store.
 export async function findScanArtefact(scanId, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const { token } = await resolveHostedToken(options);
+  const { token } = await resolveServiceToken(options);
   if (!token) return null;
   const wanted = artefactNameFor(scanId);
   let page = 1;
@@ -328,7 +439,11 @@ export async function findScanArtefact(scanId, options = {}) {
 // Returns { found: true, record } or { found: false, reason }.
 export async function readHeldScan(repo, sha, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const resolved = await resolveHostedToken(options);
+  // Held walls live in the service repo's artefact store, so
+  // they are always read under the service installation: a
+  // wall reopens from its link alone, with no installation
+  // named, exactly as section 11 Option A describes.
+  const resolved = await resolveServiceToken(options);
   const token = resolved.token;
   if (!token) {
     return { found: false, reason: resolved.reason ?? NOT_CONFIGURED_REASON };

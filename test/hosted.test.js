@@ -154,16 +154,16 @@ test("results record carries the identity it is held against", () => {
 // No-signup dispatch
 // ---------------------------------------------------------------------------
 
-test("start refuses a repo outside the v1 boundary before any request", async () => {
+test("start refuses a repo BlindMerge is not installed on before any request", async () => {
   const fetchImpl = fakeGitHub();
   const result = await startHostedScan(
     { repo: "someone/else" }, { token: "t", fetchImpl });
   assert.equal(result.started, false);
-  assert.match(result.reason, /outside the v1 scope/);
+  assert.match(result.reason, /not one of the repos BlindMerge is installed on/);
   assert.equal(fetchImpl.calls.length, 0);
 });
 
-test("start dispatches only repo, sha and scan_id — no visitor identity exists to send", async () => {
+test("start dispatches repo, sha, scan_id and the installation: no visitor identity exists to send", async () => {
   const fetchImpl = fakeGitHub();
   const result = await startHostedScan(
     { repo: DEMONSTRATION_REPO, sha: SHA }, { token: "t", fetchImpl });
@@ -173,6 +173,7 @@ test("start dispatches only repo, sha and scan_id — no visitor identity exists
   assert.ok(dispatch.url.endsWith("/actions/workflows/blindmerge-scan.yml/dispatches"));
   assert.deepEqual(dispatch.body.inputs, {
     repo: DEMONSTRATION_REPO, sha: SHA, scan_id: result.scanId,
+    installation_id: "189016655",
   });
   assert.deepEqual(Object.keys(dispatch.body).sort(), ["inputs", "ref"]);
 });
@@ -283,7 +284,7 @@ test("with the app identity not configured, every hosted entry point fails clean
     { repo: DEMONSTRATION_REPO, sha: SHA }, { env, fetchImpl: noCall });
   assert.equal(started.started, false);
   assert.match(started.reason, /not configured/);
-  const connection = await hostedConnect({ env, fetchImpl: noCall });
+  const connection = await hostedConnect({}, { env, fetchImpl: noCall });
   assert.equal(connection.connected, false);
   assert.match(connection.reason, /not configured/);
   const held = await readHeldScan(DEMONSTRATION_REPO, SHA, { env, fetchImpl: noCall });
@@ -799,23 +800,32 @@ test("compare page concedes where the alternatives win and states BlindMerge's l
   );
 });
 
-test("scan page carries the connect, queued and disconnect wording", () => {
+test("scan page carries the install, connect, queued and disconnect wording", () => {
   const html = readFileSync(join(repoRoot, "scan.html"), "utf8");
   for (const line of [
     "Connect a repo",
+    "Install BlindMerge on GitHub",
+    "https://github.com/apps/blindmerge/installations/new",
+    "GitHub asks which repos the app can see",
+    "After installing, GitHub sends you back here and your repos are listed for you.",
     "Connect with GitHub",
     "TypeScript files are listed as skipped in this version.",
     "Choose a repo to scan",
     "Scan this repo",
+    "Your first scan is free and needs no signup.",
+    "After the first scan, repeat scans and ongoing PR checks on the repos BlindMerge is installed on are included in the free tier.",
     "Your scan is queued. It will start automatically. You don't need to stay on this page.",
     "Read-only. Nothing in your repo is being changed. You can leave this page. The scan keeps running and the wall will be here when you come back.",
-    "BlindMerge will stop checking PRs in this repo straight away.",
+    "Disconnecting forgets this connection on this device",
+    "BlindMerge stays installed on GitHub until you remove it there",
     "Keep connected",
     "Scan again",
     "Scanning again… The wall below is the previous scan until the new one finishes.",
   ]) {
     assert.ok(html.includes(line), `scan.html is missing: ${line}`);
   }
+  assert.ok(!html.includes("One repo is connected at a time"),
+    "the old single-repo copy must not survive the install flow");
 });
 
 test("the workflow publishes the held wall under the derived artefact name", () => {
@@ -827,7 +837,12 @@ test("the workflow publishes the held wall under the derived artefact name", () 
   assert.ok(yml.includes("name: blindmerge-${{ inputs.scan_id }}"));
   assert.ok(yml.includes("retention-days: 90"));
   assert.ok(yml.includes("tools/run-hosted-scan.js"));
-  assert.ok(yml.includes("outside the v1 scope"));
+  // Card 114: the single-repo guard is gone; the fetch job runs
+  // the installed-repo check with the app identity instead.
+  assert.ok(!yml.includes("outside the v1 scope"));
+  assert.ok(yml.includes("installation_id"));
+  assert.ok(yml.includes("tools/fetch-target-snapshot.js"));
+  assert.ok(yml.includes("secrets.BLINDMERGE_APP_PRIVATE_KEY"));
   const config = JSON.parse(readFileSync(join(repoRoot, "vercel.json"), "utf8"));
   assert.equal(config.cleanUrls, true);
 });
@@ -870,4 +885,166 @@ test("the deploy ignore list excludes tests, tools and notes, and keeps what the
   for (const kept of ["/src/wall", "/src/wall/scan-wall.js", "/src/hosted", "/src/connect", "/src/scan", "/src/runner", "/src/runner/worker.js"]) {
     assert.ok(!lines.includes(kept), `.vercelignore must not exclude: ${kept}`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Card 114: visitors scan their own repos
+// ---------------------------------------------------------------------------
+
+// Fake GitHub for the visitor flow: the token exchange mints a
+// token named for the installation it was minted for, the
+// installation repository list answers per the token presented,
+// repo reads work for any named repo, the artefact store holds
+// an optional visitor record, and dispatches are recorded with
+// the token they carried.
+function fakeGitHubVisitor({ heldRecord = null, heldRepo = "octo/widgets" } = {}) {
+  const calls = [];
+  const exchanges = [];
+  const heldScanId = scanIdFor(heldRepo, SHA);
+  const zip = heldRecord
+    ? buildZip([{ name: "scan-results.json", data: JSON.stringify(heldRecord), method: 8 }])
+    : null;
+  const impl = async (url, options = {}) => {
+    const method = options.method ?? "GET";
+    const authorization = options.headers?.Authorization ?? null;
+    calls.push({
+      url, method, authorization,
+      body: options.body ? JSON.parse(options.body) : null,
+    });
+    const ok = (json, status = 200) => ({ ok: true, status, json: async () => json });
+    const exchange = url.match(/\/app\/installations\/(\d+)\/access_tokens$/);
+    if (method === "POST" && exchange) {
+      exchanges.push(exchange[1]);
+      return ok({ token: `token-for-${exchange[1]}`, expires_at: "2026-12-06T02:00:00Z" }, 201);
+    }
+    if (method === "POST" && url.includes("/actions/workflows/")) return ok({}, 204);
+    if (url.includes("/installation/repositories")) {
+      if (authorization === "Bearer token-for-4242") {
+        return ok({
+          total_count: 2,
+          repositories: [
+            { full_name: "octo/widgets", private: true, default_branch: "main" },
+            { full_name: "octo/other", private: false, default_branch: "main" },
+          ],
+        });
+      }
+      if (authorization === "Bearer token-for-189016655") {
+        return ok({
+          total_count: 1,
+          repositories: [
+            { full_name: DEMONSTRATION_REPO, private: true, default_branch: "main" },
+          ],
+        });
+      }
+      return { ok: false, status: 401, json: async () => ({}) };
+    }
+    if (url.includes("/actions/artifacts/") && url.endsWith("/zip")) {
+      return {
+        ok: true, status: 200,
+        arrayBuffer: async () => zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.byteLength),
+      };
+    }
+    if (url.includes("/actions/artifacts")) {
+      return ok({
+        artifacts: heldRecord
+          ? [{ id: 9, name: artefactNameFor(heldScanId), expired: false }]
+          : [],
+      });
+    }
+    if (/\/repos\/[\w.-]+\/[\w.-]+$/.test(url)) return ok({ default_branch: "main" });
+    if (url.includes("/commits/")) return ok({ sha: SHA });
+    if (url.includes("/git/trees/") && !url.includes("recursive")) {
+      return ok({ tree: [{ type: "blob", path: "src/a.js", sha: "blob1" }] });
+    }
+    if (url.includes("/contents/")) return ok({ content: "x" });
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  impl.calls = calls;
+  impl.exchanges = exchanges;
+  return impl;
+}
+
+const visitorEnv = { BLINDMERGE_APP_PRIVATE_KEY: throwawayKey };
+
+test("connect with an installation returns that installation's repos for the picker", async () => {
+  const fetchImpl = fakeGitHubVisitor();
+  const result = await hostedConnect(
+    { installationId: "4242" }, { env: visitorEnv, fetchImpl });
+  assert.equal(result.connected, true);
+  assert.equal(result.installationId, "4242");
+  assert.deepEqual(result.repos.map((r) => r.fullName), ["octo/other", "octo/widgets"]);
+  assert.deepEqual(fetchImpl.exchanges, ["4242"]);
+});
+
+test("connect with a malformed installation ID fails cleanly and calls nothing", async () => {
+  const fetchImpl = fakeGitHubVisitor();
+  const result = await hostedConnect(
+    { installationId: "junk" }, { env: visitorEnv, fetchImpl });
+  assert.equal(result.connected, false);
+  assert.match(result.reason, /No BlindMerge installation was named/);
+  assert.equal(fetchImpl.calls.length, 0);
+});
+
+test("a visitor scan reads the repo under their token and dispatches under the service token", async () => {
+  const fetchImpl = fakeGitHubVisitor();
+  const result = await startHostedScan(
+    { repo: "octo/widgets", installationId: "4242" }, { env: visitorEnv, fetchImpl });
+  assert.equal(result.started, true);
+  assert.equal(result.sha, SHA);
+  assert.equal(result.installationId, "4242");
+  assert.equal(result.scanId, scanIdFor("octo/widgets", SHA));
+  // Both installations were minted for, each per use.
+  assert.deepEqual([...fetchImpl.exchanges].sort(), ["189016655", "4242"]);
+  // The repo reads carried the visitor's token.
+  const meta = fetchImpl.calls.find((c) => c.url.endsWith("/repos/octo/widgets"));
+  assert.equal(meta.authorization, "Bearer token-for-4242");
+  // The dispatch carried the service token, and names the
+  // visitor installation for the workflow's own check.
+  const dispatch = fetchImpl.calls.find(
+    (c) => c.method === "POST" && c.url.includes("/actions/workflows/"));
+  assert.equal(dispatch.authorization, "Bearer token-for-189016655");
+  assert.deepEqual(dispatch.body.inputs, {
+    repo: "octo/widgets", sha: SHA,
+    scan_id: scanIdFor("octo/widgets", SHA), installation_id: "4242",
+  });
+});
+
+test("a scan for a repo outside the visitor's installation is refused and never dispatched", async () => {
+  const fetchImpl = fakeGitHubVisitor();
+  const result = await startHostedScan(
+    { repo: "octo/secret", installationId: "4242" }, { env: visitorEnv, fetchImpl });
+  assert.equal(result.started, false);
+  assert.match(result.reason, /not one of the repos BlindMerge is installed on/);
+  assert.ok(!fetchImpl.calls.some(
+    (c) => c.method === "POST" && c.url.includes("/actions/workflows/")),
+    "no dispatch may be sent for a foreign repo");
+  assert.ok(!fetchImpl.calls.some((c) => c.url.includes("octo/secret")),
+    "the foreign repo itself is never read");
+});
+
+test("a visitor's held wall reopens by repo and commit under the service token", async () => {
+  const visitorScan = { ...sampleScan, repo: "octo/widgets" };
+  const record = resultsRecord(visitorScan, "2026-12-06T00:00:00.000Z");
+  const fetchImpl = fakeGitHubVisitor({ heldRecord: record });
+  const held = await readHeldScan("octo/widgets", SHA, { env: visitorEnv, fetchImpl });
+  assert.equal(held.found, true);
+  assert.equal(held.record.repo, "octo/widgets");
+  const artefactCall = fetchImpl.calls.find((c) => c.url.includes("/actions/artifacts"));
+  assert.equal(artefactCall.authorization, "Bearer token-for-189016655");
+});
+
+test("our own repo scans end to end through the new path (the regression case)", async () => {
+  const fetchImpl = fakeGitHubVisitor();
+  const connection = await hostedConnect(
+    { installationId: "189016655" }, { env: visitorEnv, fetchImpl });
+  assert.equal(connection.connected, true);
+  assert.deepEqual(connection.repos.map((r) => r.fullName), [DEMONSTRATION_REPO]);
+  const result = await startHostedScan(
+    { repo: DEMONSTRATION_REPO, sha: SHA, installationId: "189016655" },
+    { env: visitorEnv, fetchImpl });
+  assert.equal(result.started, true);
+  const dispatch = fetchImpl.calls.find(
+    (c) => c.method === "POST" && c.url.includes("/actions/workflows/"));
+  assert.equal(dispatch.body.inputs.installation_id, "189016655");
+  assert.equal(dispatch.body.inputs.repo, DEMONSTRATION_REPO);
 });

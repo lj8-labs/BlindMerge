@@ -134,6 +134,17 @@ test("minting reads the key from the env contract when nothing is passed", async
   assert.equal(minted.token, "installation-token-1");
 });
 
+test("minting can name a visitor installation, and the exchange goes to that installation", async () => {
+  const fetchImpl = fakeExchange();
+  const minted = await mintInstallationToken({
+    privateKey: throwawayPem, installationId: "4242", fetchImpl, nowSeconds: 1_700_000_000,
+  });
+  assert.equal(minted.configured, true);
+  assert.equal(fetchImpl.calls.length, 1);
+  assert.equal(fetchImpl.calls[0].url,
+    "https://api.github.com/app/installations/4242/access_tokens");
+});
+
 test("each mint is a fresh exchange — tokens are minted per use, never cached", async () => {
   const fetchImpl = fakeExchange();
   await mintInstallationToken({ privateKey: throwawayPem, fetchImpl });

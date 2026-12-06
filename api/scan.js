@@ -15,7 +15,9 @@ export default async function handler(req, res) {
   if (req.method === "POST") {
     const body = typeof req.body === "object" && req.body !== null ? req.body : {};
     try {
-      const result = await startHostedScan({ repo: body.repo, sha: body.sha });
+      const result = await startHostedScan({
+        repo: body.repo, sha: body.sha, installationId: body.installation_id,
+      });
       res.status(result.started ? 202 : 502).json(result);
     } catch (err) {
       res.status(502).json({ started: false, reason: hostedErrorReason(err) });

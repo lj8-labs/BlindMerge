@@ -39,8 +39,8 @@
       <div class="kicker">Scan</div>
       <h1 id="connect-heading" class="stub-h">Connect a repo</h1>
       <p class="body-copy">BlindMerge reads your JavaScript, finds the pure functions, and tests what each one quietly assumes: empty lists, nulls, negative numbers, inputs it never expected.</p>
-      <p style="margin-top:28px"><button type="button" class="primary-button" id="connect-btn">Connect with GitHub</button></p>
-      <p class="smallprint" style="margin-top:18px">Read-only access. BlindMerge never writes to your repo, never edits code, and never applies a fix.</p>
+      <p style="margin-top:28px"><a class="primary-button" id="install-link" style="text-decoration:none" href="https://github.com/apps/blindmerge/installations/new">Install BlindMerge on GitHub</a> <button type="button" class="primary-button" id="connect-btn" hidden>Connect with GitHub</button></p>
+      <p class="smallprint" style="margin-top:18px">GitHub asks which repos the app can see: all of them, or only the ones you pick. After installing, GitHub sends you back here and your repos are listed for you. Read-only access. BlindMerge never writes to your repo, never edits code, and never applies a fix.</p>
       <div id="connect-status" class="status-line" role="status"></div>
       <div class="scope">
         <h2>What gets tested</h2>
@@ -50,7 +50,7 @@
           <li>TypeScript files are listed as skipped in this version.</li>
           <li>Other languages are not tested yet. Files in other languages are listed as skipped, not ignored.</li>
         </ul>
-        <p class="body-copy">Your first scan is free and needs no signup. One repo is connected at a time. Connecting a second repo replaces the first.</p>
+        <p class="body-copy">Your first scan is free and needs no signup. After the first scan, repeat scans and ongoing PR checks on the repos BlindMerge is installed on are included in the free tier. You choose which repos the app can see when you install it, and a scan runs on one repo at a time.</p>
       </div>
     </div>
   </section>
@@ -59,12 +59,8 @@
     <div class="wrap">
       <div class="state-tag">Connected</div>
       <h2 id="picker-heading" style="font-size:26px;letter-spacing:-.02em">Choose a repo to scan</h2>
-      <p class="connected-line" id="connected-as">Connected · one repo at a time · read-only</p>
-      <div class="repo-row">
-        <span class="repo-name" id="repo-name"></span>
-        <span class="repo-meta">One connected repo, read-only</span>
-        <button type="button" class="scan-btn" id="scan-btn">Scan this repo</button>
-      </div>
+      <p class="connected-line" id="connected-as">Connected · choose a repo · read-only</p>
+      <div id="repo-list"></div>
       <p class="smallprint" style="margin-top:16px">BlindMerge will walk the codebase, list the testable functions it finds, then run the first scan. Nothing is changed in the repo.</p>
     </div>
   </section>
@@ -134,7 +130,8 @@
     import { renderScanWall, renderFilterChips } from "./src/wall/scan-wall.js";
 
     var views = ["connect-view", "picker-view", "scanning-view", "failed-view", "wall-view"];
-    var state = { repo: null, sha: null, scan: null, view: { filter: "all", query: "", sort: "failures" }, timer: null, startedAt: null };
+    var state = { repo: null, sha: null, scan: null, installationId: null, view: { filter: "all", query: "", sort: "failures" }, timer: null, startedAt: null };
+    var INSTALLATION_KEY = "blindmerge.installationId";
     // The wait for a scan is bounded by the scan job's own
     // limit: the execute job in the scan workflow is allowed
     // 15 minutes (timeout-minutes in
@@ -204,7 +201,7 @@
       return fetch("/api/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repo: state.repo }),
+        body: JSON.stringify({ repo: state.repo, installation_id: state.installationId }),
       }).then(json).then(function (result) {
         if (!result.started) throw new Error(result.reason || "start failed");
         state.sha = result.sha;
@@ -213,16 +210,45 @@
         poll();
       });
     }
+    function renderPicker(repos) {
+      var list = document.getElementById("repo-list");
+      list.innerHTML = "";
+      repos.forEach(function (entry) {
+        var name = typeof entry === "string" ? entry : entry.fullName;
+        var row = document.createElement("div");
+        row.className = "repo-row";
+        var nameEl = document.createElement("span");
+        nameEl.className = "repo-name";
+        nameEl.textContent = name;
+        var meta = document.createElement("span");
+        meta.className = "repo-meta";
+        meta.textContent = entry && entry.private ? "Private repo, read-only" : "Read-only";
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "scan-btn";
+        button.setAttribute("data-repo", name);
+        button.textContent = "Scan this repo";
+        row.appendChild(nameEl);
+        row.appendChild(meta);
+        row.appendChild(button);
+        list.appendChild(row);
+      });
+      show("picker-view");
+    }
     function connect() {
       var status = document.getElementById("connect-status");
       status.innerHTML = "<p>Connecting to GitHub…</p><p>Waiting for GitHub to confirm access. This usually takes a few seconds.</p>";
       document.getElementById("connect-btn").disabled = true;
-      fetch("/api/connect", { method: "POST" }).then(json).then(function (result) {
+      fetch("/api/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ installation_id: state.installationId }),
+      }).then(json).then(function (result) {
         if (!result.connected) throw new Error(result.reason || "connect failed");
-        state.repo = result.repo;
-        state.sha = result.headSha;
-        document.getElementById("repo-name").textContent = result.repo;
-        show("picker-view");
+        if (result.installationId) state.installationId = result.installationId;
+        var repos = result.repos || (result.repo ? [{ fullName: result.repo, private: false }] : []);
+        if (repos.length === 0) throw new Error("no repos");
+        renderPicker(repos);
       }).catch(function () {
         show("failed-view");
       }).finally(function () {
@@ -233,7 +259,10 @@
 
     document.getElementById("connect-btn").addEventListener("click", connect);
     document.getElementById("retry-btn").addEventListener("click", function () { show("connect-view"); });
-    document.getElementById("scan-btn").addEventListener("click", function () {
+    document.getElementById("repo-list").addEventListener("click", function (event) {
+      var button = event.target.closest("[data-repo]");
+      if (!button) return;
+      state.repo = button.getAttribute("data-repo");
       startScan().catch(function () { show("failed-view"); });
     });
     document.getElementById("rescan-btn").addEventListener("click", function () {
@@ -242,7 +271,7 @@
       fetch("/api/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repo: state.repo }),
+        body: JSON.stringify({ repo: state.repo, installation_id: state.installationId }),
       }).then(json).then(function (result) {
         if (!result.started) throw new Error(result.reason || "start failed");
         state.sha = result.sha;
@@ -256,7 +285,7 @@
     document.getElementById("disconnect-btn").addEventListener("click", function () {
       document.getElementById("disconnect-heading").textContent = "Disconnect " + state.repo + "?";
       document.getElementById("disconnect-body").textContent =
-        "BlindMerge will stop checking PRs in this repo straight away. The last scan stays readable until you leave, but no new scans or PR checks will run. Your repo is not changed in any way.";
+        "Disconnecting forgets this connection on this device, so no new scans start from here. BlindMerge stays installed on GitHub until you remove it there, and walls already held stay readable at their links. Your repo is not changed in any way.";
       document.getElementById("disconnect-confirm").hidden = false;
     });
     document.getElementById("disconnect-no").addEventListener("click", function () {
@@ -265,6 +294,9 @@
     document.getElementById("disconnect-yes").addEventListener("click", function () {
       document.getElementById("disconnect-confirm").hidden = true;
       clearInterval(state.timer);
+      try { localStorage.removeItem(INSTALLATION_KEY); } catch (e) { /* storage unavailable: the in-page state still clears */ }
+      state.installationId = null;
+      document.getElementById("connect-btn").hidden = true;
       show("connect-view");
     });
     document.getElementById("chips-root").addEventListener("click", function (event) {
@@ -287,10 +319,27 @@
     document.getElementById("sort-failures").addEventListener("click", function () { setSort("failures"); });
     document.getElementById("sort-file").addEventListener("click", function () { setSort("file"); });
 
+    // The install flow lands back here with the installation
+    // named in the address (GitHub's app Setup URL redirect):
+    // /scan?installation_id=… Remember it on this device so a
+    // returning visitor goes straight to their repo list, then
+    // connect at once so the picker is what they see.
+    var params = new URLSearchParams(location.search);
+    var installationFromUrl = params.get("installation_id");
+    if (installationFromUrl) {
+      state.installationId = installationFromUrl;
+      try { localStorage.setItem(INSTALLATION_KEY, installationFromUrl); } catch (e) { /* storage unavailable: this visit still connects */ }
+    } else {
+      try { state.installationId = localStorage.getItem(INSTALLATION_KEY); } catch (e) { state.installationId = null; }
+    }
+    if (state.installationId) {
+      document.getElementById("connect-btn").hidden = false;
+      connect();
+    }
+
     // A wall held against a repo and commit (§11 Option A) can be
     // opened again from the same connection: /scan?repo=…&sha=…
     // loads the held results directly, with no new scan.
-    var params = new URLSearchParams(location.search);
     if (params.get("repo") && params.get("sha")) {
       state.repo = params.get("repo");
       state.sha = params.get("sha");

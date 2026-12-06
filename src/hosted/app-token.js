@@ -12,8 +12,13 @@
 //      for clock drift, exp 9 minutes out (GitHub caps App JWTs
 //      at 10 minutes);
 //   2. exchange it at POST /app/installations/{id}/access_tokens
-//      for an installation access token for the one installation
-//      the app has (lj8-labs/BlindMerge only);
+//      for an installation access token for the installation the
+//      call names. Since card 114 that is usually the visitor's
+//      own installation (they installed the app on their repos);
+//      the default below is the service installation, on
+//      lj8-labs/BlindMerge, which the dispatch and artefact
+//      calls run under. Callers name an installation per use;
+//      the default is never used for a visitor's repo reads.
 //   3. use that installation token for the GitHub call at hand,
 //      then let it go. Tokens are minted per use: nothing is
 //      cached to disk, nothing is stored, and a token is never
