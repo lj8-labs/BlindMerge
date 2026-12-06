@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/blindmerge-eye-256.png" alt="The BlindMerge logo: an eye drawn in ASCII characters" width="160" />
+</p>
+
 # BlindMerge
 
 BlindMerge connects to a JavaScript repo, finds the pure functions in it, and tests each one against inputs it was not written for: empty lists, nulls, negative numbers, values of the wrong type. The results are shown on a wall of input and output pairs, so the places where a function breaks are easy to see.

@@ -553,8 +553,11 @@ test("Blackout pages share the design system, favicon and site navigation", () =
   for (const page of ["index.html", "scan.html", "how.html", "faq.html", "wall.html", "scan-wall.html", "demo.html", "benchmark.html", "compare.html", "changelog.html"]) {
     const html = readFileSync(join(repoRoot, page), "utf8");
     assert.ok(html.includes('href="/assets/blackout.css"'), `${page} is missing the Blackout stylesheet`);
-    assert.ok(html.includes('href="/assets/blindmerge-mark.png"'), `${page} is missing the mark favicon`);
-    assert.ok(html.includes('class="brand-mark" src="/assets/blindmerge-mark.png"'), `${page} is missing the PNG brand mark`);
+    assert.ok(html.includes('<link rel="icon" type="image/x-icon" href="/assets/favicon.ico" />'), `${page} is missing the ICO favicon`);
+    assert.ok(html.includes('<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png" />'), `${page} is missing the 32px favicon`);
+    assert.ok(html.includes('<link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png" />'), `${page} is missing the 16px favicon`);
+    assert.ok(html.includes('class="brand-mark" src="/assets/blindmerge-eye-small-32.png"'), `${page} is missing the eye brand mark`);
+    assert.ok(!html.includes("blindmerge-mark"), `${page} still uses the retired tile mark`);
     assert.ok(!html.includes("Verify Lab"), `${page} still mentions Verify Lab`);
     assert.ok(!html.includes("Diff Proof"), `${page} still mentions Diff Proof`);
     assert.ok(html.includes('href="/how"'), `${page} is missing the How it works link`);
@@ -567,6 +570,9 @@ test("Blackout pages share the design system, favicon and site navigation", () =
     assert.ok(html.includes('<script src="/assets/motion.js"></script>'), `${page} is missing the motion script`);
     assert.ok(!html.includes('href="https://github.com/lj8-labs"'), `${page} still links to the GitHub org`);
     assert.ok(!html.includes('href="https://github.com/lj8-labs/BlindMerge/pulls"'), `${page} still links to the pull requests list`);
+  }
+  for (const asset of ["assets/favicon.ico", "assets/favicon-32.png", "assets/favicon-16.png", "assets/blindmerge-eye-small-32.png", "assets/blindmerge-eye-256.png"]) {
+    assert.ok(existsSync(join(repoRoot, asset)), `${asset} is missing`);
   }
   const css = readFileSync(join(repoRoot, "assets/blackout.css"), "utf8");
   assert.ok(css.includes(".brand-mark"));
