@@ -43,6 +43,7 @@
       <p class="body-copy">One AI-generated checkout function, its hidden assumptions listed as a proof wall. Run the wall and watch which assumptions hold, and which break, on exactly which input.</p>
       <div class="demo-code">
         <h2 id="code-heading">The function</h2>
+        <div class="code-scroll" id="code-scroll">
         <pre id="code-block"><code>function calculateTotal(items, discountPercent) {
 <span id="guard-slot"></span>  let subtotal = 0;
   for (const item of items) {
@@ -52,6 +53,9 @@
   const total = subtotal - discount;
   return Number(total.toFixed(2));
 }</code></pre>
+        <div class="code-fade code-fade-l" aria-hidden="true"></div>
+        <div class="code-fade code-fade-r" aria-hidden="true"></div>
+        </div>
         <p class="smallprint" style="margin-top:14px">Every result on this page was worked out in advance and checked by actually running this function. Nothing here is computed live.</p>
       </div>
       <div class="demo-wall">
@@ -161,6 +165,22 @@
     var guardSlot = document.getElementById("guard-slot");
     var timers = [];
 
+    // Sideways-scroll hint for the code block: the fades over the
+    // block's edges show only while the block actually overflows in
+    // that direction, and clear once it is scrolled to the far edge.
+    var codeBlock = document.getElementById("code-block");
+    var codeScroll = document.getElementById("code-scroll");
+    function updateCodeFades() {
+      var max = codeBlock.scrollWidth - codeBlock.clientWidth;
+      var x = codeBlock.scrollLeft;
+      codeScroll.classList.toggle("can-scroll-right", max > 1 && x < max - 1);
+      codeScroll.classList.toggle("can-scroll-left", max > 1 && x > 1);
+    }
+    codeBlock.addEventListener("scroll", updateCodeFades, { passive: true });
+    window.addEventListener("resize", updateCodeFades);
+    window.addEventListener("load", updateCodeFades);
+    updateCodeFades();
+
     TESTS.forEach(function (t, idx) {
       var tile = document.createElement("article");
       tile.className = "tile";
@@ -238,6 +258,7 @@
         span.textContent = GUARD_LINE;
         guardSlot.replaceWith(span);
       }
+      updateCodeFades();
     }
 
     function reset() {
@@ -247,6 +268,7 @@
       guardBtn.disabled = true;
       var span = document.querySelector(".guard-line");
       if (span) { var slot = document.createElement("span"); slot.id = "guard-slot"; span.replaceWith(slot); guardSlot = slot; }
+      updateCodeFades();
     }
 
     guardBtn.addEventListener("click", function () { addGuard(); runWall(true); });

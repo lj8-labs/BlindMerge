@@ -737,6 +737,35 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   assert.ok(eye.includes("visibilitychange"));
 });
 
+test("demo code block carries a sideways-scroll hint and the wall pages open on an explained empty state", () => {
+  const demo = readFileSync(join(repoRoot, "demo.html"), "utf8");
+  // The code block sits in a wrapper carrying both edge fades, and
+  // the script drives them from the block's own scroll measurements,
+  // so the hint exists only while the block actually overflows.
+  assert.ok(demo.includes('<div class="code-scroll" id="code-scroll">'));
+  assert.ok(demo.includes('<div class="code-fade code-fade-l" aria-hidden="true"></div>'));
+  assert.ok(demo.includes('<div class="code-fade code-fade-r" aria-hidden="true"></div>'));
+  assert.ok(demo.includes("codeBlock.scrollWidth - codeBlock.clientWidth"));
+  assert.ok(demo.includes('classList.toggle("can-scroll-right"'));
+  assert.ok(demo.includes('classList.toggle("can-scroll-left"'));
+  const css = readFileSync(join(repoRoot, "assets/blackout.css"), "utf8");
+  assert.ok(css.includes(".code-scroll { position: relative; }"));
+  assert.ok(css.includes(".code-scroll.can-scroll-right .code-fade-r { opacity: 1; }"));
+  assert.ok(css.includes(".code-scroll.can-scroll-left .code-fade-l { opacity: 1; }"));
+  assert.ok(css.includes(".wall-empty"));
+  // Both wall pages open on the placeholder (and return to it on
+  // reset) instead of an unexplained blank area, in their own words.
+  const wall = readFileSync(join(repoRoot, "wall.html"), "utf8");
+  assert.ok(wall.includes("Nothing here yet."));
+  assert.ok(wall.includes("one tile for each input the runner checked"));
+  assert.ok(wall.includes("showEmptyState()"));
+  assert.ok(wall.includes("Not run yet."));
+  const scanWall = readFileSync(join(repoRoot, "scan-wall.html"), "utf8");
+  assert.ok(scanWall.includes("Nothing here yet."));
+  assert.ok(scanWall.includes("one section for each function"));
+  assert.ok(scanWall.includes("showEmptyState()"));
+});
+
 test("FAQ page carries the approved questions and the privacy sentence", () => {
   const html = readFileSync(join(repoRoot, "faq.html"), "utf8");
   for (const line of [

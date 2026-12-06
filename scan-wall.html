@@ -85,6 +85,15 @@
     var scan = null;
     var view = { filter: "all", query: "", sort: "failures" };
 
+    // Before the first run (and after a reset) the wall area carries
+    // a placeholder explaining what lands here, so a visitor who
+    // arrives directly on this page meets an intentional empty state
+    // rather than a blank stretch under the controls.
+    var EMPTY_STATE = '<div class="wall-empty"><p><strong>Nothing here yet.</strong> Press Run the wall and this space fills with the sample scan: one section for each function, its assumptions as tiles that flip as results land, and the functions that were skipped listed with their reasons.</p></div>';
+
+    function showEmptyState() { root.innerHTML = EMPTY_STATE; }
+    showEmptyState();
+
     function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
     function clearTimers() { timers.forEach(clearTimeout); timers = []; }
     function reducedMotion() {
@@ -150,7 +159,7 @@
     });
     document.getElementById("reset-btn").addEventListener("click", function () {
       clearTimers();
-      root.innerHTML = "";
+      showEmptyState();
       chipsRoot.innerHTML = "";
       liveRegion.textContent = "";
     });
