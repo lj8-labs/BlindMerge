@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BlindMerge: Scan result</title>
+  <title>BlindMerge: Sample scan result</title>
   <link rel="icon" type="image/png" href="/assets/blindmerge-mark.png" />
   <link rel="stylesheet" href="/assets/blackout.css" />
 </head>
@@ -26,9 +26,9 @@
 <main>
   <section class="stub" style="padding-top:56px">
     <div class="wrap">
-      <div class="kicker">Scan results wall</div>
+      <div class="kicker">Sample scan results</div>
       <h1 class="stub-h">The proof wall for a whole repo.</h1>
-      <p class="body-copy">A completed scan, rendered live: every testable function in the repo, its assumptions as tiles flipping as results land, and the functions that were skipped or not yet tested listed with their reasons.</p>
+      <p class="body-copy">A completed sample scan, rendered live: every testable function in the sample repo, its assumptions as tiles flipping as results land, and the functions that were skipped or not yet tested listed with their reasons.</p>
       <div class="controls" style="margin-top:30px">
         <button type="button" class="primary-button" id="run-btn">Run the wall</button>
         <button type="button" class="secondary-button" id="reset-btn">Reset</button>
@@ -42,7 +42,7 @@
       <div id="chips-root"></div>
       <div id="wall-root"></div>
       <p class="visually-hidden" id="live-region" aria-live="polite"></p>
-      <p class="smallprint" style="margin-top:18px">The scan comes from <code>src/wall/sample-scan.json</code>: real output of the scan engine (src/scan/) run over a small sample repo, with its full accounting. Serve this folder over HTTP (for example <code>npx serve .</code>) so the page can load that file.</p>
+      <p class="smallprint" style="margin-top:18px">A sample scan: real output of the scan engine run over a small sample repo, with its full accounting, so you can see what a finished scan looks like before you run your own.</p>
     </div>
   </section>
 </main>
@@ -132,7 +132,7 @@
           runWall();
         })
         .catch(function () {
-          root.innerHTML = "<p>The sample scan could not be loaded. Serve this folder over HTTP and try again.</p>";
+          root.innerHTML = "<p>The sample scan could not be loaded. Please try again.</p>";
         })
         .finally(function () { runBtn.disabled = false; });
     });
