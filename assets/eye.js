@@ -16,6 +16,16 @@
    tightens, so the fitted eye reads boldly on a phone instead of as
    a faint outline. Desktop rendering is unchanged.
 
+   At the very top of the page the eye sits lower than centre. Centred,
+   its iris would park behind the hero band and the band's bottom edge
+   would cut the eye in half; instead a scroll-driven vertical shift
+   holds the whole eye below the band's bottom edge while the hero is
+   in view, then eases back to nothing as the reveal band approaches
+   the centre of the viewport, arriving at centre with the band. The
+   shift is a transform on the canvas element, so it costs nothing per
+   frame. In reduced mode the still frame snaps to the shift the
+   current scroll position calls for.
+
    Readability is protected two ways, and both are required:
    1. Surfaces cover the layer: opaque ones (wall tiles, cards, the
       stats plate, the footer) completely, and the hero text sits
@@ -86,6 +96,9 @@
     this.dimTarget = 1;
     this.bandBottom = 0;
     this.bandCenter = 0;
+    this.heroBottom = 0;
+    this.shift = 0;
+    this.appliedShift = -1;
     this.feather = 90;
     this.baseW = 0;
     this.fitW = 0;
@@ -155,6 +168,9 @@
     this.baseBlink = -1;
     this.baseDim = -1;
     this.bandBoost = 0;
+    this.shift = 0;
+    this.appliedShift = -1;
+    this.cv.style.transform = "";
     this.baseRectKey = "";
     this.rectsDirty = true;
   };
@@ -182,6 +198,14 @@
     } else {
       this.bandBottom = 0;
       this.bandCenter = 0;
+    }
+    /* The hero band's bottom edge, also in document coordinates: the
+       top-of-page shift (see shiftMaxPx) is measured against it. */
+    var hero = document.querySelector(".hero");
+    if (hero) {
+      this.heroBottom = hero.getBoundingClientRect().bottom + window.scrollY;
+    } else {
+      this.heroBottom = 0;
     }
     var els = document.querySelectorAll("[data-quiet]");
     var out = [];
@@ -253,6 +277,53 @@
     if (w !== this.appliedW) {
       this.appliedW = w;
       this.cv.style.width = w + "px";
+      this.rectsDirty = true;
+    }
+  };
+
+  /* The full top-of-page shift, in display pixels: how far the canvas
+     centre must move down from the viewport centre so the whole eye
+     sits below the hero band's bottom edge at scroll 0. The eye's
+     half-height in display pixels is its normalised half-height
+     (0.46, the outline height H in renderBase at rest) over the y
+     span (2 * yRange) times the canvas display height; a small gap
+     is added so the eye never quite touches the band's border. Zero
+     when the measured geometry cannot support the shift. */
+  FixedEye.prototype.shiftMaxPx = function () {
+    if (!this.heroBottom || !this.geom || !this.geom.height || !this.yRange) return 0;
+    var vh = window.innerHeight || 800;
+    var eyeHalf = 0.46 / (2 * this.yRange) * this.geom.height;
+    var gap = Math.max(10, Math.round(vh * 0.02));
+    return Math.max(0, Math.round(this.heroBottom + eyeHalf + gap - vh / 2));
+  };
+
+  /* How much of the shift applies at the current scroll position: all
+     of it at scroll 0, easing smoothly to none as the reveal band
+     reaches the centre of the viewport, and none beyond that. Driven
+     by the band's measured centre, the same measurement the fit and
+     the dim already use. */
+  FixedEye.prototype.shiftTargetNow = function () {
+    if (!this.bandCenter || !this.heroBottom) return 0;
+    var vh = window.innerHeight || 800;
+    var centreAt = this.bandCenter - vh / 2;
+    if (centreAt <= 0) return 0;
+    var t = clamp(window.scrollY / centreAt, 0, 1);
+    return 1 - t * t * (3 - 2 * t);
+  };
+
+  /* Apply the eased shift as a transform on the canvas element: the
+     stylesheet centres the canvas with translate(-50%, -50%), so the
+     shift rides inside that same transform and the compositor moves
+     the layer for free. At zero the inline transform is cleared and
+     the stylesheet value stands alone again. The quiet rects are
+     re-measured because the canvas geometry changed. */
+  FixedEye.prototype.applyShift = function () {
+    var px = Math.round(this.shiftMaxPx() * this.shift);
+    if (px !== this.appliedShift) {
+      this.appliedShift = px;
+      this.cv.style.transform = px
+        ? "translate(-50%, calc(-50% + " + px + "px))"
+        : "";
       this.rectsDirty = true;
     }
   };
@@ -443,6 +514,10 @@
        the rect key carries it so the cached base re-renders as it
        changes. */
     this.bandBoost += (this.boostTargetNow() - this.bandBoost) * 0.06;
+    /* Top-of-page shift eases with the same step: full shift while the
+       hero is in view, gone by the time the reveal band centres. */
+    this.shift += (this.shiftTargetNow() - this.shift) * 0.06;
+    this.applyShift();
     /* Scroll dim: full strength through the hero and the reveal band,
        half strength after the band, eased at about 6% of the remaining
        distance per frame. Rects are refreshed first when dirty so the
@@ -467,6 +542,11 @@
       this.fit = this.fitTargetNow();
       this.applyWidth();
       this.bandBoost = this.boostTargetNow();
+      /* No loop to ease the shift in reduced mode either: snap to the
+         shift the current scroll position calls for, so the still
+         frame sits where the animated eye would be. */
+      this.shift = this.shiftTargetNow();
+      this.applyShift();
       this.dim = window.scrollY > this.dimStart() ? 0.5 : 1;
       this.paint();
       return;
@@ -541,6 +621,8 @@
         eye.fit = eye.fitTargetNow();
         eye.applyWidth();
         eye.bandBoost = eye.boostTargetNow();
+        eye.shift = eye.shiftTargetNow();
+        eye.applyShift();
         eye.dim = window.scrollY > eye.dimStart() ? 0.5 : 1;
         eye.paint();
       });
