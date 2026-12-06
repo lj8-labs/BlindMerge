@@ -22,9 +22,14 @@ import {
   renderPrComment, buildCheckOutput, checkTitle, COMMENT_MARKER, PAYLOAD_BUDGET,
 } from "../src/pr/comment.js";
 import {
-  postCheckRun, postOrUpdateSummaryComment,
+  postCheckRun, postOrUpdateSummaryComment, getPullRequest,
 } from "../src/pr/github.js";
-import { runPrCheck } from "../src/pr/run.js";
+import { runPrCheck, postPrCheckResult } from "../src/pr/run.js";
+import {
+  prCheckWallScan, prCheckResultsRecord, wallUrlFor, wallRefForWall,
+} from "../src/pr/wall.js";
+import { scanIdFor } from "../src/hosted/hosted.js";
+import { renderScanWall } from "../src/wall/scan-wall.js";
 
 const FAST = { timeoutMs: 400 };
 
@@ -439,6 +444,177 @@ test("a repo outside the v1 scope is refused before any request (P2)", async () 
       { token: "t", fetchImpl, repo: "someone/else" }),
     /outside the v1 scope/);
   assert.equal(fetchImpl.calls.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// The installed-repo guard (card 114): the PR module acts on the
+// repos of the caller's BlindMerge app installation
+// ---------------------------------------------------------------------------
+
+test("a repo in the caller's installation is acted on under the installed-repo guard", async () => {
+  const fetchImpl = recordingFetch(async (url, options) => {
+    if (url.endsWith("/check-runs") && options.method === "POST") return okJson({ id: 88 }, 201);
+    if (url.includes("/check-runs/88")) return okJson({ id: 88, html_url: "https://example/check/88" });
+    throw new Error(`unexpected ${url}`);
+  });
+  const run = await postCheckRun({
+    headSha: "abc", conclusion: "success",
+    output: { title: "t", summary: "s", text: "x" },
+  }, { token: "t", fetchImpl, repo: "octo/widgets", installedRepos: ["octo/widgets", "octo/other"] });
+  assert.equal(run.id, 88);
+  assert.ok(fetchImpl.calls[0].url.includes("/repos/octo/widgets/check-runs"));
+});
+
+test("a repo outside the caller's installation is refused before any request", async () => {
+  const fetchImpl = recordingFetch(async () => okJson({}));
+  await assert.rejects(
+    () => postCheckRun(
+      { headSha: "a", conclusion: "neutral", output: { title: "t", summary: "s", text: "x" } },
+      { token: "t", fetchImpl, repo: "someone/else", installedRepos: ["octo/widgets"] }),
+    /not one of the repos BlindMerge is installed on/);
+  assert.equal(fetchImpl.calls.length, 0);
+  // The same refusal guards the reads: no request is made either.
+  await assert.rejects(
+    () => getPullRequest(3, { token: "t", fetchImpl, repo: "someone/else", installedRepos: ["octo/widgets"] }),
+    /not one of the repos BlindMerge is installed on/);
+  assert.equal(fetchImpl.calls.length, 0);
+});
+
+test("end to end on an installed repo: the guard admits the run's own repo", async () => {
+  const baseSource = BASE[0].source;
+  const headRef = { sha: "head-fail", source: HEAD_FAIL[0].source };
+  const { fetchImpl, state } = fakeGitHub({ baseSource, headSourceRef: headRef });
+  const run = await runPrCheck(10, {
+    token: "t", fetchImpl, repo: "octo/widgets",
+    installedRepos: ["octo/widgets"], checkOptions: { runner: FAST },
+  });
+  assert.equal(run.result.outcome, "failure");
+  assert.equal(run.comment.action, "created");
+  assert.equal(state.checkRuns.length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// The held wall and the comment's website link (card 114, PR 2)
+// ---------------------------------------------------------------------------
+
+test("the wall address is built from the site base, and is null without one", () => {
+  assert.equal(
+    wallUrlFor("https://blindmerge.example/", "octo/widgets", "abc123"),
+    "https://blindmerge.example/scan?repo=octo%2Fwidgets&sha=abc123");
+  assert.equal(wallUrlFor("", "octo/widgets", "abc123"), null);
+  assert.equal(wallUrlFor(undefined, "octo/widgets", "abc123"), null);
+  assert.match(wallRefForWall("https://blindmerge.example/scan?repo=x&sha=y"),
+    /the full wall for this PR is on the BlindMerge website: https:\/\/blindmerge\.example\/scan/);
+});
+
+test("a PR check result converts to a wall the scan wall renders, guards on their rows", async () => {
+  const { result } = await checkPair(BASE, HEAD_FAIL);
+  const scan = prCheckWallScan(result, { repo: "octo/widgets", sha: "headsha9", filesWalked: 4 });
+  assert.equal(scan.state, "complete");
+  assert.equal(scan.repo, "octo/widgets");
+  assert.equal(scan.sha, "headsha9");
+  assert.equal(scan.label, "octo/widgets @ headsha9");
+  assert.equal(scan.counts.scanned, 1);
+  assert.equal(scan.counts.discovered, 1);
+  assert.equal(scan.files.walked, 4);
+  const fn = scan.scanned[0];
+  assert.equal(fn.name, "firstItem");
+  // The broke rows carry their suggested guards, where the wall
+  // shows them; the held rows carry none.
+  assert.ok(fn.rows.some((row) => typeof row.guard === "string" && row.guard.length > 0));
+  assert.ok(fn.rows.filter((row) => row.status === "held").every((row) => !row.guard));
+  const html = renderScanWall(scan, {});
+  assert.ok(html.includes("firstItem"));
+  assert.ok(html.includes("octo/widgets @ headsha9"));
+});
+
+test("the wall conversion maps the other outcomes onto the wall's own states", async () => {
+  const none = (await checkPair(
+    [{ path: "README.md", source: "# a\n" }], [{ path: "README.md", source: "# b\n" }])).result;
+  const noneScan = prCheckWallScan(none, { repo: "octo/widgets", sha: "h" });
+  assert.equal(noneScan.state, "no testable functions found");
+
+  const couldNot = prCheckWallScan(couldNotRunResult("the tree read failed"),
+    { repo: "octo/widgets", sha: "h" });
+  assert.equal(couldNot.state, "failed");
+  assert.match(couldNot.failure, /could not test this PR/);
+
+  const head = [{
+    path: "src/demo.js",
+    source: "function keep(x) { return x; }\nfunction stamp() { return Date.now(); }\n" +
+      "module.exports = { keep, stamp };\n",
+  }];
+  const ineligible = (await checkPair(BASE, head)).result;
+  const scan = prCheckWallScan(ineligible, { repo: "octo/widgets", sha: "h" });
+  assert.equal(scan.ineligible.length, 1);
+  assert.equal(scan.ineligible[0].name, "stamp");
+  assert.equal(scan.counts.ineligible, 1);
+});
+
+test("the held record for a PR check names its repo, head commit and PR, like a scan's", async () => {
+  const { result } = await checkPair(BASE, HEAD_PASS);
+  const record = prCheckResultsRecord(result,
+    { repo: "octo/widgets", sha: "headsha9", prNumber: 12, filesWalked: 2 },
+    "2026-12-06T00:00:00.000Z");
+  assert.equal(record.repo, "octo/widgets");
+  assert.equal(record.sha, "headsha9");
+  assert.equal(record.scanId, scanIdFor("octo/widgets", "headsha9"));
+  assert.equal(record.kind, "pr-check");
+  assert.equal(record.prNumber, 12);
+  assert.equal(record.scan.state, "complete");
+  assert.equal(record.metrics.completed, true);
+});
+
+test("posting a recorded result links the comment's Full results line to the held wall", async () => {
+  const { result } = await checkPair(BASE, HEAD_FAIL);
+  const posted = { checkRun: null, bodies: [] };
+  const api = {
+    postCheckRun: async () => { posted.checkRun = { id: 5, htmlUrl: "https://example/check/5" }; return posted.checkRun; },
+    postOrUpdateSummaryComment: async (n, body) => { posted.bodies.push(body); return { id: 6, action: "created" }; },
+  };
+  const wallUrl = "https://blindmerge.example/scan?repo=octo%2Fwidgets&sha=head-fail";
+  const out = await postPrCheckResult(
+    { number: 10, title: "Demo PR", headSha: "head-fail", baseSha: "base1", htmlUrl: "https://example/pr/10" },
+    result,
+    { repo: "octo/widgets", installedRepos: ["octo/widgets"], token: "t", api, wallUrl });
+  assert.equal(out.checkError, null);
+  assert.equal(out.comment.action, "created");
+  const body = posted.bodies[0];
+  const line = body.split("\n").find((l) => l.startsWith("Full results:"));
+  assert.ok(line.includes(wallUrl), `Full results line carries no wall link: ${line}`);
+  assert.ok(!body.includes("Checks tab"), "the Checks-tab wording is replaced when a wall is held");
+});
+
+test("posting a recorded result without a held wall keeps the current full-results wording", async () => {
+  const { result } = await checkPair(BASE, HEAD_FAIL);
+  const bodies = [];
+  const api = {
+    postCheckRun: async () => ({ id: 5, htmlUrl: "https://example/check/5" }),
+    postOrUpdateSummaryComment: async (n, body) => { bodies.push(body); return { id: 6, action: "created" }; },
+  };
+  await postPrCheckResult(
+    { number: 10, title: "Demo PR", headSha: "head-fail", baseSha: "base1", htmlUrl: "https://example/pr/10" },
+    result,
+    { repo: "octo/widgets", installedRepos: ["octo/widgets"], token: "t", api });
+  assert.ok(bodies[0].includes(
+    "Full results: the full per-input results are in the BlindMerge check run's detail on this PR's Checks tab."));
+});
+
+test("a wall link survives a failed check-run post, and the note says where the record lives", async () => {
+  const { result } = await checkPair(BASE, HEAD_FAIL);
+  const bodies = [];
+  const api = {
+    postCheckRun: async () => { throw new Error("the app token was refused"); },
+    postOrUpdateSummaryComment: async (n, body) => { bodies.push(body); return { id: 6, action: "created" }; },
+  };
+  const wallUrl = "https://blindmerge.example/scan?repo=octo%2Fwidgets&sha=head-fail";
+  const out = await postPrCheckResult(
+    { number: 10, title: "Demo PR", headSha: "head-fail", baseSha: "base1", htmlUrl: "https://example/pr/10" },
+    result,
+    { repo: "octo/widgets", installedRepos: ["octo/widgets"], token: "t", api, wallUrl });
+  assert.match(out.checkError, /refused/);
+  assert.ok(bodies[0].includes(wallUrl));
+  assert.ok(bodies[0].includes("The wall linked above is this run's record"));
 });
 
 // ---------------------------------------------------------------------------

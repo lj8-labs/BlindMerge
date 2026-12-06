@@ -1,7 +1,7 @@
-# BlindMerge hosted scan (card 37).
+# BlindMerge hosted scan (card 37) and PR check (card 114).
 #
 # This file lives at .github/workflows/blindmerge-scan.yml and is
-# the live scan workflow for the hosted free tier.
+# the live workflow for the hosted free tier.
 #
 # Triggered by the hosted front door (api/scan.js) via
 # workflow_dispatch, carrying only {repo, sha, scan_id,
@@ -36,6 +36,25 @@
 # the run in plain language when the repo is not in it. The key
 # reaches only the fetch job; the execute job's environment
 # stays secret-free, as before.
+#
+# PR checks (card 114, PR 2) ride the same workflow and the
+# same layout, dispatched by the BlindMerge app's webhook
+# (api/webhook.js) with kind=pr-check:
+#
+#   fetch   - the same installed-repo check, then the PR's
+#             base and head snapshots plus its changed-file
+#             list (tools/fetch-pr-snapshot.js).
+#   execute - still secret-free: runs the check over the PR's
+#             changed functions only, publishes the PR's wall
+#             as a held artefact under the same derived name a
+#             scan's wall uses (keyed by repo + head commit),
+#             and records the full result for the report job.
+#   report  - holds the app identity again (it runs no scanned
+#             code): re-checks the repo against the event's
+#             installation, then posts the check run and the
+#             summary comment under the BlindMerge app identity.
+#             The comment's Full results line links to the PR's
+#             wall on the website when one is held.
 
 name: BlindMerge scan
 
@@ -55,6 +74,18 @@ on:
       installation_id:
         description: "BlindMerge app installation the repo belongs to"
         required: true
+      kind:
+        description: "What to run: scan (a repo scan) or pr-check (a pull request check)"
+        required: false
+        default: "scan"
+      pr_number:
+        description: "Pull request number, for a pr-check run"
+        required: false
+        default: ""
+      site_url:
+        description: "The BlindMerge site's address, for the wall link in a pr-check comment"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -79,12 +110,20 @@ jobs:
         id: fetch
         env:
           BLINDMERGE_APP_PRIVATE_KEY: ${{ secrets.BLINDMERGE_APP_PRIVATE_KEY }}
-        run: >
-          node engine/tools/fetch-target-snapshot.js
-          --repo "${{ inputs.repo }}"
-          --sha "${{ inputs.sha }}"
-          --installation "${{ inputs.installation_id }}"
-          --out target
+        run: |
+          if [ "${{ inputs.kind }}" = "pr-check" ]; then
+            node engine/tools/fetch-pr-snapshot.js \
+              --repo "${{ inputs.repo }}" \
+              --pr "${{ inputs.pr_number }}" \
+              --installation "${{ inputs.installation_id }}" \
+              --out target
+          else
+            node engine/tools/fetch-target-snapshot.js \
+              --repo "${{ inputs.repo }}" \
+              --sha "${{ inputs.sha }}" \
+              --installation "${{ inputs.installation_id }}" \
+              --out target
+          fi
       - name: Store the snapshot for the execute job
         uses: actions/upload-artifact@v4
         with:
@@ -112,15 +151,57 @@ jobs:
           name: blindmerge-snapshot-${{ inputs.scan_id }}
           path: target
       - name: Run the scan (no secrets in this job's environment)
+        if: inputs.kind != 'pr-check'
         run: >
           node engine/tools/run-hosted-scan.js
           --root target
           --repo "${{ inputs.repo }}"
           --sha "${{ needs.fetch.outputs.sha }}"
           --out results/scan-results.json
+      - name: Run the PR check (no secrets in this job's environment)
+        if: inputs.kind == 'pr-check'
+        run: >
+          node engine/tools/run-hosted-pr-check.js
+          --root target
+          --out results
       - name: Publish the held wall for this scan
         uses: actions/upload-artifact@v4
         with:
           name: blindmerge-${{ inputs.scan_id }}
           path: results/scan-results.json
           retention-days: 90
+      - name: Record the PR check result for the report job
+        if: inputs.kind == 'pr-check'
+        uses: actions/upload-artifact@v4
+        with:
+          name: blindmerge-prcheck-${{ inputs.scan_id }}
+          path: results/pr-check.json
+          retention-days: 1
+
+  report:
+    if: inputs.kind == 'pr-check'
+    needs: execute
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the engine from main (credentials not persisted)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: engine
+          persist-credentials: false
+      - name: Download the PR check record
+        uses: actions/download-artifact@v4
+        with:
+          name: blindmerge-prcheck-${{ inputs.scan_id }}
+          path: results-pr
+      - name: Post the check and the summary comment under the BlindMerge app identity
+        env:
+          BLINDMERGE_APP_PRIVATE_KEY: ${{ secrets.BLINDMERGE_APP_PRIVATE_KEY }}
+        run: >
+          node engine/tools/report-pr-check.js
+          --record results-pr/pr-check.json
+          --installation "${{ inputs.installation_id }}"
+          --site-url "${{ inputs.site_url }}"
