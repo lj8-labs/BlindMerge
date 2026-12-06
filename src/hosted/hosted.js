@@ -9,13 +9,13 @@
 //   - connect: a repo is connected server-side under the
 //     BlindMerge GitHub App's identity: a short-lived
 //     installation token minted per use from the app's private
-//     key (src/hosted/app-token.js, card 80) — the functions hold
+//     key (src/hosted/app-token.js, card 80), the functions hold
 //     no standing token. Since card 114 the installation is the
 //     visitor's own: they install the app on their account or
 //     org, and connect lists the repos of THEIR installation
 //     (src/hosted/installation.js). Our own repo connects
 //     through the same path under its own installation. A
-//     visitor needs no BlindMerge account and no signup — there
+//     visitor needs no BlindMerge account and no signup: there
 //     is no user record anywhere in this flow; the installation
 //     ID from GitHub's install redirect is the only handle.
 //   - start scan: a workflow_dispatch into this repo's
@@ -124,7 +124,7 @@ export function resultsRecord(scan, completedAt, options = {}) {
 // Resolve the GitHub token for one hosted call. The hosted
 // functions hold no standing token: the token is a short-lived
 // installation token minted per use from the dedicated
-// BlindMerge GitHub App (src/hosted/app-token.js — App ID from
+// BlindMerge GitHub App (src/hosted/app-token.js, App ID from
 // the env contract there, the private key from
 // BLINDMERGE_APP_PRIVATE_KEY in the function's environment
 // only). Two injection seams exist for tests and tools, in the
@@ -142,7 +142,7 @@ export function resultsRecord(scan, completedAt, options = {}) {
 // service calls (the workflow dispatch and the artefact store,
 // which both live in SERVICE_REPO) resolve through
 // resolveServiceToken, which always mints for the service
-// installation — the env default — and never for a visitor's.
+// installation (the env default) and never for a visitor's.
 async function resolveHostedToken(options = {}) {
   if (typeof options.token === "string" && options.token) {
     return { token: options.token };
@@ -164,7 +164,7 @@ async function resolveHostedToken(options = {}) {
 
 // The service installation's token: the installation on
 // SERVICE_REPO itself (ours). Used only for calls against
-// SERVICE_REPO — dispatching the scan workflow and reading the
+// SERVICE_REPO: dispatching the scan workflow and reading the
 // artefact store the held walls live in. The explicit token and
 // tokenProvider seams pass straight through, as in
 // resolveHostedToken; an installationId in options is ignored
@@ -232,7 +232,7 @@ async function getJson(fetchImpl, token, url) {
 
 // Connect under the hosted identity. Two shapes:
 //
-//   hostedConnect({ installationId }) — the visitor path
+//   hostedConnect({ installationId }): the visitor path
 //   (card 114): the installation is the visitor's own. A token
 //   is minted for THAT installation and its repository list is
 //   read back from GitHub; the result carries the list, which
@@ -240,7 +240,7 @@ async function getJson(fetchImpl, token, url) {
 //   supplies no account and no token: the installation ID from
 //   GitHub's install redirect is the whole handle.
 //
-//   hostedConnect() — the original path: our own repo under
+//   hostedConnect(), the original path: our own repo under
 //   the service installation, unchanged, and the regression
 //   case for the visitor path.
 export async function hostedConnect(request = {}, options = {}) {
@@ -277,7 +277,7 @@ export async function hostedConnect(request = {}, options = {}) {
 // the only repo in scope is our own, under the service
 // installation it has always used. Anything else is refused in
 // plain language before any dispatch. No caller identity is
-// accepted or required — the free tier has no signup to check
+// accepted or required: the free tier has no signup to check
 // against.
 export async function startHostedScan(request = {}, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
@@ -362,7 +362,7 @@ export async function startHostedScan(request = {}, options = {}) {
 
   // The dispatch and the held-wall store both live in
   // SERVICE_REPO, so they run under the service installation's
-  // token — minted separately from the repo token above, per
+  // token, minted separately from the repo token above, per
   // use, and never the visitor's (a visitor's installation has
   // no access to this repo at all).
   const service = await resolveServiceToken(
@@ -440,7 +440,7 @@ export async function findScanArtefact(scanId, options = {}) {
 export async function readHeldScan(repo, sha, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   // Held walls live in the service repo's artefact store, so
-  // they are always read under the service installation — a
+  // they are always read under the service installation: a
   // wall reopens from its link alone, with no installation
   // named, exactly as section 11 Option A describes.
   const resolved = await resolveServiceToken(options);

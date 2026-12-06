@@ -163,7 +163,7 @@ test("start refuses a repo BlindMerge is not installed on before any request", a
   assert.equal(fetchImpl.calls.length, 0);
 });
 
-test("start dispatches repo, sha, scan_id and the installation — no visitor identity exists to send", async () => {
+test("start dispatches repo, sha, scan_id and the installation: no visitor identity exists to send", async () => {
   const fetchImpl = fakeGitHub();
   const result = await startHostedScan(
     { repo: DEMONSTRATION_REPO, sha: SHA }, { token: "t", fetchImpl });

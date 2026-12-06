@@ -75,7 +75,7 @@ async function getJson(fetchImpl, token, url, step) {
 }
 
 // Connect a repo. `repo` must be "owner/name".
-// Options: { token, fetchImpl, allowRepo, installedRepos } —
+// Options: { token, fetchImpl, allowRepo, installedRepos }:
 // allowRepo exists so tests can exercise the flow against a
 // fixture name; installedRepos is the hosted path's installed-
 // repo check (the full names of the repos the caller's
