@@ -71,6 +71,14 @@
     var runBtn = document.getElementById("run-btn");
     var timers = [];
 
+    // Before the first run (and after a reset) the wall area carries
+    // a placeholder explaining what lands here, so a visitor who
+    // arrives directly on this page meets an intentional empty state
+    // rather than a blank stretch under the headline.
+    var EMPTY_STATE = '<div class="wall-empty"><p><strong>Nothing here yet.</strong> Press Run the wall and this space fills with the sample results: one tile for each input the runner checked, showing the input, what the function returned, and whether the assumption held, green where it held and red where it broke.</p></div>';
+
+    function showEmptyState() { root.innerHTML = EMPTY_STATE; }
+
     function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
     function clearTimers() { timers.forEach(clearTimeout); timers = []; }
 
@@ -136,9 +144,11 @@
 
     function reset() {
       clearTimers();
-      root.innerHTML = "";
+      showEmptyState();
       summary.textContent = "Not run yet.";
     }
+
+    showEmptyState();
 
     runBtn.addEventListener("click", function () {
       runBtn.disabled = true;

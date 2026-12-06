@@ -418,6 +418,23 @@
   .demo-code { margin-top: 38px; }
   .demo-code h2, .demo-wall h2 { font-size: 26px; letter-spacing: -.02em; margin-bottom: 16px; }
   .demo-wall { margin-top: 44px; }
+  /* Sideways-scroll hint for the demo code block: soft fades sit over
+     the edges of the scrollable pre. They only appear while the block
+     actually overflows in that direction; the script toggles the
+     classes from the pre's scroll measurements, so a block that fits
+     (the usual desktop case) renders exactly as before. */
+  .code-scroll { position: relative; }
+  .code-fade { position: absolute; top: 1px; bottom: 1px; width: 46px; pointer-events: none; opacity: 0; transition: opacity .25s ease; }
+  .code-fade-r { right: 1px; border-radius: 0 11px 11px 0; background: linear-gradient(to right, rgba(12, 12, 14, 0), var(--surface)); }
+  .code-fade-l { left: 1px; border-radius: 11px 0 0 11px; background: linear-gradient(to left, rgba(12, 12, 14, 0), var(--surface)); }
+  .code-scroll.can-scroll-right .code-fade-r { opacity: 1; }
+  .code-scroll.can-scroll-left .code-fade-l { opacity: 1; }
+  /* The wall pages' initial state: a dashed placeholder where the
+     tiles will land, so a direct landing reads as a wall that has not
+     run yet rather than an empty page. */
+  .wall-empty { border: 1px dashed var(--line); border-radius: 12px; padding: 26px 22px; max-width: 640px; }
+  .wall-empty p { color: var(--muted); font-size: 15px; line-height: 1.6; }
+  .wall-empty strong { color: var(--text); }
   .function-result .summary { margin-top: 14px; font-family: var(--mono); font-size: 16.5px; line-height: 1.6; }
   .scan-summary h2 { font-size: 26px; letter-spacing: -.02em; margin-bottom: 10px; }
 
