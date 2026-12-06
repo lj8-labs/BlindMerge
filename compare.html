@@ -47,7 +47,7 @@
           <div class="mrow"><h4>What it checks</h4><p>Everything a careful reader brings to it: the logic, the intent, the fit with the rest of the codebase, whether the function should exist at all.</p></div>
           <div class="mrow"><h4>Does it run the code?</h4><p>No. Reading is not executing. Unless you stop and write tests of your own, nothing runs, and the inputs you picture are mostly the ones you already expect.</p></div>
           <div class="mrow"><h4>The evidence it leaves</h4><p>Your judgement, and comments if you write them down. There is nothing to re-run: a second reader, or the same reader on a tired afternoon, can reach a different conclusion from the same code.</p></div>
-          <div class="mrow"><h4>What it costs</h4><p>The most time of the three. Developers report spending a median of 11.4 hours a week reviewing AI-generated code (survey of 2,847 developers, Q1 2026), and careful reading does not scale to every function an AI can write in an afternoon.</p></div>
+          <div class="mrow"><h4>What it costs</h4><p>The most time of the three. Careful reading does not scale to every function an AI can write in an afternoon.</p></div>
           <div class="mrow"><h4>Where it wins</h4><p>Intent and context. Only a reader can say this solves the wrong problem, duplicates something the codebase already has, or will confuse the next person who touches it. No tool on this page can do that.</p></div>
           <div class="mrow"><h4>Where it is weak</h4><p>The quiet cases. A function that silently assumes a list is never empty reads perfectly well. The breakage lives in the inputs, not in the text, and reading text is a poor way to find it.</p></div>
         </div>
@@ -83,7 +83,7 @@
         <h3>Which one should you use?</h3>
         <p class="body-copy">All three, for different questions. If the question is whether this code does the right thing, read it. If the question is what this code does, ask a chatbot. If the question is where this code breaks on inputs nobody thought of, that is the one question BlindMerge answers, and it answers it by running the code rather than by having an opinion about it.</p>
         <div class="actions-row"><a class="cta-big inline" href="/scan">Run your first scan</a></div>
-        <p class="proof-line">The rest of the evidence so far: <a href="/how">how it works</a> and <a href="/faq">straight answers in the FAQ</a>.</p>
+        <p class="proof-line">The rest of the evidence so far: <a href="/benchmark">the benchmark and the method</a>.</p>
         <p class="meta-line">Written December 2026, against BlindMerge v1.</p>
       </div>
     </div>
