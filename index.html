@@ -45,7 +45,7 @@
       <div class="hero-cta">
         <a class="cta-big" href="/scan">Run your first scan</a>
         <a class="text-link" href="/demo">See it run first</a>
-        <p class="smallprint" data-quiet>Free: your first repo scan, no account needed. Repeat scans and every PR check stay free too, with no limit on the number of scans. One connected repo, read-only. BlindMerge never writes to your repo.</p>
+        <p class="smallprint" data-quiet>Free: your first repo scan, no account needed. Repeat scans and every PR check stay free too, with no limit on the number of scans. One connected repo at a time, read-only. BlindMerge never writes to your repo.</p>
       </div>
     </div>
   </section>
@@ -126,7 +126,7 @@
     <div class="wrap">
       <h2 data-quiet>How it works</h2>
       <div class="steps">
-        <div class="step"><div class="snum">01</div><h3>Connect the repo</h3><p>Connect one repo with GitHub. BlindMerge reads the code at a recorded commit. It never edits code, never applies a fix, and never writes to the repo.</p></div>
+        <div class="step"><div class="snum">01</div><h3>Connect the repo</h3><p>Connect a repo with GitHub. BlindMerge reads the code at a recorded commit. It never edits code, never applies a fix, and never writes to the repo.</p></div>
         <div class="step"><div class="snum">02</div><h3>Watch the wall</h3><p>BlindMerge walks the codebase, lists the testable pure functions it finds, and tests each one's assumptions against the inputs most likely to break them. Held assumptions stay green. Ones that did not hold flip red, with the exact input that broke them. Functions it cannot test are listed as skipped, with the reason, never silently dropped.</p></div>
         <div class="step"><div class="snum">03</div><h3>See the count, then decide</h3><p>Every scan ends in one sentence: tested against N inputs, X of Y assumptions held. Start with the red tiles (each one suggests a guard you can add yourself), then scan again and watch the count change.</p></div>
       </div>
@@ -141,7 +141,7 @@
         <div class="pr-row"><span class="pr-dot"></span><span class="pr-title">BlindMerge: tested against 15 inputs, 12 of 15 assumptions held, 3 broke</span><span class="pr-meta">PR #42 · edited in place on every push</span></div>
       </div>
       <div class="why">
-        <div class="why-item"><h3>It finds the break you didn't know about</h3><p>AI-written code reviews well and demos well, then meets an empty list in production. BlindMerge hunts the inputs your functions never planned for, across the whole repo, before your users do.</p></div>
+        <div class="why-item"><h3>It finds the break you didn't know about</h3><p>AI-written code reviews well and demos well, then meets an empty list in production. BlindMerge hunts the inputs your functions never planned for, across the code it scans, before your users do.</p></div>
         <div class="why-item"><h3>It's independent</h3><p>The tool that wrote the code doesn't get to mark its own homework. BlindMerge doesn't ask anyone's opinion. It executes your functions against real inputs and shows you the outputs.</p></div>
         <div class="why-item"><h3>The result is an artefact, not a vibe</h3><p>Every scan is a wall of input → output pairs you can re-run: which functions were tested, which were skipped and why, and exactly which inputs broke which assumptions. "Tested against 42 inputs, 39 assumptions held" beats "looks fine to me."</p></div>
         <div class="why-item"><h3>It is honest about what it didn't test</h3><p>Skipped, capped and not-yet-tested functions are listed by name, with reasons, on every wall. A partial scan is labelled partial. What a scan didn't cover, it says it didn't cover.</p></div>

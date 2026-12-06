@@ -489,6 +489,35 @@ test("landing page carries the approved wording and no pricing or signup machine
   assert.ok(!html.includes('type="email"'));
 });
 
+test("relaunch copy fixes: one repo at a time, and scan scope stated honestly", () => {
+  const index = readFileSync(join(repoRoot, "index.html"), "utf8");
+  const how = readFileSync(join(repoRoot, "how.html"), "utf8");
+  const changelog = readFileSync(join(repoRoot, "changelog.html"), "utf8");
+  // The hero smallprint must not read as a one-repo limit: a visitor can
+  // connect one repo at a time, and can come back with another.
+  assert.ok(index.includes("One connected repo at a time, read-only."),
+    "the hero smallprint must say one connected repo at a time");
+  assert.ok(!index.includes("One connected repo, read-only."),
+    "the hero smallprint must not drop the at-a-time qualifier");
+  // Step 01 on both pages that carry it says "a repo", not "one repo".
+  for (const [page, html] of [["index.html", index], ["how.html", how]]) {
+    assert.ok(html.includes("Connect a repo with GitHub."),
+      `${page} step 01 must say Connect a repo with GitHub`);
+    assert.ok(!html.includes("Connect one repo with GitHub."),
+      `${page} step 01 must not say Connect one repo with GitHub`);
+  }
+  // The hunt is across the code a scan actually covers, which the same page
+  // bounds at 1,000 files and 200 functions; it is not the whole repo.
+  assert.ok(index.includes("across the code it scans"),
+    "the why section must scope the hunt to the code a scan covers");
+  assert.ok(!index.includes("across the whole repo"),
+    "the why section must not claim the whole repo");
+  // The TypeScript item in What is next carries its reason, like its
+  // neighbouring items carry theirs.
+  assert.ok(changelog.includes("The engine moving from JavaScript to TypeScript, so the codebase stays easier to scale and maintain as the tool grows and more languages are added."),
+    "the changelog TypeScript item must state why the move is planned");
+});
+
 test("landing page labels the example wall and backs the problem with sourced figures", () => {
   const html = readFileSync(join(repoRoot, "index.html"), "utf8");
   assert.ok(html.includes('<h2 class="wall-title">Example wall</h2>'));
