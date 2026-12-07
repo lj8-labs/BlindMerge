@@ -56,8 +56,14 @@
      the headline about a quarter, and the hero runs airier, ending
      near the vertical middle of the first screen, so the whole eye
      still fits below it (the renderer caps the eye by the room below
-     this band; see eye.js). The max-width 620px block restores the
-     earlier values, so phone rendering is unchanged. */
+     this band; see eye.js). Those base values are the full-size
+     (1920px wide) figures. The min-width 901px block further down
+     restates the desktop scale as shares of the viewport width,
+     capped at these base values, so the same proportions hold on
+     smaller laptop screens instead of the fixed pixel sizes filling
+     more of the screen while the eye shrinks. The max-width 620px
+     block restores the earlier values, so phone rendering is
+     unchanged. */
   .hero{padding:60px 0 40px;text-align:left;background:rgba(9,9,11,.86);border-top:1px solid rgba(63,63,70,.6);border-bottom:1px solid rgba(63,63,70,.6)}
   .kicker{font-family:var(--mono);font-size:12.5px;letter-spacing:.18em;color:var(--faint);text-transform:uppercase;margin-bottom:20px}
   .kicker b{color:var(--red);font-weight:600}
@@ -356,6 +362,39 @@
   .tile.broke .guard, .tile.broke .guard-note { color: #D8A49E; }
   .tile.broke > .st { border-top-color: rgba(255, 75, 62, .14); }
   .tile.pending .out { color: var(--faint); font-weight: 500; }
+
+  /* ---------- fluid desktop scale ----------
+     On desktop screens (wider than the 900px tablet break) the fixed
+     pixel scale above only matches the reference proportions at
+     1920px wide: on a smaller laptop the same pixels fill more of
+     the screen, so the layout reads bigger while the eye, capped by
+     the room below the hero, ends up smaller. This block restates
+     the desktop scale as shares of the viewport width, each capped
+     at the base value, so the proportions the reference shows (the
+     content column at half the viewport width, the headline at a
+     quarter, the hero spacing in the same ratio) hold at any desktop
+     width and nothing changes at 1920px or wider. Screens at 900px
+     and below never see these rules: the tablet and phone blocks
+     below them are untouched, so phone rendering is identical. */
+  @media (min-width: 901px) {
+    .wrap, .nav-in { max-width: min(1024px, calc(50vw + 64px)); }
+    .nav-in { height: min(68px, 3.542vw); }
+    .brand { font-size: min(21px, 1.094vw); }
+    .brand-mark { width: min(32px, 1.667vw); height: min(32px, 1.667vw); }
+    .nav-links a, .gh, .cta { font-size: min(14.5px, 0.755vw); }
+    .hero { padding: min(60px, 3.125vw) 0 min(40px, 2.083vw); }
+    h1 { font-size: min(64px, 3.333vw); max-width: min(740px, 38.542vw); }
+    .sub { margin-top: min(35px, 1.823vw); font-size: min(17.5px, 0.911vw); max-width: min(700px, 36.458vw); }
+    .hero-cta { margin-top: min(50px, 2.604vw); }
+    .cta-big { font-size: min(15.5px, 0.807vw); padding: min(13px, 0.677vw) min(26px, 1.354vw); }
+    .smallprint { font-size: min(13.5px, 0.703vw); max-width: min(340px, 17.708vw); }
+    .wall-zone { margin-top: min(48px, 2.5vw); }
+    .wall-title { font-size: min(32px, 1.667vw); }
+    .band { padding: min(60px, 3.125vw) 0; }
+    .band h2, .stub-h { font-size: min(32px, 1.667vw); }
+    .bignum .n { font-size: min(52px, 2.708vw); }
+    .stat-number { font-size: min(36px, 1.875vw); }
+  }
 
   @media (max-width: 900px) {
     .wrap, .nav-in { padding-left: 20px; padding-right: 20px; }

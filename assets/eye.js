@@ -138,10 +138,17 @@
     this.base.width = this.cv.width;
     this.base.height = this.cv.height;
     /* Display size: large and centred. On phones the canvas is wider
-       than the viewport so the sides crop and the eye stays big. */
+       than the viewport so the sides crop and the eye stays big. On
+       desktop the width is a fixed share of the viewport width (the
+       share the reference proportions give it at 1920px wide, capped
+       at the same 1240px as before), so the eye keeps the same
+       presence on smaller laptop screens. A fixed pixel width left
+       it full size only at 1920px, and the room cap below then
+       shrank it hard on shorter screens, where the fixed pixel hero
+       left it the least room. */
     var targetW = compact
       ? Math.round(window.innerWidth * 1.55)
-      : Math.min(1240, Math.round(window.innerWidth * 1.04));
+      : Math.min(1240, Math.round(window.innerWidth * 0.534));
     /* Cap the display height at 92% of the viewport height. Uncapped,
        the eye is taller than short viewports and its top and bottom
        crop against the screen edges, so there is no scroll position
