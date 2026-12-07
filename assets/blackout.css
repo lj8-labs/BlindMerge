@@ -380,6 +380,7 @@
     .wrap, .nav-in { max-width: min(1024px, calc(50vw + 64px)); }
     .nav-in { height: min(68px, 3.542vw); }
     .brand { font-size: min(21px, 1.094vw); }
+    .foot-brand { font-size: 19px; }
     .brand-mark { width: min(32px, 1.667vw); height: min(32px, 1.667vw); }
     .nav-links a, .gh, .cta { font-size: min(14.5px, 0.755vw); }
     .hero { padding: min(60px, 3.125vw) 0 min(40px, 2.083vw); }
