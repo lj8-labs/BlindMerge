@@ -58,13 +58,12 @@
 // it. When the harness itself is what failed (a name it could not
 // include, a realm that does not provide a global the function
 // plainly uses, an assembled program that does not parse, or a
-// battery whose every input threw before the function returned
-// anything), the function is recorded as not scanned with the
-// extraction/execution error reason, never shown on the wall as
-// broken. The checks live in realmStrippedDetail and
-// harnessFailureDetail below, and the PR check (src/pr/check.js)
-// applies the same two, so a scan and a PR check judge a function
-// by one rule.
+// battery whose every case threw), the function is recorded as
+// not scanned with the extraction/execution error reason, never
+// shown on the wall as broken. The checks live in
+// realmStrippedDetail and harnessFailureDetail below, and the
+// PR check (src/pr/check.js) applies the same two, so a scan and
+// a PR check judge a function by one rule.
 //
 // Everything in the decision path is a deterministic rule. The one
 // clock read is the whole-scan time bound itself (S3d); no time
@@ -601,14 +600,17 @@ export function realmStrippedDetail(fn, context, support) {
 //     unresolved. That row never reached the function's own logic,
 //     and because an assumption is marked broken when any row
 //     testing it breaks, one such row would poison the verdict.
-//   - Every row threw and none returned a value. No assumption was
-//     genuinely tested: the battery's inputs were the wrong shape
-//     for the function's parameters (its baseline is built from
-//     generic values, and one misshapen baseline poisons every
-//     case), or the function throws its own validation error on
-//     every input outside its contract. Either way the wall would
-//     show all red on the strength of throws alone, which is a
-//     claim the run does not support.
+//   - Every row threw. No assumption was genuinely tested: the
+//     battery's inputs were the wrong shape for the function's
+//     parameters (its baseline is built from generic values, and
+//     one misshapen baseline poisons every case), or the function
+//     throws its own validation error on every input outside its
+//     contract. Either way the wall would show all red on the
+//     strength of throws alone, which is a claim the run does not
+//     support. The detail claims only what the rows show: the
+//     battery's baseline probe may itself have returned a value
+//     (this backstop runs after that probe passed), so it says
+//     nothing about whether the function ever returns.
 export function harnessFailureDetail(result, support) {
   const threw = result.rows.filter((row) => row.outcome === "threw");
   if (threw.length === 0) return null;
@@ -623,7 +625,7 @@ export function harnessFailureDetail(result, support) {
     if (threw.every((row) => /^threw SyntaxError:/.test(row.output ?? ""))) {
       return "the assembled program for this function did not parse, so it could not be run";
     }
-    return "every generated input threw and none returned a value, " +
+    return "every case in the battery threw, " +
       "so none of its assumptions could be tested";
   }
   return null;
@@ -758,7 +760,7 @@ export async function scanFunction(fn, context, options = {}) {
 
   // A run the harness itself invalidated is not a result either:
   // rows that died on a name support could not include, or a
-  // battery in which every input threw before anything returned.
+  // battery in which every case threw.
   const harnessDetail = harnessFailureDetail(result, support);
   if (harnessDetail) {
     return { notScanned: notScannedEntry(NOT_SCANNED.error, harnessDetail) };

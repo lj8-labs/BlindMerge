@@ -382,6 +382,28 @@ export function countBy(items, keyFor) {
   assert.equal(scan.reconciliation.ok, true);
 });
 
+test("a function whose baseline returns but whose every battery case throws is not scanned, and the detail claims only what the cases show", async () => {
+  // The baseline record is just well-formed enough for countLine
+  // to return a value (the baseline probe passes), but every
+  // variation the battery builds breaks the record's shape, so
+  // every case throws and the post-run backstop routes it. The
+  // detail must not claim nothing ever returned: the baseline
+  // call the scan itself ran did return.
+  const files = [{ path: "src/w.js", source: `
+export function countLine(scan) {
+  const { scanned, ineligible, notScanned } = scan.counts;
+  return scanned + " tested, " + ineligible + " skipped, " + notScanned + " not yet tested";
+}
+` }];
+  const scan = await scanTree(files, { repo: "example/demo", sha: "abc123", runner: FAST });
+  assert.equal(scan.counts.scanned, 0);
+  assert.equal(scan.notScanned.length, 1);
+  assert.equal(scan.notScanned[0].reason, NOT_SCANNED.error);
+  assert.match(scan.notScanned[0].detail, /every case in the battery threw/);
+  assert.doesNotMatch(scan.notScanned[0].detail, /none returned/);
+  assert.equal(scan.reconciliation.ok, true);
+});
+
 test("a function that throws on one targeted input and returns otherwise still scans and breaks", async () => {
   const files = [{ path: "src/d.js", source: `
 export function divide(a, b) { if (b === 0) throw new Error("no zero"); return a / b; }
