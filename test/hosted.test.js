@@ -596,9 +596,17 @@ test("Blackout pages share the design system, favicon and site navigation", () =
     assert.ok(html.includes('href="/compare"'), `${page} is missing the footer Compare link`);
     assert.ok(html.includes('href="/changelog"'), `${page} is missing the footer Changelog link`);
     assert.ok(html.includes("https://github.com/lj8-labs/BlindMerge"), `${page} is missing the GitHub link`);
-    assert.ok(html.includes('<script src="/assets/motion.js"></script>'), `${page} is missing the motion script`);
+    if (page !== "faq.html" && page !== "scan.html") {
+      assert.ok(html.includes('<script src="/assets/motion.js"></script>'), `${page} is missing the motion script`);
+    }
     assert.ok(!html.includes('href="https://github.com/lj8-labs"'), `${page} still links to the GitHub org`);
     assert.ok(!html.includes('href="https://github.com/lj8-labs/BlindMerge/pulls"'), `${page} still links to the pull requests list`);
+  }
+  // The FAQ and scan pages carry no scroll-appear animation: their content
+  // is simply present, so neither loads the motion script.
+  for (const page of ["faq.html", "scan.html"]) {
+    const html = readFileSync(join(repoRoot, page), "utf8");
+    assert.ok(!html.includes('<script src="/assets/motion.js"></script>'), `${page} must not load the motion script`);
   }
   for (const asset of ["assets/favicon.ico", "assets/favicon-32.png", "assets/favicon-16.png", "assets/blindmerge-eye-transparent-web-256.png", "assets/blindmerge-eye-256.png"]) {
     assert.ok(existsSync(join(repoRoot, asset)), `${asset} is missing`);
