@@ -6,8 +6,10 @@
    deliberate open stretch of page with nothing over the backdrop, so
    the whole eye shows there at full strength; the renderer's display
    height is capped at 92% of the viewport height so the whole eye fits
-   the screen at any window size. On desktop the display width is also
-   capped by the room below the hero band, so the whole eye fits the
+   the screen at any window size. On desktop the display width is set
+   by the room below the hero band as well: it grows to fill that room
+   where the room allows more than the width share gives, and it is
+   capped by the room, so the whole eye fits the
    first screen at the top of the page too, not only in the band.
    On narrow screens the canvas is normally wider than the viewport
    (the sides crop, which keeps the eye big behind the text); while
@@ -138,10 +140,20 @@
     this.base.width = this.cv.width;
     this.base.height = this.cv.height;
     /* Display size: large and centred. On phones the canvas is wider
-       than the viewport so the sides crop and the eye stays big. */
+       than the viewport so the sides crop and the eye stays big. On
+       desktop the width starts as a fixed share of the viewport width
+       (the share the reference proportions give it at 1920px wide,
+       capped at the same 1240px as before), so the eye keeps the same
+       presence on smaller laptop screens. A fixed pixel width left
+       it full size only at 1920px, and the room cap below then
+       shrank it hard on shorter screens, where the fixed pixel hero
+       left it the least room. The desktop block below then grows the
+       width past the share where the room under the hero allows it,
+       so the eye also fills the first screen on screens that are
+       tall for their width. */
     var targetW = compact
       ? Math.round(window.innerWidth * 1.55)
-      : Math.min(1240, Math.round(window.innerWidth * 1.04));
+      : Math.min(1240, Math.round(window.innerWidth * 0.534));
     /* Cap the display height at 92% of the viewport height. Uncapped,
        the eye is taller than short viewports and its top and bottom
        crop against the screen edges, so there is no scroll position
@@ -171,9 +183,38 @@
         var vhNow = window.innerHeight || 800;
         var heroBot = heroEl.getBoundingClientRect().bottom + window.scrollY;
         var gapNow = Math.max(10, Math.round(vhNow * 0.02));
+        /* Fill the room below the hero. The width share above holds
+           the eye's proportions on wide screens, but laptop screens
+           are taller for their width, so there the same share leaves
+           the eye short: it ends well above the bottom of the first
+           screen with empty page below it, and reads much smaller
+           than in the reference proportions, where the glyph fills
+           the room under the hero and its bottom lands at about
+           94.5% of the viewport height. So on desktop the width also
+           grows to fill that room. The glyph's ink height is 0.426
+           times the display width (measured from the rendered
+           glyph), and the shift parks the outline a further 0.017 of
+           the width below the hero gap, so each pixel of filled
+           width costs 0.443 of room; the bottom reserve is 5.5% of
+           the viewport height, which lands the glyph's bottom at the
+           reference share. The growth is capped at the 1240px design
+           maximum and at 72% of the viewport width, and the room cap
+           below still shrinks the eye on short screens, so the whole
+           eye always fits the first screen. */
+        var widthForFill = Math.floor((vhNow - heroBot - gapNow - Math.round(vhNow * 0.055)) / 0.443);
+        if (widthForFill > targetW) targetW = widthForFill;
+        if (targetW > 1240) targetW = 1240;
+        var maxShareW = Math.floor(window.innerWidth * 0.72);
+        if (targetW > maxShareW) targetW = maxShareW;
         var widthForRoom = Math.floor((vhNow - heroBot - gapNow * 2) / 0.46);
         if (widthForRoom > 0 && widthForRoom < targetW) targetW = widthForRoom;
       }
+    }
+    /* The fill above can grow the width after the height cap has run,
+       so the cap runs once more: the display height never passes 92%
+       of the viewport height. */
+    if (targetW * this.cv.height / this.cv.width > maxH) {
+      targetW = Math.round(maxH * this.cv.width / this.cv.height);
     }
     /* baseW is the everyday display width. fitW is the width the canvas
        eases to while the reveal band is centred, so the whole eye fits
