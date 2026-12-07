@@ -6,9 +6,12 @@
    deliberate open stretch of page with nothing over the backdrop, so
    the whole eye shows there at full strength; the renderer's display
    height is capped at 92% of the viewport height so the whole eye fits
-   the screen at any window size. On narrow screens the canvas is
-   normally wider than the viewport (the sides crop, which keeps the
-   eye big behind the text); while the reveal band is centred the
+   the screen at any window size. On desktop the display width is also
+   capped by the room below the hero band, so the whole eye fits the
+   first screen at the top of the page too, not only in the band.
+   On narrow screens the canvas is normally wider than the viewport
+   (the sides crop, which keeps the eye big behind the text); while
+   the reveal band is centred the
    canvas eases down to fit the viewport width, so the band shows the
    whole eye there too. While that band is centred on a small screen
    the eye also strengthens: the iris switches to a brighter, heavier
@@ -147,6 +150,30 @@
     var maxH = (window.innerHeight || 800) * 0.92;
     if (targetW * this.cv.height / this.cv.width > maxH) {
       targetW = Math.round(maxH * this.cv.width / this.cv.height);
+    }
+    /* The top-of-page fit: at scroll 0 the shift (see shiftMaxPx)
+       parks the whole eye below the hero band, so the eye also has
+       to fit between the band's bottom edge and the bottom of the
+       screen, or its lower half starts under the fold and the first
+       screen shows only part of the eye. The glyph's display height
+       is 0.46 times the display width (the outline height over the
+       y span, the same ratio shiftMaxPx uses), so the room below
+       the hero sets a width cap of its own, reserving the shift's
+       gap at the bottom of the screen as well as under the band.
+       It only ever shrinks the canvas on shorter windows; on tall
+       ones the width and height caps above have already decided.
+       Phones keep their wider-than-viewport canvas: their
+       fit-to-width moment is the reveal band, not the top of the
+       page. */
+    if (!compact) {
+      var heroEl = document.querySelector(".hero");
+      if (heroEl) {
+        var vhNow = window.innerHeight || 800;
+        var heroBot = heroEl.getBoundingClientRect().bottom + window.scrollY;
+        var gapNow = Math.max(10, Math.round(vhNow * 0.02));
+        var widthForRoom = Math.floor((vhNow - heroBot - gapNow * 2) / 0.46);
+        if (widthForRoom > 0 && widthForRoom < targetW) targetW = widthForRoom;
+      }
     }
     /* baseW is the everyday display width. fitW is the width the canvas
        eases to while the reveal band is centred, so the whole eye fits
