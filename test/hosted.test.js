@@ -724,6 +724,12 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   assert.ok(eye.includes("bandBottom"));
   assert.ok(eye.includes("dimStart"));
   assert.ok(eye.includes("* 0.92"));
+  // On desktop the display width is also capped by the room below
+  // the hero band, so the whole eye fits the first screen at the top
+  // of the page as well: the shift parks it under the band, and the
+  // cap reserves the same gap at the bottom of the screen.
+  assert.ok(eye.includes("widthForRoom"));
+  assert.ok(eye.includes("/ 0.46"));
   // On narrow screens the canvas also eases to a fitted width while the
   // band is centred, so the whole eye fits the width there too.
   assert.ok(eye.includes("fitTargetNow"));
