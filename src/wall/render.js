@@ -46,9 +46,11 @@ export function renderRow(row) {
   // Blackout tile anatomy: input and outcome first, the assumption
   // sentence only on a tile that did not hold (or could not be
   // tested), then the status line with its dot. Held tiles stay
-  // compact, as designed.
+  // compact, as designed. The assumption carries its label so the
+  // tile states plainly what was tested: the sentence is the
+  // assumption, the status line below is what happened to it.
   const assumption = row.assumption && status !== "held"
-    ? `<p class="assume">${escapeHtml(row.assumption)}</p>`
+    ? `<p class="assume"><span class="assume-label">Assumption:</span> ${escapeHtml(row.assumption)}</p>`
     : "";
   const input = row.input
     ? `<div class="io">${escapeHtml(row.input)} <span class="arr">&rarr;</span></div>`
