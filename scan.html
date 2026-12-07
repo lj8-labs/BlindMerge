@@ -18,6 +18,30 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png" />
   <link rel="stylesheet" href="/assets/blackout.css" />
+  <script>
+    // Decide before the page paints whether this visitor is
+    // already connected, so a connected visitor never sees the
+    // not-connected screen flash first. The installation id is
+    // named in the address when GitHub sends the visitor back
+    // from installing, and is remembered on this device for
+    // later visits (the key below must match INSTALLATION_KEY
+    // in the module script at the foot of this page). A held
+    // wall link (repo and sha in the address) is also a
+    // returning visit. When either applies, the stylesheet
+    // below swaps the connect view for the loading view until
+    // the module script shows the screen that applies.
+    try {
+      var bmParams = new URLSearchParams(location.search);
+      var bmReturning = bmParams.get("installation_id")
+        || (bmParams.get("repo") && bmParams.get("sha"))
+        || localStorage.getItem("blindmerge.installationId");
+      if (bmReturning) document.documentElement.classList.add("bm-returning");
+    } catch (e) { /* storage or address unavailable: the connect view stands */ }
+  </script>
+  <style>
+    html.bm-returning #connect-view { display: none; }
+    html.bm-returning #loading-view { display: block; }
+  </style>
 </head>
 <body>
 <nav>
@@ -36,12 +60,20 @@
   </div>
 </nav>
 <main id="app">
+  <section id="loading-view" class="view-section" aria-labelledby="loading-heading" hidden>
+    <div class="wrap">
+      <div class="state-tag">Loading</div>
+      <h2 id="loading-heading" style="font-size:26px;letter-spacing:-.02em">Loading</h2>
+      <p class="body-copy">One moment while we check your connection.</p>
+    </div>
+  </section>
+
   <section id="connect-view" class="view-section" aria-labelledby="connect-heading">
     <div class="wrap">
       <div class="kicker">Scan</div>
       <h1 id="connect-heading" class="stub-h">Connect a repo</h1>
       <p class="body-copy">BlindMerge reads your JavaScript, finds the pure functions, and tests what each one quietly assumes: empty lists, nulls, negative numbers, inputs it never expected.</p>
-      <p style="margin-top:28px"><a class="primary-button" id="install-link" style="text-decoration:none" href="https://github.com/apps/blindmerge/installations/new">Install BlindMerge on GitHub</a> <button type="button" class="primary-button" id="connect-btn" hidden>Connect with GitHub</button></p>
+      <p style="margin-top:28px"><a class="primary-button" id="install-link" style="text-decoration:none" href="https://github.com/apps/blindmerge/installations/new">Install BlindMerge on GitHub</a></p>
       <p class="smallprint" style="margin-top:18px">GitHub asks which repos the app can see: all of them, or only the ones you pick. After installing, GitHub sends you back here and your repos are listed for you. Read-only access. BlindMerge never writes to your repo, never edits code, and never applies a fix.</p>
       <div id="connect-status" class="status-line" role="status"></div>
       <div class="scope">
@@ -131,7 +163,7 @@
   <script type="module">
     import { renderScanWall, renderFilterChips } from "./src/wall/scan-wall.js";
 
-    var views = ["connect-view", "picker-view", "scanning-view", "failed-view", "wall-view"];
+    var views = ["loading-view", "connect-view", "picker-view", "scanning-view", "failed-view", "wall-view"];
     var state = { repo: null, sha: null, scan: null, installationId: null, view: { filter: "all", query: "", sort: "failures" }, timer: null, startedAt: null };
     var INSTALLATION_KEY = "blindmerge.installationId";
     // The wait for a scan is bounded by the scan job's own
@@ -144,6 +176,10 @@
     var POLL_WINDOW_MS = 15 * 60 * 1000;
 
     function show(id) {
+      // The returning-visitor swap in the head only holds the
+      // loading view up until the first real screen is known;
+      // once one is, the hidden flags below are the whole story.
+      document.documentElement.classList.remove("bm-returning");
       views.forEach(function (v) { document.getElementById(v).hidden = v !== id; });
       if (id === "wall-view") document.getElementById("wall-view").hidden = false;
     }
@@ -240,7 +276,6 @@
     function connect() {
       var status = document.getElementById("connect-status");
       status.innerHTML = "<p>Connecting to GitHub…</p><p>Waiting for GitHub to confirm access. This usually takes a few seconds.</p>";
-      document.getElementById("connect-btn").disabled = true;
       fetch("/api/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -254,12 +289,10 @@
       }).catch(function () {
         show("failed-view");
       }).finally(function () {
-        document.getElementById("connect-btn").disabled = false;
         status.innerHTML = "";
       });
     }
 
-    document.getElementById("connect-btn").addEventListener("click", connect);
     document.getElementById("retry-btn").addEventListener("click", function () { show("connect-view"); });
     document.getElementById("repo-list").addEventListener("click", function (event) {
       var button = event.target.closest("[data-repo]");
@@ -298,7 +331,6 @@
       clearInterval(state.timer);
       try { localStorage.removeItem(INSTALLATION_KEY); } catch (e) { /* storage unavailable: the in-page state still clears */ }
       state.installationId = null;
-      document.getElementById("connect-btn").hidden = true;
       show("connect-view");
     });
     document.getElementById("chips-root").addEventListener("click", function (event) {
@@ -335,7 +367,6 @@
       try { state.installationId = localStorage.getItem(INSTALLATION_KEY); } catch (e) { state.installationId = null; }
     }
     if (state.installationId) {
-      document.getElementById("connect-btn").hidden = false;
       connect();
     }
 
@@ -352,9 +383,18 @@
             state.scan = held.record.scan;
             state.scan.scannedAt = new Date(held.record.completedAt).toLocaleString();
             showWall();
+          } else if (!state.installationId) {
+            // No held wall and no connection to fall back on:
+            // the loading view the head script put up for this
+            // returning visit must give way to the connect view.
+            // With an installation id, connect() above is
+            // already deciding the next screen, so leave it.
+            show("connect-view");
           }
         })
-        .catch(function () { /* no held wall: the connect flow stands */ });
+        .catch(function () {
+          if (!state.installationId) show("connect-view");
+        });
     }
   </script>
 </body>

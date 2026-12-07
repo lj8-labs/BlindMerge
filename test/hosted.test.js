@@ -878,7 +878,7 @@ test("compare page concedes where the alternatives win and states BlindMerge's l
   );
 });
 
-test("scan page carries the install, connect, queued and disconnect wording", () => {
+test("scan page carries the install, queued and disconnect wording", () => {
   const html = readFileSync(join(repoRoot, "scan.html"), "utf8");
   for (const line of [
     "Connect a repo",
@@ -886,7 +886,6 @@ test("scan page carries the install, connect, queued and disconnect wording", ()
     "https://github.com/apps/blindmerge/installations/new",
     "GitHub asks which repos the app can see",
     "After installing, GitHub sends you back here and your repos are listed for you.",
-    "Connect with GitHub",
     "TypeScript files are listed as skipped in this version.",
     "Choose a repo to scan",
     "Scan this repo",
@@ -904,6 +903,26 @@ test("scan page carries the install, connect, queued and disconnect wording", ()
   }
   assert.ok(!html.includes("One repo is connected at a time"),
     "the old single-repo copy must not survive the install flow");
+  // Installing the app is the one path into a scan: there is no
+  // second button alongside it (Lewie's live-site review,
+  // card 135). Installing takes the visitor to the installation,
+  // which is what the removed button duplicated.
+  assert.ok(!html.includes("Connect with GitHub"),
+    "scan.html must not carry a second connect button beside the install link");
+  assert.ok(!html.includes('id="connect-btn"'),
+    "scan.html must not carry the removed connect button");
+  // A connected visitor must land straight on the connected
+  // screen: the page decides the returning state before it can
+  // paint, holding a loading view up instead of flashing the
+  // not-connected screen while the connection is checked.
+  assert.ok(html.includes('id="loading-view"'),
+    "scan.html must carry the loading view shown to a returning visitor");
+  assert.ok(html.includes("bm-returning"),
+    "scan.html must mark a returning visitor before the connect view can paint");
+  assert.ok(html.includes("html.bm-returning #connect-view { display: none; }"),
+    "a returning visitor must not see the not-connected screen");
+  assert.ok(html.includes('localStorage.getItem("blindmerge.installationId")'),
+    "the returning check must read the installation remembered on this device");
 });
 
 test("the workflow publishes the held wall under the derived artefact name", () => {
