@@ -179,6 +179,27 @@ test("NO VERDICT: the bound caps a partial check — unexamined functions are li
   assert.equal(result.reconciliation.ok, true);
 });
 
+test("a changed function the harness cannot validly run is not checked, never a broke verdict", async () => {
+  // The function uses Buffer, which the sandbox realm strips: every
+  // row would record the realm's absence as the function's failure.
+  // The scan's harness-validity rule applies here too, so the
+  // function lands in the not-checked list with the reason.
+  const head = [{
+    path: "src/demo.js",
+    source: "function keep(x) { return x; }\n" +
+      "function isBuf(x) { return Buffer.isBuffer(x); }\n" +
+      "module.exports = { keep, isBuf };\n",
+  }];
+  const { result } = await checkPair(BASE, head);
+  assert.equal(result.checked.length, 0);
+  const entry = result.notChecked.find((e) => e.name === "isBuf");
+  assert.ok(entry);
+  assert.equal(entry.kind, "error");
+  assert.equal(entry.reason, NOT_CHECKED.error);
+  assert.match(entry.detail, /Buffer/);
+  assert.equal(result.reconciliation.ok, true);
+});
+
 test("a failure already found stands even when the run is also partial (P9)", async () => {
   const head = [{
     path: "src/demo.js",

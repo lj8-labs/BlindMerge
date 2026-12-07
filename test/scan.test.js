@@ -269,6 +269,132 @@ test("the default bounds are the §4 numbers", () => {
   assert.equal(SCAN_LIMITS.timeLimitMs, 10 * 60 * 1000);
 });
 
+test("execution context: ES module imports are followed to sibling modules", async () => {
+  const files = [
+    { path: "src/helper.js", source:
+      "export function double(n) { return n * 2; }\nexport const FACTOR = 3;\n" },
+    { path: "src/main.js", source:
+      "import { double, FACTOR } from \"./helper.js\";\n" +
+      "export function scaled(n) { return double(n) * FACTOR; }\n" },
+  ];
+  const scan = await scanTree(files, { repo: "example/demo", sha: "abc123", runner: FAST });
+  assert.equal(scan.state, "complete");
+  const scaled = scan.scanned.find((f) => f.name === "scaled");
+  assert.ok(scaled);
+  assert.deepEqual(scaled.support.included, [
+    "FACTOR (src/helper.js)", "double (src/helper.js)",
+  ]);
+  assert.deepEqual(scaled.support.unresolved, []);
+  assert.ok(scaled.rows.some((r) => r.status === "held"));
+  assert.ok(!scaled.rows.some((r) => /is not defined/.test(r.output)));
+});
+
+test("execution context: multi-line and hex literal bindings are included whole", async () => {
+  const files = [{ path: "src/a.js", source: `
+const NOTE =
+  "alpha " +
+  "beta";
+const SIG = 0x06054b50;
+export function describe(x) { return NOTE + ":" + SIG + ":" + x; }
+` }];
+  const scan = await scanTree(files, { repo: "example/demo", sha: "abc123", runner: FAST });
+  const describe = scan.scanned.find((f) => f.name === "describe");
+  assert.ok(describe);
+  assert.deepEqual(describe.support.included, ["NOTE (src/a.js)", "SIG (src/a.js)"]);
+  // The multi-line string survived assembly whole, and the hex
+  // constant kept its value: no row is a parse failure.
+  assert.ok(describe.rows.some((r) => r.output.includes("alpha beta:101010256")));
+  assert.ok(!describe.rows.some((r) => /SyntaxError/.test(r.output)));
+});
+
+test("a module whose own names match the runner's names still scans", async () => {
+  // The runner program keeps its working names (TAG, setOwn and
+  // friends) inside its own scope; a scanned module declaring the
+  // same names at top level must not break the runner for its rows.
+  const files = [{ path: "src/ser.js", source: `
+const TAG = "typ";
+export function encodeIt(v) { return TAG + ":" + v; }
+` }];
+  const scan = await scanTree(files, { repo: "example/demo", sha: "abc123", runner: FAST });
+  const encodeIt = scan.scanned.find((f) => f.name === "encodeIt");
+  assert.ok(encodeIt);
+  assert.ok(encodeIt.rows.some((r) => r.status === "held"));
+  assert.ok(!encodeIt.rows.some((r) => /already been declared/.test(r.output)));
+});
+
+test("a caller whose helper could not be included is not scanned, not reported broken", async () => {
+  const files = [{ path: "src/disc.js", source: `
+function helper(n) { const fs = require("fs"); return fs ? n : n; }
+export function caller(n) { return helper(n) + 1; }
+` }];
+  const scan = await scanTree(files, { repo: "example/demo", sha: "abc123", runner: FAST });
+  assert.equal(scan.scanned.find((f) => f.name === "caller"), undefined);
+  const entry = scan.notScanned.find((f) => f.name === "caller");
+  assert.ok(entry);
+  assert.equal(entry.reason, NOT_SCANNED.error);
+  assert.match(entry.detail, /helper/);
+  assert.equal(scan.reconciliation.ok, true);
+});
+
+test("a function using a global the sandbox strips is not scanned", async () => {
+  const files = [{ path: "src/b.js", source:
+    "export function isBuf(x) { return Buffer.isBuffer(x); }\n" }];
+  const scan = await scanTree(files, { repo: "example/demo", sha: "abc123", runner: FAST });
+  assert.equal(scan.counts.scanned, 0);
+  assert.equal(scan.notScanned.length, 1);
+  assert.equal(scan.notScanned[0].reason, NOT_SCANNED.error);
+  assert.match(scan.notScanned[0].detail, /Buffer/);
+});
+
+test("a function that throws its own validation error on every input is not scanned", async () => {
+  const files = [{ path: "src/v.js", source: `
+export function mustBeRecord(r) {
+  if (!r || r.kind !== "runner-result") throw new TypeError("result must be a runner result");
+  return r.value;
+}
+` }];
+  const scan = await scanTree(files, { repo: "example/demo", sha: "abc123", runner: FAST });
+  assert.equal(scan.counts.scanned, 0);
+  assert.equal(scan.notScanned.length, 1);
+  assert.equal(scan.notScanned[0].reason, NOT_SCANNED.error);
+  // No valid baseline exists for this function (its one parameter
+  // must be a record of a shape the battery cannot construct), so
+  // the baseline soundness check is what routes it.
+  assert.match(scan.notScanned[0].detail, /could not construct a valid baseline call/);
+});
+
+test("a function whose baseline call throws on a misshapen baseline is not scanned", async () => {
+  // The battery cannot construct a callback: keyFor's baseline is a
+  // plain value, so every case that reaches the call dies on the
+  // battery's construction, not on the function's logic.
+  const files = [{ path: "src/m.js", source: `
+export function countBy(items, keyFor) {
+  const out = {};
+  for (const item of items) { const k = keyFor(item); out[k] = (out[k] ?? 0) + 1; }
+  return out;
+}
+` }];
+  const scan = await scanTree(files, { repo: "example/demo", sha: "abc123", runner: FAST });
+  assert.equal(scan.counts.scanned, 0);
+  assert.equal(scan.notScanned.length, 1);
+  assert.equal(scan.notScanned[0].reason, NOT_SCANNED.error);
+  assert.match(scan.notScanned[0].detail, /could not construct a valid baseline call/);
+  assert.equal(scan.reconciliation.ok, true);
+});
+
+test("a function that throws on one targeted input and returns otherwise still scans and breaks", async () => {
+  const files = [{ path: "src/d.js", source: `
+export function divide(a, b) { if (b === 0) throw new Error("no zero"); return a / b; }
+` }];
+  const scan = await scanTree(files, { repo: "example/demo", sha: "abc123", runner: FAST });
+  const divide = scan.scanned.find((f) => f.name === "divide");
+  assert.ok(divide);
+  assert.ok(divide.rows.some((r) => r.status === "held"));
+  assert.ok(divide.rows.some((r) => r.status === "broke"));
+  assert.ok(divide.summary.assumptionsHeld > 0);
+  assert.ok(divide.summary.assumptionsHeld < divide.summary.assumptionsTested);
+});
+
 // The §4.4 corpus acceptance test: an end-to-end scan of the card
 // 45 corpus completes with reconciled accounting and per-function
 // held/broke results. The corpus lives outside this repo, so the
