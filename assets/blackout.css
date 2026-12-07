@@ -381,6 +381,7 @@
     .hero-cta { margin-top: 36px; }
     .cta-big { font-size: 16.5px; padding: 15px 30px; }
     .band { padding: 76px 0; }
+    .band h2, .stub-h { margin-bottom: 34px; }
     .wall-zone { margin-top: 64px; }
     .stat-number { font-size: 44px; }
     .stat-number span { font-size: 19px; }
