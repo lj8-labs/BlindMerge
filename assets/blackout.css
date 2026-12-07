@@ -10,11 +10,11 @@
   html{scroll-behavior:smooth}
   body{background:var(--bg);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased}
   a{color:inherit;text-decoration:none}
-  .wrap{max-width:1080px;margin:0 auto;padding:0 32px}
+  .wrap{max-width:1024px;margin:0 auto;padding:0 32px}
 
   /* ---------- nav ---------- */
   nav{position:sticky;top:0;z-index:50;background:rgba(6,6,7,.88);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
-  .nav-in{max-width:1080px;margin:0 auto;padding:0 32px;height:68px;display:flex;align-items:center;gap:36px}
+  .nav-in{max-width:1024px;margin:0 auto;padding:0 32px;height:68px;display:flex;align-items:center;gap:36px}
   .brand{display:flex;align-items:center;gap:13px;font-weight:800;font-size:21px;letter-spacing:-.03em}
   .brand-mark{width:32px;height:32px;display:block;flex:none}
   .foot-brand .brand-mark{width:30px;height:30px}
@@ -50,19 +50,21 @@
      rather than a clear shape. The renderer helps: hero text
      registers no quiet zone (see eye.js), so no calmer patch is faded
      into the band behind the words. */
-  /* Desktop scale: the base type scale and spacing run about a fifth
-     smaller than the first build, so the page composes calmer on a
-     desktop screen and the whole eye fits the first screen under the
-     hero (the renderer caps the eye by the room below this band; see
-     eye.js). The max-width 620px block restores the earlier values,
-     so phone rendering is unchanged. */
-  .hero{padding:46px 0 42px;text-align:left;background:rgba(9,9,11,.86);border-top:1px solid rgba(63,63,70,.6);border-bottom:1px solid rgba(63,63,70,.6)}
+  /* Desktop scale: the base type scale and spacing are set from a
+     reference screenshot of the page as it should read on a desktop
+     screen: the content column spans about half the viewport width,
+     the headline about a quarter, and the hero runs airier, ending
+     near the vertical middle of the first screen, so the whole eye
+     still fits below it (the renderer caps the eye by the room below
+     this band; see eye.js). The max-width 620px block restores the
+     earlier values, so phone rendering is unchanged. */
+  .hero{padding:60px 0 40px;text-align:left;background:rgba(9,9,11,.86);border-top:1px solid rgba(63,63,70,.6);border-bottom:1px solid rgba(63,63,70,.6)}
   .kicker{font-family:var(--mono);font-size:12.5px;letter-spacing:.18em;color:var(--faint);text-transform:uppercase;margin-bottom:20px}
   .kicker b{color:var(--red);font-weight:600}
-  h1{font-size:60px;line-height:.98;letter-spacing:-.045em;font-weight:800;max-width:740px}
+  h1{font-size:64px;line-height:.98;letter-spacing:-.045em;font-weight:800;max-width:740px}
   h1 .dim{color:var(--faint)}
-  .sub{margin-top:22px;font-size:16px;line-height:1.55;color:var(--muted);max-width:600px}
-  .hero-cta{margin-top:28px;display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+  .sub{margin-top:35px;font-size:17.5px;line-height:1.55;color:var(--muted);max-width:700px}
+  .hero-cta{margin-top:50px;display:flex;align-items:center;gap:22px;flex-wrap:wrap}
   .cta-big{background:var(--text);color:#060607;font-weight:650;font-size:15.5px;padding:13px 26px;border-radius:99px;cursor:pointer}
   .cta-big:hover{background:#fff}
   .smallprint{font-size:13.5px;color:var(--faint);max-width:340px;line-height:1.5}
