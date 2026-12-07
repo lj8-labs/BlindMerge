@@ -331,7 +331,7 @@ test("Blackout tile anatomy: input, outcome, status dot, assumption only when it
   assert.ok(held.includes('<div class="st"><span class="dot"></span>Held</div>'));
   assert.ok(!held.includes("Assumes the list can be empty"));
   const broke = renderScanTile(row("Assumes items is never null", "f(null)", "broke", "threw TypeError"));
-  assert.ok(broke.includes('<p class="assume">Assumes items is never null</p>'));
+  assert.ok(broke.includes('<p class="assume"><span class="assume-label">Assumption:</span> Assumes items is never null</p>'));
   assert.ok(broke.includes("Didn&#39;t hold"));
 });
 

@@ -62,6 +62,7 @@ import { buildCodeView, braceDepths } from "../discovery/codeview.js";
 import { extractAssumptions } from "../extractor/extract.js";
 import { generateBattery, BATTERY_CAP } from "../battery/generate.js";
 import { runCases } from "../runner/sandbox.js";
+import { suggestForResult } from "../guard/suggest.js";
 import { readLocalTree } from "../discovery/walk-local.js";
 import { getConnection, readConnectedTree } from "../connect/connect.js";
 
@@ -529,6 +530,25 @@ export async function scanFunction(fn, context, options = {}) {
     assumptionsBroke: result.summary.assumptionsTested - result.summary.assumptionsHeld,
   };
 
+  // Guard suggestions for the assumptions that did not hold:
+  // text only, attached after the outcome is already decided,
+  // exactly as the PR check attaches them (src/pr/check.js), so
+  // a scan wall's red tiles carry the same suggested guard a PR
+  // check's do. The suggester offers no guard for a small set of
+  // assumptions whose fix is a change to the computation itself
+  // rather than an early exit; those rows keep no guard field
+  // and the wall omits the block rather than inventing one.
+  const guardByCase = new Map();
+  try {
+    const suggestions = suggestForResult(fn.source, result, { battery, extraction });
+    for (const suggestion of suggestions.suggestions) {
+      guardByCase.set(suggestion.assumptionId, suggestion.guard);
+    }
+  } catch {
+    // A suggestion that cannot be built is simply absent; it
+    // never changes the result above.
+  }
+
   return {
     scanned: {
       name: fn.name,
@@ -543,6 +563,9 @@ export async function scanFunction(fn, context, options = {}) {
       rows: result.rows.map((row) => ({
         caseId: row.caseId, assumption: row.assumption, input: row.input,
         status: row.status, outcome: row.outcome, output: row.output,
+        ...(row.status !== "held" && guardByCase.has(row.caseId)
+          ? { guard: guardByCase.get(row.caseId) }
+          : {}),
       })),
       summary,
       summaryLine: scanSummaryLine(summary),
