@@ -50,20 +50,18 @@
      rather than a clear shape. The renderer helps: hero text
      registers no quiet zone (see eye.js), so no calmer patch is faded
      into the band behind the words. */
-  /* Desktop scale: the base type scale and spacing are set from a
-     reference screenshot of the page as it should read on a desktop
-     screen: the content column spans about half the viewport width,
-     the headline about a quarter, and the hero runs airier, ending
-     near the vertical middle of the first screen, so the whole eye
-     still fits below it (the renderer caps the eye by the room below
-     this band; see eye.js). Those base values are the full-size
-     (1920px wide) figures. The min-width 901px block further down
-     restates the desktop scale as shares of the viewport width,
-     capped at these base values, so the same proportions hold on
-     smaller laptop screens instead of the fixed pixel sizes filling
-     more of the screen while the eye shrinks. The max-width 620px
-     block restores the earlier values, so phone rendering is
-     unchanged. */
+  /* Desktop scale: the base type scale and spacing are the pre-fluid
+     figures. The min-width 901px block further down restates the
+     desktop scale as shares of the viewport width, taken from the
+     reference screenshot (the content column spanning about 42% of
+     the viewport width, the headline's first line about 21%), so
+     the same proportions hold on smaller laptop screens instead of
+     the fixed pixel sizes filling more of the screen while the eye
+     shrinks; the hero ends just above the vertical middle of the
+     first screen, so the whole eye still fits below it (the
+     renderer caps the eye by the room below this band; see eye.js).
+     The max-width 620px block restores the earlier values, so phone
+     rendering is unchanged. */
   .hero{padding:60px 0 40px;text-align:left;background:rgba(9,9,11,.86);border-top:1px solid rgba(63,63,70,.6);border-bottom:1px solid rgba(63,63,70,.6)}
   .kicker{font-family:var(--mono);font-size:12.5px;letter-spacing:.18em;color:var(--faint);text-transform:uppercase;margin-bottom:20px}
   .kicker b{color:var(--red);font-weight:600}
@@ -367,36 +365,39 @@
 
   /* ---------- fluid desktop scale ----------
      On desktop screens (wider than the 900px tablet break) the fixed
-     pixel scale above only matches the reference proportions at
-     1920px wide: on a smaller laptop the same pixels fill more of
+     pixel scale above only matches the reference proportions at one
+     screen size: on a smaller laptop the same pixels fill more of
      the screen, so the layout reads bigger while the eye, capped by
      the room below the hero, ends up smaller. This block restates
      the desktop scale as shares of the viewport width, each capped
-     at the base value, so the proportions the reference shows (the
-     content column at half the viewport width, the headline at a
-     quarter, the hero spacing in the same ratio) hold at any desktop
-     width and nothing changes at 1920px or wider. Screens at 900px
-     and below never see these rules: the tablet and phone blocks
-     below them are untouched, so phone rendering is identical. */
+     at its full-size value, so the proportions of the reference
+     screenshot (1917x968: the content column spanning about 42% of
+     the viewport width, the headline's first line about 21%, the
+     hero ending just above the vertical middle, the eye below it at
+     its full size) hold at any desktop width. Screens at 900px and
+     below never see these rules: the tablet and phone blocks below
+     them are untouched, so phone rendering is identical. */
   @media (min-width: 901px) {
-    .wrap, .nav-in { max-width: min(1024px, calc(50vw + 64px)); }
-    .nav-in { height: min(68px, 3.542vw); }
-    .brand { font-size: min(21px, 1.094vw); }
-    .foot-brand { font-size: 19px; }
-    .brand-mark { width: min(32px, 1.667vw); height: min(32px, 1.667vw); }
-    .nav-links a, .gh, .cta { font-size: min(14.5px, 0.755vw); }
-    .hero { padding: min(60px, 3.125vw) 0 min(40px, 2.083vw); }
-    h1 { font-size: min(64px, 3.333vw); max-width: min(740px, 38.542vw); }
-    .sub { margin-top: min(35px, 1.823vw); font-size: min(17.5px, 0.911vw); max-width: min(700px, 36.458vw); }
-    .hero-cta { margin-top: min(50px, 2.604vw); }
-    .cta-big { font-size: min(15.5px, 0.807vw); padding: min(13px, 0.677vw) min(26px, 1.354vw); }
-    .smallprint { font-size: min(13.5px, 0.703vw); max-width: min(340px, 17.708vw); }
-    .wall-zone { margin-top: min(48px, 2.5vw); }
-    .wall-title { font-size: min(32px, 1.667vw); }
-    .band { padding: min(60px, 3.125vw) 0; }
-    .band h2, .stub-h { font-size: min(32px, 1.667vw); }
-    .bignum .n { font-size: min(52px, 2.708vw); }
-    .stat-number { font-size: min(36px, 1.875vw); }
+    .wrap, .nav-in { max-width: min(864px, calc(41.74vw + 64px)); }
+    .nav-in { height: min(57px, 2.972vw); }
+    .brand { font-size: min(17.4px, 0.907vw); }
+    .foot-brand { font-size: 16px; }
+    .brand-mark { width: min(27px, 1.408vw); height: min(27px, 1.408vw); }
+    .foot-brand .brand-mark { width: 25px; height: 25px; }
+    .nav-links a, .gh { font-size: min(12.1px, 0.631vw); }
+    .cta { font-size: min(12.1px, 0.631vw); padding: min(8.5px, 0.443vw) min(13px, 0.678vw); }
+    .hero { padding: min(53px, 2.765vw) 0 min(34px, 1.774vw); }
+    h1 { font-size: min(53px, 2.757vw); max-width: min(613px, 31.98vw); }
+    .sub { margin-top: min(29px, 1.509vw); font-size: min(14.3px, 0.743vw); max-width: min(571px, 29.79vw); }
+    .hero-cta { margin-top: min(41px, 2.139vw); }
+    .cta-big { font-size: min(12.5px, 0.652vw); padding: min(10.7px, 0.558vw) min(19.8px, 1.033vw); }
+    .smallprint { font-size: min(11.2px, 0.584vw); max-width: min(300px, 15.65vw); }
+    .wall-zone { margin-top: min(40px, 2.07vw); }
+    .wall-title { font-size: min(26.5px, 1.382vw); }
+    .band { padding: min(50px, 2.587vw) 0; }
+    .band h2, .stub-h { font-size: min(26.5px, 1.382vw); }
+    .bignum .n { font-size: min(43px, 2.243vw); }
+    .stat-number { font-size: min(30px, 1.553vw); }
   }
 
   @media (max-width: 900px) {

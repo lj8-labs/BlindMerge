@@ -198,13 +198,17 @@
            width costs 0.443 of room; the bottom reserve is 5.5% of
            the viewport height, which lands the glyph's bottom at the
            reference share. The growth is capped at the 1240px design
-           maximum and at 72% of the viewport width, and the room cap
+           maximum and at 85% of the viewport width: the share cap
+           only guards against the eye swamping a screen that is
+           very tall for its width, and it has to leave the fill rule
+           room to work on laptop screens, where the shorter hero
+           leaves more of the first screen to fill. The room cap
            below still shrinks the eye on short screens, so the whole
            eye always fits the first screen. */
         var widthForFill = Math.floor((vhNow - heroBot - gapNow - Math.round(vhNow * 0.055)) / 0.443);
         if (widthForFill > targetW) targetW = widthForFill;
         if (targetW > 1240) targetW = 1240;
-        var maxShareW = Math.floor(window.innerWidth * 0.72);
+        var maxShareW = Math.floor(window.innerWidth * 0.85);
         if (targetW > maxShareW) targetW = maxShareW;
         var widthForRoom = Math.floor((vhNow - heroBot - gapNow * 2) / 0.46);
         if (widthForRoom > 0 && widthForRoom < targetW) targetW = widthForRoom;
