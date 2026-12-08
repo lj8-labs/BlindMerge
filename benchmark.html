@@ -41,7 +41,7 @@
       <div class="kicker">Benchmark</div>
       <h1 class="stub-h">How we test BlindMerge itself</h1>
       <p class="body-copy">BlindMerge asks you to trust a count: tested against N inputs, X of Y assumptions held. This page is how that count earns trust. Before any scan result could be shown to anyone outside the team, the part of BlindMerge that finds assumptions had to pass a benchmark we wrote first, with the answers fixed in advance.</p>
-      <p class="body-copy" style="margin-top:22px">The benchmark is a locked set of 33 entries. Each entry is a small JavaScript function with one hidden assumption written down in advance: the ground truth. Locked means the set was fixed before scoring and checked by file hash before and after every run, so the target cannot move after the shots are taken. The functions are the kind AI writes every day: small, plausible, and quietly dependent on inputs behaving.</p>
+      <p class="body-copy">The benchmark is a locked set of 33 entries. Each entry is a small JavaScript function with one hidden assumption written down in advance: the ground truth. Locked means the set was fixed before scoring and checked by file hash before and after every run, so the target cannot move after the shots are taken. The functions are the kind AI writes every day: small, plausible, and quietly dependent on inputs behaving.</p>
     </div>
   </section>
 
@@ -53,8 +53,8 @@
         <div class="step"><div class="snum">02</div><h3>Scored against the ground truth</h3><p>A scoring harness matches every claim against the locked entries. A claim counts only when it names the same function and the same weakness. Precision is the share of claims that matched. Recall is the share of entries that were found.</p></div>
         <div class="step"><div class="snum">03</div><h3>A gate, not a vibe</h3><p>The gate was precision: at least 90% of claims had to match before any scan result could be shown outside the team. A tool that flags assumptions that are not there teaches developers to ignore it, so precision was gated first and recall second.</p></div>
       </div>
-      <p class="body-copy" style="margin-top:36px">The benchmark measures the extractor, which is the part of BlindMerge that reads a function and lists what it assumes. In a scan, that list drives the rest: for each eligible function, BlindMerge generates a battery of inputs aimed at its assumptions and runs every input in a sandbox. Only pure functions are tested: functions whose result depends only on their inputs, with no network, files, DOM, randomness or clock. Anything else is listed as skipped, with the reason.</p>
-      <p class="body-copy" style="margin-top:22px">Every check ends in one of three outcomes. PASS: every assumption held on every input run. FAIL: at least one assumption broke, and the wall shows the input that broke it. NO VERDICT: nothing could honestly be tested, because no eligible function changed or the run could not complete. NO VERDICT is never reported as a pass, and an error is never reported as a failure of your code. Results are always stated the same way: tested against N inputs, X of Y assumptions held.</p>
+      <p class="body-copy">The benchmark measures the extractor, which is the part of BlindMerge that reads a function and lists what it assumes. In a scan, that list drives the rest: for each eligible function, BlindMerge generates a battery of inputs aimed at its assumptions and runs every input in a sandbox. Only pure functions are tested: functions whose result depends only on their inputs, with no network, files, DOM, randomness or clock. Anything else is listed as skipped, with the reason.</p>
+      <p class="body-copy">Every check ends in one of three outcomes. PASS: every assumption held on every input run. FAIL: at least one assumption broke, and the wall shows the input that broke it. NO VERDICT: nothing could honestly be tested, because no eligible function changed or the run could not complete. NO VERDICT is never reported as a pass, and an error is never reported as a failure of your code. Results are always stated the same way: tested against N inputs, X of Y assumptions held.</p>
     </div>
   </section>
 
@@ -123,7 +123,7 @@
     <div class="wrap">
       <h2>The one miss, in the open</h2>
       <p class="body-copy">addOneMonth adds a month to a date, and it breaks at month ends: the classic overflow. The benchmark entry exists, and BlindMerge did not claim it. The function builds a Date, so the purity screen turns it away as code that reads the clock, and the extractor reports it as can't test this yet rather than guessing.</p>
-      <p class="body-copy" style="margin-top:22px">That is a recall miss, recorded here rather than averaged away. It is also the behaviour we want in a real scan: when BlindMerge cannot test something, it says so, and the function is listed as skipped with its reason instead of being waved through.</p>
+      <p class="body-copy">That is a recall miss, recorded here rather than averaged away. It is also the behaviour we want in a real scan: when BlindMerge cannot test something, it says so, and the function is listed as skipped with its reason instead of being waved through.</p>
     </div>
   </section>
 
@@ -137,7 +137,7 @@
         <li>These numbers describe the extractor as measured on the dates above. If the extractor changes, the check runs again before the new numbers replace these.</li>
       </ul>
       <div class="actions-row"><a class="cta-big inline" href="/scan">Run your first scan</a></div>
-      <p class="body-copy" style="margin-top:22px">New here? <a class="text-link" href="/how">How it works</a> walks through a scan in three steps, and the <a class="text-link" href="/faq">FAQ</a> answers the questions developers ask us most.</p>
+      <p class="body-copy">New here? <a class="text-link" href="/how">How it works</a> walks through a scan in three steps, and the <a class="text-link" href="/faq">FAQ</a> answers the questions developers ask us most.</p>
     </div>
   </section>
 </main>
