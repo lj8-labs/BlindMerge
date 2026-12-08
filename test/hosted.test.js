@@ -959,6 +959,20 @@ test("scan page bounds the wait for a scan at the scan job's own limit", () => {
     "the workflow's execute job must carry the timeout the window matches");
 });
 
+test("scan page timer counts up every second, separate from polling", () => {
+  const html = readFileSync(join(repoRoot, "scan.html"), "utf8");
+  assert.ok(html.includes("state.timer = setInterval(function () { tick(); }, 1000);"),
+    "the elapsed clock must tick every second on its own interval");
+  assert.ok(html.includes("state.pollTimer = setInterval(function () { poll(); }, 5000);"),
+    "polling must stay on its own five second interval");
+  assert.ok(!html.includes("setInterval(function () { tick(); poll(); }, 5000)"),
+    "the clock must not be tied to the poll interval, which made it jump");
+  assert.ok(html.includes("Math.floor((Date.now() - state.startedAt) / 1000)"),
+    "the clock must be computed from the scan start time");
+  assert.ok(html.includes("function stopTimers()"),
+    "both intervals must be cleared together when a scan ends");
+});
+
 test("host config carries the basic security headers and no content security policy", () => {
   const config = JSON.parse(readFileSync(join(repoRoot, "vercel.json"), "utf8"));
   const all = (config.headers ?? []).flatMap((rule) => rule.headers ?? []);
