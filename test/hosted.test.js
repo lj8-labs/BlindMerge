@@ -25,7 +25,7 @@ import { generateKeyPairSync } from "node:crypto";
 
 import {
   scanIdFor, artefactNameFor, resultsRecord, startHostedScan,
-  readHeldScan, hostedScanStatus, hostedConnect, PRIVACY_SENTENCE_A,
+  readHeldScan, heldWallForRepo, hostedScanStatus, hostedConnect, PRIVACY_SENTENCE_A,
 } from "../src/hosted/hosted.js";
 import { unzipTextFiles } from "../src/hosted/zip.js";
 import { DEMONSTRATION_REPO } from "../src/connect/connect.js";
@@ -373,6 +373,17 @@ test("api handlers return the plain-language reason as JSON when the app key is 
   });
 });
 
+test("api wall with a repo and no sha returns the plain-language reason as JSON when the app key is malformed", async () => {
+  await withAppKeyEnv("pasted text, not a PEM key", async () => {
+    const res = mockResponse();
+    await wallHandler(
+      { method: "GET", query: { repo: DEMONSTRATION_REPO } }, res);
+    assert.equal(res.statusCode, 502);
+    assert.equal(res.body.found, false);
+    assert.match(res.body.reason, /could not sign the app token request/);
+  });
+});
+
 test("api connect still fails cleanly, not with a throw, when the app key is missing", async () => {
   await withAppKeyEnv(undefined, async () => {
     const res = mockResponse();
@@ -396,6 +407,38 @@ test("a held wall is reopened by repo and commit alone", async () => {
   const status = await hostedScanStatus(DEMONSTRATION_REPO, SHA,
     { token: "t", fetchImpl: fakeGitHub({ heldRecord: record }) });
   assert.equal(status.state, "complete");
+});
+
+test("heldWallForRepo offers the wall held for a repo at its current commit", async () => {
+  const record = resultsRecord(sampleScan, "2026-12-02T00:00:00.000Z");
+  const fetchImpl = fakeGitHub({ heldRecord: record });
+  const held = await heldWallForRepo(
+    { repo: DEMONSTRATION_REPO }, { token: "t", fetchImpl });
+  assert.equal(held.found, true);
+  assert.equal(held.repo, DEMONSTRATION_REPO);
+  assert.equal(held.sha, SHA);
+  assert.equal(held.scanId, scanIdFor(DEMONSTRATION_REPO, SHA));
+  assert.equal(held.completedAt, "2026-12-02T00:00:00.000Z");
+  assert.ok(!fetchImpl.calls.some((c) => c.method === "POST"),
+    "the picker lookup must never dispatch a scan");
+});
+
+test("heldWallForRepo reports no held wall when none is held for the current commit", async () => {
+  const fetchImpl = fakeGitHub();
+  const held = await heldWallForRepo(
+    { repo: DEMONSTRATION_REPO }, { token: "t", fetchImpl });
+  assert.equal(held.found, false);
+  assert.equal(held.sha, SHA);
+  assert.match(held.reason, /No scan results are held for this repo at this commit yet/);
+});
+
+test("heldWallForRepo refuses a repo outside the connection before reading it", async () => {
+  const fetchImpl = fakeGitHub();
+  const held = await heldWallForRepo(
+    { repo: "someone/else" }, { token: "t", fetchImpl });
+  assert.equal(held.found, false);
+  assert.match(held.reason, /not one of the repos BlindMerge is installed on/);
+  assert.equal(fetchImpl.calls.length, 0);
 });
 
 test("no held wall yet reports queued, in plain language", async () => {
@@ -1142,6 +1185,55 @@ test("a visitor's held wall reopens by repo and commit under the service token",
   assert.equal(held.record.repo, "octo/widgets");
   const artefactCall = fetchImpl.calls.find((c) => c.url.includes("/actions/artifacts"));
   assert.equal(artefactCall.authorization, "Bearer token-for-189016655");
+});
+
+test("a visitor picking a repo they already scanned is offered its held wall", async () => {
+  const visitorScan = { ...sampleScan, repo: "octo/widgets" };
+  const record = resultsRecord(visitorScan, "2026-12-06T00:00:00.000Z");
+  const fetchImpl = fakeGitHubVisitor({ heldRecord: record });
+  const held = await heldWallForRepo(
+    { repo: "octo/widgets", installationId: "4242" }, { env: visitorEnv, fetchImpl });
+  assert.equal(held.found, true);
+  assert.equal(held.repo, "octo/widgets");
+  assert.equal(held.sha, SHA);
+  assert.equal(held.completedAt, "2026-12-06T00:00:00.000Z");
+  assert.ok(!fetchImpl.calls.some(
+    (c) => c.method === "POST" && c.url.includes("/actions/workflows/")),
+    "the picker lookup must never dispatch a scan");
+  // The repo read carried the visitor's token; the artefact
+  // read carried the service token.
+  const meta = fetchImpl.calls.find((c) => c.url.endsWith("/repos/octo/widgets"));
+  assert.equal(meta.authorization, "Bearer token-for-4242");
+  const artefactCall = fetchImpl.calls.find((c) => c.url.includes("/actions/artifacts"));
+  assert.equal(artefactCall.authorization, "Bearer token-for-189016655");
+});
+
+test("a visitor picking a repo outside their installation gets no held-wall offer", async () => {
+  const fetchImpl = fakeGitHubVisitor();
+  const held = await heldWallForRepo(
+    { repo: "octo/secret", installationId: "4242" }, { env: visitorEnv, fetchImpl });
+  assert.equal(held.found, false);
+  assert.match(held.reason, /not one of the repos BlindMerge is installed on/);
+  assert.ok(!fetchImpl.calls.some((c) => c.url.includes("octo/secret")),
+    "the foreign repo itself is never read");
+});
+
+test("scan page offers the held wall when a picked repo was already scanned", () => {
+  const html = readFileSync(join(repoRoot, "scan.html"), "utf8");
+  for (const line of [
+    'id="held-view"',
+    "You have already scanned this repo",
+    'id="open-held-btn"',
+    "Open held wall",
+    'id="fresh-scan-btn"',
+    "Choose another repo",
+    "picking it offers the held wall for it first, and a fresh scan stays available",
+    "&installation_id=",
+    "function pickRepo(name)",
+    "function showHeldOffer(held)",
+  ]) {
+    assert.ok(html.includes(line), `scan.html is missing: ${line}`);
+  }
 });
 
 test("our own repo scans end to end through the new path (the regression case)", async () => {

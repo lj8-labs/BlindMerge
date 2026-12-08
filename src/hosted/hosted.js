@@ -497,6 +497,85 @@ export async function readHeldScan(repo, sha, options = {}) {
   return { found: true, record };
 }
 
+// Look up the held wall for a repo's current commit, without
+// naming a commit: the picker offer. A returning visitor picks
+// a repo they have already scanned; this resolves that repo's
+// current HEAD under the connection's installation (the same
+// installed-repo check startHostedScan applies), then asks the
+// held-wall store whether a wall is held for that repo and
+// commit. Returns { found: true, repo, sha, scanId, completedAt }
+// when one is held, or { found: false, repo, sha?, scanId?,
+// reason } in plain language when none is, when the repo is not
+// on this connection, or when its HEAD cannot be read. Nothing
+// is dispatched and nothing is scanned by this lookup.
+export async function heldWallForRepo(request = {}, options = {}) {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const repo = request.repo;
+  if (typeof repo !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+    return {
+      found: false,
+      reason: `${repo} does not look like a repo: a repo is named as owner/name. ` +
+        "Nothing was scanned and nothing was changed.",
+    };
+  }
+  const namedInstallation = request.installationId !== undefined && request.installationId !== null;
+  const installationId = namedInstallation
+    ? parseInstallationId(request.installationId)
+    : BLINDMERGE_INSTALLATION_ID;
+  if (namedInstallation && !installationId) {
+    return { found: false, repo, reason: NO_INSTALLATION_REASON };
+  }
+  let repoToken;
+  let installedNames;
+  if (namedInstallation) {
+    const listed = await listInstallationRepos(installationId, options);
+    if (!listed.ok) return { found: false, repo, reason: listed.reason };
+    installedNames = listed.repos.map((r) => r.fullName);
+    if (!installedNames.includes(repo)) {
+      return { found: false, repo, reason: notInstalledReason(repo) };
+    }
+    repoToken = listed.token;
+  } else {
+    if (repo !== DEMONSTRATION_REPO) {
+      return { found: false, repo, reason: notInstalledReason(repo) };
+    }
+    installedNames = [DEMONSTRATION_REPO];
+  }
+  if (!repoToken) {
+    const resolved = await resolveServiceToken(options);
+    if (!resolved.token) {
+      return { found: false, repo, reason: resolved.reason ?? NOT_CONFIGURED_REASON };
+    }
+    repoToken = resolved.token;
+  }
+  const connection = await connectRepo(repo, {
+    token: repoToken,
+    fetchImpl,
+    installedRepos: installedNames,
+  });
+  if (!connection.connected) {
+    return { found: false, repo, reason: connection.reason };
+  }
+  const sha = connection.headSha;
+  // Held walls are read under the service installation, never
+  // the visitor's, so a token seam scoped to the visitor's
+  // installation must not be passed on to that read.
+  const heldOptions = namedInstallation
+    ? { ...options, token: undefined, tokenProvider: undefined }
+    : { ...options, token: repoToken };
+  const held = await readHeldScan(repo, sha, heldOptions);
+  if (!held.found) {
+    return { found: false, repo, sha, scanId: held.scanId ?? scanIdFor(repo, sha), reason: held.reason };
+  }
+  return {
+    found: true,
+    repo,
+    sha,
+    scanId: held.record.scanId,
+    completedAt: held.record.completedAt ?? null,
+  };
+}
+
 // Scan status for the waiting page: a scan is complete exactly
 // when its held wall exists — the artefact is the record.
 export async function hostedScanStatus(repo, sha, options = {}) {
