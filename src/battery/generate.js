@@ -809,6 +809,7 @@ export function generateBattery(source, options = {}) {
       truncated: false,
       counts: { targeted: 0, standard: 0, custom: 0 },
       cases: [],
+      baselineArgs: [],
     };
   }
 
@@ -897,6 +898,14 @@ export function generateBattery(source, options = {}) {
     truncated: ordered.length > cases.length,
     counts,
     cases,
+    // The all-baseline call's arguments: every parameter at its
+    // baseline. The battery's cases are all built around this call
+    // (each varies one parameter from it), so it is the battery's
+    // own definition of an ordinary valid call for the function.
+    // The scan runs it as a soundness check before trusting any
+    // verdict from the battery (see baselineCallDetail in
+    // src/scan/scan.js).
+    baselineArgs: ctx.baselineArgs,
   };
 }
 

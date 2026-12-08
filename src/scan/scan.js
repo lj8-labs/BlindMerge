@@ -41,16 +41,29 @@
 // Execution context: a function's own source rarely stands alone —
 // it may call a sibling helper in the same file, read a frozen
 // module-level table, or use a helper pulled in by a local require
-// between modules in the same tree. Extraction and battery
-// generation always run on the function's own source alone. Only
-// execution adds a supporting preamble after the function's source:
-// the own sources of eligible sibling functions it names, literal
-// module-level bindings it names (including frozen tables), and
-// eligible functions or literal bindings reached through a local
-// require — each included once, in a fixed order, with the names
-// included and the names that could not be included recorded on
-// the function's result. Nothing ineligible is ever included, and
-// nothing outside the scanned tree is read.
+// or an ES module import between modules in the same tree.
+// Extraction and battery generation always run on the function's
+// own source alone. Only execution adds a supporting preamble after
+// the function's source: the own sources of eligible sibling
+// functions it names, literal module-level bindings it names
+// (including frozen tables), and eligible functions or literal
+// bindings reached through a local require or import, each
+// included once, in a fixed order, with the names included and the
+// names that could not be included recorded on the function's
+// result. Nothing ineligible is ever included, and nothing outside
+// the scanned tree is read.
+//
+// A result is only a result when the function was genuinely
+// exercised: valid inputs, in a context that could actually run
+// it. When the harness itself is what failed (a name it could not
+// include, a realm that does not provide a global the function
+// plainly uses, an assembled program that does not parse, or a
+// battery whose every case threw), the function is recorded as
+// not scanned with the extraction/execution error reason, never
+// shown on the wall as broken. The checks live in
+// realmStrippedDetail and harnessFailureDetail below, and the
+// PR check (src/pr/check.js) applies the same two, so a scan and
+// a PR check judge a function by one rule.
 //
 // Everything in the decision path is a deterministic rule. The one
 // clock read is the whole-scan time bound itself (S3d); no time
@@ -176,8 +189,14 @@ function declaredNames(text) {
 // Top-level simple bindings of a file: name -> raw value text. The
 // value is captured from the original source (the code view blanks
 // the string contents a value may need) up to the end of its
-// statement in the view. Bindings inside a function body belong to
-// that function, not to the module namespace, and are not captured.
+// statement in the view. A statement ends at its semicolon, or at a
+// newline the value does not continue past: a value whose last
+// significant character is an operator, or whose next line opens
+// with a member dot, runs on to the next line, so a literal written
+// over several lines (a long string built with + over three lines)
+// is captured whole rather than truncated mid-expression.
+// Bindings inside a function body belong to that function, not to
+// the module namespace, and are not captured.
 function bindingValues(source) {
   const view = buildCodeView(source);
   const depths = braceDepths(view);
@@ -194,12 +213,27 @@ function bindingValues(source) {
       const ch = view[k];
       if ("([{".includes(ch)) depth += 1;
       else if (")]}".includes(ch)) depth -= 1;
-      else if (depth === 0 && (ch === ";" || ch === "\n")) { end = k; break; }
+      else if (depth === 0 && ch === ";") { end = k; break; }
+      else if (depth === 0 && ch === "\n" && !valueContinues(view, start, k)) { end = k; break; }
     }
     const valueText = source.slice(start, end).trim();
     if (valueText !== "" && !values.has(m[1])) values.set(m[1], valueText);
   }
   return values;
+}
+
+// Whether a binding value that has run from `start` to the newline
+// at `newlineAt` (both offsets into the code view) continues onto
+// the next line. The view is what decides: string contents are
+// blanked there, so an operator inside a string never reads as a
+// continuation, and a comment after the value is blank too.
+function valueContinues(view, start, newlineAt) {
+  const soFar = view.slice(start, newlineAt).replace(/\s+$/, "");
+  if (soFar === "") return false;
+  if ("+-*/%=?:,.&|^~!<>".includes(soFar[soFar.length - 1])) return true;
+  let next = newlineAt + 1;
+  while (next < view.length && (view[next] === " " || view[next] === "\t" || view[next] === "\r")) next += 1;
+  return view[next] === ".";
 }
 
 // A binding value counts as a literal for support purposes when it
@@ -217,8 +251,18 @@ function isLiteralValue(valueText) {
   // Object keys are names, not references: drop them before the
   // identifier check, so { max: 10 } reads as the literal it is.
   const withoutKeys = withoutStrings.replace(new RegExp(`${IDENT}\\s*:`, "g"), " ");
+  // Numeric literals are values, not references: drop them too, so
+  // the digits and letters of a hex constant (0x06054b50), an
+  // exponent (1e308) or a bigint (10n) are not misread as a name the
+  // value depends on.
+  const withoutNumbers = withoutKeys
+    .replace(/\b0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*n?\b/g, " ")
+    .replace(/\b0[bB][01](?:_?[01])*n?\b/g, " ")
+    .replace(/\b0[oO][0-7](?:_?[0-7])*n?\b/g, " ")
+    .replace(/\b\d(?:_?\d)*(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?n?\b/g, " ")
+    .replace(/\.\d(?:_?\d)*(?:[eE][+-]?\d(?:_?\d)*)?\b/g, " ");
   const allowed = new Set(["Object", "freeze", "true", "false", "null", "undefined", "NaN", "Infinity"]);
-  for (const match of withoutKeys.matchAll(new RegExp(IDENT, "g"))) {
+  for (const match of withoutNumbers.matchAll(new RegExp(IDENT, "g"))) {
     if (!allowed.has(match[0])) return false;
   }
   return true;
@@ -253,6 +297,74 @@ function requireBindings(source) {
     }
   }
   return bindings;
+}
+
+// ES module import bindings of a file, read the way requireBindings
+// reads CommonJS ones: the import clause is matched on the code
+// view (so an import inside a comment or a string never counts)
+// and the module path is read from the raw source at the same
+// offset (the path lives inside a string literal, which the view
+// blanks). Only top-level imports are recorded; a side-effect
+// import binds no names and is skipped. Each entry:
+// { local, exported, namespace, rel }: exported is the name the
+// module defines the value under ("default" for a default import);
+// a namespace import binds the whole module under local instead
+// and carries exported: null with namespace: true.
+function importBindings(source) {
+  const view = buildCodeView(source);
+  const depths = braceDepths(view);
+  const bindings = [];
+  const pattern = /(?:^|\n)[ \t]*import\s+(?:([^;]*?)\s+from\s*)?["']/g;
+  let m;
+  while ((m = pattern.exec(view)) !== null) {
+    const keywordAt = m.index + m[0].search(/\bimport\b/);
+    if (depths[keywordAt] !== 0) continue;
+    const quoteAt = m.index + m[0].length - 1;
+    const quote = source[quoteAt];
+    let end = quoteAt + 1;
+    while (end < source.length && source[end] !== quote) {
+      if (source[end] === "\\") end += 1;
+      end += 1;
+    }
+    const rel = source.slice(quoteAt + 1, end);
+    let rest = (m[1] ?? "").trim();
+    if (rest === "" || rest.startsWith("(")) continue;
+    const named = rest.match(/\{([^}]*)\}/);
+    if (named) {
+      for (const part of named[1].split(",")) {
+        const entry = part.trim().match(new RegExp(`^(${IDENT})(?:\\s+as\\s+(${IDENT}))?$`));
+        if (entry) {
+          bindings.push({ local: entry[2] ?? entry[1], rel, exported: entry[1], namespace: false });
+        }
+      }
+      rest = rest.replace(named[0], " ");
+    }
+    for (const part of rest.split(",")) {
+      const piece = part.trim();
+      if (piece === "") continue;
+      const ns = piece.match(new RegExp(`^\\*\\s+as\\s+(${IDENT})$`));
+      if (ns) {
+        bindings.push({ local: ns[1], rel, exported: null, namespace: true });
+        continue;
+      }
+      const def = piece.match(new RegExp(`^(${IDENT})$`));
+      if (def) bindings.push({ local: def[1], rel, exported: "default", namespace: false });
+    }
+  }
+  return bindings;
+}
+
+// The name a module's default export is defined under, read from
+// its source: `export default function name`, `export default name`
+// and `export default name = ...` shapes. Null when the default
+// export is anonymous or reached some other way, in which case a
+// default import of it cannot be included.
+function defaultExportName(source) {
+  const view = buildCodeView(source);
+  const m = view.match(new RegExp(
+    `\\bexport\\s+default\\s+(?:async\\s+)?(?:function\\s*\\*?\\s*)?(${IDENT})`));
+  if (!m || m[1] === "class") return null;
+  return m[1];
 }
 
 // Resolve a relative require path against the requiring file's
@@ -337,6 +449,7 @@ export function buildExecutionSource(target, context) {
     const fileSource = fileMap.get(item.file) ?? "";
     const values = bindingValues(fileSource);
     const requires = requireBindings(fileSource);
+    const imports = importBindings(fileSource);
     // Names this piece of source declares for itself shadow the
     // module namespace inside it, for the target and for every
     // supporting definition alike.
@@ -376,18 +489,16 @@ export function buildExecutionSource(target, context) {
         }
       }
       if (resolved) continue;
-      // 3. A require binding under this very name.
+      // 3. A require or import binding under this very name.
       const req = requires.find((r) => r.local === ref);
-      if (req) {
-        const targetFile = resolveLocalPath(item.file, req.rel, fileMap);
+      const imp = req ? null : imports.find((r) => r.local === ref);
+      const binding = req ?? imp;
+      if (binding) {
+        const targetFile = binding.rel.startsWith(".")
+          ? resolveLocalPath(item.file, binding.rel, fileMap)
+          : null;
         if (targetFile) {
-          if (req.member || req.exported) {
-            const wanted = req.member ?? req.exported;
-            if (includeFromFile(targetFile, wanted) === "included") {
-              shim(ref, wanted);
-              continue;
-            }
-          } else {
+          if (binding.namespace || (!binding.member && !binding.exported)) {
             // Whole-module binding: include each member the text
             // names as ref.MEMBER, then bind the local name to an
             // object holding exactly those members.
@@ -404,6 +515,15 @@ export function buildExecutionSource(target, context) {
             if (held.length > 0) {
               shims.push(`const ${ref} = { ${held.join(", ")} };`);
               boundNames.add(ref);
+              continue;
+            }
+          } else {
+            const wanted = binding.member ?? binding.exported;
+            const nameToInclude = wanted === "default"
+              ? defaultExportName(fileMap.get(targetFile) ?? "")
+              : wanted;
+            if (nameToInclude && includeFromFile(targetFile, nameToInclude) === "included") {
+              shim(ref, nameToInclude);
               continue;
             }
           }
@@ -432,6 +552,120 @@ export function buildExecutionSource(target, context) {
       unresolved: [...unresolved].sort(),
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Harness validity: when the harness, not the function, is what failed
+// ---------------------------------------------------------------------------
+
+// Names the sandbox realm removes before the submitted function is
+// defined (the hardening program in src/runner/worker.js) that the
+// purity screen does not itself turn away. A function that reaches
+// for one of these as a free name dies on its first use whatever
+// the input, so it cannot be run validly in the realm at all.
+const REALM_STRIPPED = ["Buffer", "WebAssembly"];
+
+// The not-scanned detail for a function that uses a realm-stripped
+// global, or null when it does not. The name counts as used only
+// when the function's own source reaches for it as a free name:
+// not declared by the function itself, not defined in its file,
+// not recorded as an unresolved support name (that case is judged
+// after the run, by harnessFailureDetail, with its own detail), and
+// not satisfied by an included support definition of the same
+// name.
+export function realmStrippedDetail(fn, context, support) {
+  const view = buildCodeView(fn.source);
+  const own = declaredNames(fn.source);
+  const fileFunctions = context.functionsByFile.get(fn.file) ?? [];
+  const fileValues = bindingValues(context.fileMap.get(fn.file) ?? "");
+  for (const name of REALM_STRIPPED) {
+    if (own.has(name)) continue;
+    if (support.unresolved.includes(name)) continue;
+    if (fileFunctions.some((f) => f.name === name)) continue;
+    if (fileValues.has(name)) continue;
+    if (support.included.some((label) => label.startsWith(`${name} (`))) continue;
+    if (new RegExp(`(?<![\\w$.])${name}\\b`).test(view)) {
+      return `this function uses ${name}, which the sandbox does not provide, ` +
+        "so it could not be run validly";
+    }
+  }
+  return null;
+}
+
+// The not-scanned detail for a completed run whose rows show the
+// harness, not the function, failing, or null when the run stands
+// as a genuine result. Two shapes count:
+//
+//   - A row died on a name the support builder recorded as
+//     unresolved. That row never reached the function's own logic,
+//     and because an assumption is marked broken when any row
+//     testing it breaks, one such row would poison the verdict.
+//   - Every row threw. No assumption was genuinely tested: the
+//     battery's inputs were the wrong shape for the function's
+//     parameters (its baseline is built from generic values, and
+//     one misshapen baseline poisons every case), or the function
+//     throws its own validation error on every input outside its
+//     contract. Either way the wall would show all red on the
+//     strength of throws alone, which is a claim the run does not
+//     support. The detail claims only what the rows show: the
+//     battery's baseline probe may itself have returned a value
+//     (this backstop runs after that probe passed), so it says
+//     nothing about whether the function ever returns.
+export function harnessFailureDetail(result, support) {
+  const threw = result.rows.filter((row) => row.outcome === "threw");
+  if (threw.length === 0) return null;
+  for (const row of threw) {
+    const m = /^threw ReferenceError: ([A-Za-z_$][\w$]*) is not defined/.exec(row.output ?? "");
+    if (m && support.unresolved.includes(m[1])) {
+      return `a name this function needs (${m[1]}) could not be included in its ` +
+        "execution context, so it could not be run validly";
+    }
+  }
+  if (result.rows.length > 0 && threw.length === result.rows.length) {
+    if (threw.every((row) => /^threw SyntaxError:/.test(row.output ?? ""))) {
+      return "the assembled program for this function did not parse, so it could not be run";
+    }
+    return "every case in the battery threw, " +
+      "so none of its assumptions could be tested";
+  }
+  return null;
+}
+
+// Run the battery's baseline call (every parameter at its
+// baseline) as a soundness check, and return the not-scanned
+// detail when that call threw, or null when it returned. Every
+// case in the battery is built around the baseline call, varying
+// one parameter at a time, so when the baseline itself is a shape
+// the function cannot accept (a plain object where a Map or a
+// record is required, a non-function where a callback is
+// required), every case that reaches the misshapen value dies on
+// the battery's construction, not on the function's logic, and no
+// broke verdict from that battery is sound. The detail names the
+// sharper cause when the baseline row shows one: a name support
+// could not include, or a program that did not parse. A baseline
+// that times out or is stopped by the limits is not a shape
+// failure: the ordinary per-row limit rules judge those cases.
+export async function baselineCallDetail(executionSource, battery, runner, support) {
+  if (!battery || !Array.isArray(battery.baselineArgs)) return null;
+  let probe;
+  try {
+    probe = await runCases(executionSource, [{ args: battery.baselineArgs }], runner ?? {});
+  } catch {
+    return null;
+  }
+  if (probe.rejected || probe.rows.length !== 1) return null;
+  const row = probe.rows[0];
+  if (row.outcome !== "threw") return null;
+  const ref = /^threw ReferenceError: ([A-Za-z_$][\w$]*) is not defined/.exec(row.output ?? "");
+  if (ref && support && support.unresolved.includes(ref[1])) {
+    return `a name this function needs (${ref[1]}) could not be included in its ` +
+      "execution context, so it could not be run validly";
+  }
+  if (/^threw SyntaxError:/.test(row.output ?? "")) {
+    return "the assembled program for this function did not parse, so it could not be run";
+  }
+  return "the battery could not construct a valid baseline call for this function, " +
+    "so none of its assumptions could be tested";
 }
 
 // ---------------------------------------------------------------------------
@@ -484,6 +718,23 @@ export async function scanFunction(fn, context, options = {}) {
     };
   }
 
+  // A function the realm cannot run at all (it uses a global the
+  // sandbox strips) is not scanned: running it would record the
+  // realm's absence as the function's failure on every row.
+  const strippedDetail = realmStrippedDetail(fn, context, support);
+  if (strippedDetail) {
+    return { notScanned: notScannedEntry(NOT_SCANNED.error, strippedDetail) };
+  }
+
+  // Nor is a function whose battery is built on a baseline call
+  // the function itself cannot accept: every case in that battery
+  // inherits the misshapen baseline, so its broke rows would be
+  // the battery's failure, not the function's.
+  const baselineDetail = await baselineCallDetail(executionSource, battery, options.runner ?? {}, support);
+  if (baselineDetail) {
+    return { notScanned: notScannedEntry(NOT_SCANNED.error, baselineDetail) };
+  }
+
   let result;
   try {
     result = await runCases(executionSource, battery.cases, options.runner ?? {});
@@ -505,6 +756,14 @@ export async function scanFunction(fn, context, options = {}) {
       notScanned: notScannedEntry(NOT_SCANNED.timedOut,
         "no input finished executing inside the sandbox limits"),
     };
+  }
+
+  // A run the harness itself invalidated is not a result either:
+  // rows that died on a name support could not include, or a
+  // battery in which every case threw.
+  const harnessDetail = harnessFailureDetail(result, support);
+  if (harnessDetail) {
+    return { notScanned: notScannedEntry(NOT_SCANNED.error, harnessDetail) };
   }
 
   // Per-assumption results, in battery order: an assumption held

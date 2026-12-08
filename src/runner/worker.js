@@ -24,7 +24,14 @@ const { source, kind, name, argsJson, timeoutMs } = workerData;
 
 // This program is evaluated inside the sandbox realm. It rebuilds the
 // arguments, calls the function, and turns the outcome into JSON text.
+// The whole program runs inside one function scope: top-level const
+// declarations persist across scripts in a vm context, so names the
+// runner keeps for itself (TAG, setOwn, revive, encode) would collide
+// with the same names declared by the submitted source, and the
+// runner would fail to compile for every call. Inside the scope, the
+// runner's names are its own, whatever the submitted code declares.
 const RUNNER_PROGRAM = `
+(() => {
 "use strict";
 const TAG = "__blindMergeType";
 function setOwn(obj, key, val) {
@@ -100,7 +107,8 @@ try {
     errorName: err && err.name ? String(err.name) : "Error",
     errorMessage: err && err.message ? String(err.message) : String(err) };
 }
-JSON.stringify(__outcome);
+return JSON.stringify(__outcome);
+})()
 `;
 
 // This program runs inside the realm before the submitted function is

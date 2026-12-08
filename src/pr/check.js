@@ -40,7 +40,7 @@ import { discoverInTree } from "../discovery/discover.js";
 import { extractAssumptions } from "../extractor/extract.js";
 import { generateBattery, BATTERY_CAP } from "../battery/generate.js";
 import { runCases } from "../runner/sandbox.js";
-import { buildExecutionSource, scanSummaryLine } from "../scan/scan.js";
+import { buildExecutionSource, scanSummaryLine, realmStrippedDetail, harnessFailureDetail, baselineCallDetail } from "../scan/scan.js";
 import { suggestForResult } from "../guard/suggest.js";
 
 export const PR_LIMITS = Object.freeze({ maxChangedFunctions: 50 });
@@ -176,6 +176,30 @@ export async function checkChangedFunctions({ changed, notChanged = [], headFile
     }
 
     const { source: executionSource, support } = buildExecutionSource(fn, { fileMap, functionsByFile });
+    // The harness-validity rule is the scan's (src/scan/scan.js):
+    // a function the realm cannot run, or whose run the harness
+    // itself invalidated, is not checked, and never reported as a
+    // broke verdict the run does not support.
+    const strippedDetail = realmStrippedDetail(fn, { fileMap, functionsByFile }, support);
+    if (strippedDetail) {
+      eligibleErrored = true;
+      notChecked.push({
+        name: fn.name, file: fn.file, line: fn.line,
+        reason: NOT_CHECKED.error, kind: "error",
+        detail: strippedDetail,
+      });
+      continue;
+    }
+    const baselineDetail = await baselineCallDetail(executionSource, battery, options.runner ?? {}, support);
+    if (baselineDetail) {
+      eligibleErrored = true;
+      notChecked.push({
+        name: fn.name, file: fn.file, line: fn.line,
+        reason: NOT_CHECKED.error, kind: "error",
+        detail: baselineDetail,
+      });
+      continue;
+    }
     let result;
     try {
       result = await runCases(executionSource, battery.cases, options.runner ?? {});
@@ -210,6 +234,16 @@ export async function checkChangedFunctions({ changed, notChanged = [], headFile
         name: fn.name, file: fn.file, line: fn.line,
         reason: NOT_CHECKED.timedOut, kind: "error",
         detail: "no input finished executing inside the sandbox limits",
+      });
+      continue;
+    }
+    const harnessDetail = harnessFailureDetail(result, support);
+    if (harnessDetail) {
+      eligibleErrored = true;
+      notChecked.push({
+        name: fn.name, file: fn.file, line: fn.line,
+        reason: NOT_CHECKED.error, kind: "error",
+        detail: harnessDetail,
       });
       continue;
     }
