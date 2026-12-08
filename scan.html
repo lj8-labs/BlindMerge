@@ -164,7 +164,7 @@
     import { renderScanWall, renderFilterChips } from "./src/wall/scan-wall.js";
 
     var views = ["loading-view", "connect-view", "picker-view", "scanning-view", "failed-view", "wall-view"];
-    var state = { repo: null, sha: null, scan: null, installationId: null, view: { filter: "all", query: "", sort: "failures" }, timer: null, startedAt: null };
+    var state = { repo: null, sha: null, scan: null, installationId: null, view: { filter: "all", query: "", sort: "failures" }, timer: null, pollTimer: null, startedAt: null };
     var INSTALLATION_KEY = "blindmerge.installationId";
     // The wait for a scan is bounded by the scan job's own
     // limit: the execute job in the scan workflow is allowed
@@ -198,9 +198,24 @@
       var s = Math.floor((Date.now() - state.startedAt) / 1000);
       document.getElementById("elapsed").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
     }
-    function stopWaiting() {
+    function stopTimers() {
       clearInterval(state.timer);
+      clearInterval(state.pollTimer);
       state.timer = null;
+      state.pollTimer = null;
+    }
+    function startTimers() {
+      // The elapsed clock and the status poll run on separate
+      // intervals. The clock ticks every second from the scan
+      // start time, so the display counts up smoothly. Polling
+      // stays at five seconds: tying the clock to the poll made
+      // it jump in steps instead of counting each second.
+      stopTimers();
+      state.timer = setInterval(function () { tick(); }, 1000);
+      state.pollTimer = setInterval(function () { poll(); }, 5000);
+    }
+    function stopWaiting() {
+      stopTimers();
       if (!document.getElementById("wall-view").hidden) {
         // A rescan started from the wall: the previous wall
         // stays on screen and the banner carries the end state.
@@ -222,7 +237,7 @@
         .then(json)
         .then(function (status) {
           if (status.state === "complete") {
-            clearInterval(state.timer);
+            stopTimers();
             state.scan = status.record.scan;
             state.scan.scannedAt = new Date(status.record.completedAt).toLocaleString();
             document.getElementById("rescan-banner").hidden = true;
@@ -243,8 +258,7 @@
       }).then(json).then(function (result) {
         if (!result.started) throw new Error(result.reason || "start failed");
         state.sha = result.sha;
-        clearInterval(state.timer);
-        state.timer = setInterval(function () { tick(); poll(); }, 5000);
+        startTimers();
         poll();
       });
     }
@@ -310,8 +324,7 @@
       }).then(json).then(function (result) {
         if (!result.started) throw new Error(result.reason || "start failed");
         state.sha = result.sha;
-        clearInterval(state.timer);
-        state.timer = setInterval(function () { poll(); }, 5000);
+        startTimers();
         poll();
       }).catch(function () {
         document.getElementById("rescan-banner").hidden = true;
@@ -328,7 +341,7 @@
     });
     document.getElementById("disconnect-yes").addEventListener("click", function () {
       document.getElementById("disconnect-confirm").hidden = true;
-      clearInterval(state.timer);
+      stopTimers();
       try { localStorage.removeItem(INSTALLATION_KEY); } catch (e) { /* storage unavailable: the in-page state still clears */ }
       state.installationId = null;
       show("connect-view");
