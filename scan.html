@@ -95,7 +95,20 @@
       <h2 id="picker-heading" style="font-size:26px;letter-spacing:-.02em">Choose a repo to scan</h2>
       <p class="connected-line" id="connected-as">Connected · choose a repo · read-only</p>
       <div id="repo-list"></div>
-      <p class="smallprint">BlindMerge will walk the codebase, list the testable functions it finds, then run the first scan. Nothing is changed in the repo.</p>
+      <p class="smallprint">BlindMerge will walk the codebase, list the testable functions it finds, then run the first scan. Nothing is changed in the repo. If you have already scanned a repo, picking it offers the held wall for it first, and a fresh scan stays available.</p>
+    </div>
+  </section>
+
+  <section id="held-view" class="view-section" aria-labelledby="held-heading" hidden>
+    <div class="wrap">
+      <div class="state-tag">Already scanned</div>
+      <h2 id="held-heading" style="font-size:26px;letter-spacing:-.02em">You have already scanned this repo</h2>
+      <p class="body-copy" id="held-detail">A wall for this repo is already held. Open it to see the results from that scan, or run a fresh scan instead.</p>
+      <p class="action-para">
+        <button type="button" class="primary-button" id="open-held-btn">Open held wall</button>
+        <button type="button" class="secondary-button" id="fresh-scan-btn">Scan again</button>
+      </p>
+      <p class="action-para"><button type="button" class="secondary-button" id="held-back-btn">Choose another repo</button></p>
     </div>
   </section>
 
@@ -163,8 +176,8 @@
   <script type="module">
     import { renderScanWall, renderFilterChips } from "./src/wall/scan-wall.js";
 
-    var views = ["loading-view", "connect-view", "picker-view", "scanning-view", "failed-view", "wall-view"];
-    var state = { repo: null, sha: null, scan: null, installationId: null, view: { filter: "all", query: "", sort: "failures" }, timer: null, pollTimer: null, startedAt: null };
+    var views = ["loading-view", "connect-view", "picker-view", "held-view", "scanning-view", "failed-view", "wall-view"];
+    var state = { repo: null, sha: null, scan: null, installationId: null, repos: [], heldCompletedAt: null, view: { filter: "all", query: "", sort: "failures" }, timer: null, pollTimer: null, startedAt: null };
     var INSTALLATION_KEY = "blindmerge.installationId";
     // The wait for a scan is bounded by the scan job's own
     // limit: the execute job in the scan workflow is allowed
@@ -262,7 +275,58 @@
         poll();
       });
     }
+    function openHeldWall() {
+      // Load the wall held for state.repo at state.sha and show
+      // it, with no new scan. Used by the held-wall offer and by
+      // a held wall link (/scan?repo=…&sha=…). Resolves with the
+      // held reply either way, so each caller decides what a
+      // missing wall means on its own path.
+      return fetch("/api/wall?repo=" + encodeURIComponent(state.repo) + "&sha=" + encodeURIComponent(state.sha))
+        .then(json)
+        .then(function (held) {
+          if (held.found) {
+            state.scan = held.record.scan;
+            state.scan.scannedAt = new Date(held.record.completedAt).toLocaleString();
+            showWall();
+          }
+          return held;
+        });
+    }
+    function showHeldOffer(held) {
+      state.sha = held.sha;
+      state.heldCompletedAt = held.completedAt || null;
+      var detail = "A wall for " + state.repo + " is already held";
+      if (state.heldCompletedAt) {
+        detail += ", from the scan on " + new Date(state.heldCompletedAt).toLocaleString();
+      }
+      detail += ". Open held wall to see those results, or scan again to run a fresh scan.";
+      document.getElementById("held-detail").textContent = detail;
+      show("held-view");
+    }
+    function pickRepo(name) {
+      // Picking a repo first asks whether a wall is already held
+      // for it at its current commit. If one is, offer it instead
+      // of forcing a fresh scan; a fresh scan stays available
+      // from the offer. If none is held, or the check itself
+      // fails, the pick goes straight to a fresh scan as before.
+      state.repo = name;
+      var url = "/api/wall?repo=" + encodeURIComponent(name);
+      if (state.installationId) url += "&installation_id=" + encodeURIComponent(state.installationId);
+      fetch(url)
+        .then(json)
+        .then(function (held) {
+          if (held.found) {
+            showHeldOffer(held);
+          } else {
+            startScan().catch(function () { show("failed-view"); });
+          }
+        })
+        .catch(function () {
+          startScan().catch(function () { show("failed-view"); });
+        });
+    }
     function renderPicker(repos) {
+      state.repos = repos;
       var list = document.getElementById("repo-list");
       list.innerHTML = "";
       repos.forEach(function (entry) {
@@ -311,8 +375,18 @@
     document.getElementById("repo-list").addEventListener("click", function (event) {
       var button = event.target.closest("[data-repo]");
       if (!button) return;
-      state.repo = button.getAttribute("data-repo");
+      pickRepo(button.getAttribute("data-repo"));
+    });
+    document.getElementById("open-held-btn").addEventListener("click", function () {
+      openHeldWall().then(function (held) {
+        if (!held.found) show("picker-view");
+      }).catch(function () { show("failed-view"); });
+    });
+    document.getElementById("fresh-scan-btn").addEventListener("click", function () {
       startScan().catch(function () { show("failed-view"); });
+    });
+    document.getElementById("held-back-btn").addEventListener("click", function () {
+      renderPicker(state.repos);
     });
     document.getElementById("rescan-btn").addEventListener("click", function () {
       document.getElementById("rescan-banner").hidden = false;
@@ -389,14 +463,9 @@
     if (params.get("repo") && params.get("sha")) {
       state.repo = params.get("repo");
       state.sha = params.get("sha");
-      fetch("/api/wall?repo=" + encodeURIComponent(state.repo) + "&sha=" + encodeURIComponent(state.sha))
-        .then(json)
+      openHeldWall()
         .then(function (held) {
-          if (held.found) {
-            state.scan = held.record.scan;
-            state.scan.scannedAt = new Date(held.record.completedAt).toLocaleString();
-            showWall();
-          } else if (!state.installationId) {
+          if (!held.found && !state.installationId) {
             // No held wall and no connection to fall back on:
             // the loading view the head script put up for this
             // returning visit must give way to the connect view.
