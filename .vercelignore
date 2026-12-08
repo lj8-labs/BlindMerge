@@ -6,9 +6,9 @@
 # from this deployment); and the parts of
 # src/ that nothing in the live site loads, verified against
 # the pages' imports and the api functions' import chain:
-# the PR check (it runs in Actions), the guard suggester and
-# the per-function wall actions (both loaded only by the
-# tools and the tests), and the src readme.
+# the PR check (it runs in Actions) and the per-function
+# wall actions (loaded only by the tools and the tests),
+# and the src readme.
 #
 # Deliberately NOT excluded: src/wall (the scan and wall
 # pages import its modules and fetch its sample data),
@@ -16,10 +16,13 @@
 # them), and the engine modules under src/ that the api
 # functions load through src/hosted/metrics.js and
 # src/scan/scan.js, including src/runner/worker.js, which
-# src/runner/sandbox.js names by path.
+# src/runner/sandbox.js names by path, and src/guard, which
+# src/scan/scan.js imports for the guard suggestions a scan
+# wall carries (excluding it broke every api function when
+# that import landed; test/hosted.test.js now pins the api
+# import chain against this file).
 /test
 /tools
 /src/README.md
 /src/pr
-/src/guard
 /src/wall/actions.js

@@ -986,14 +986,17 @@ test("host config carries the basic security headers and no content security pol
 test("the deploy ignore list excludes tests and tools, and keeps what the site loads", () => {
   const lines = readFileSync(join(repoRoot, ".vercelignore"), "utf8")
     .split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
-  for (const excluded of ["/test", "/tools", "/src/README.md", "/src/pr", "/src/guard", "/src/wall/actions.js"]) {
+  for (const excluded of ["/test", "/tools", "/src/README.md", "/src/pr", "/src/wall/actions.js"]) {
     assert.ok(lines.includes(excluded), `.vercelignore is missing: ${excluded}`);
   }
   // The pages import src/wall modules and fetch its sample
   // data; the api functions import src/hosted, src/connect
   // and, through them, the engine modules under src/. None of
-  // those may be excluded or the live site breaks.
-  for (const kept of ["/src/wall", "/src/wall/scan-wall.js", "/src/hosted", "/src/connect", "/src/scan", "/src/runner", "/src/runner/worker.js"]) {
+  // those may be excluded or the live site breaks. src/guard
+  // is kept for the same reason: src/scan/scan.js imports the
+  // guard suggester, and excluding it once took every api
+  // function down with it.
+  for (const kept of ["/src/wall", "/src/wall/scan-wall.js", "/src/hosted", "/src/connect", "/src/scan", "/src/runner", "/src/runner/worker.js", "/src/guard", "/src/guard/suggest.js"]) {
     assert.ok(!lines.includes(kept), `.vercelignore must not exclude: ${kept}`);
   }
 });
@@ -1158,4 +1161,38 @@ test("our own repo scans end to end through the new path (the regression case)",
     (c) => c.method === "POST" && c.url.includes("/actions/workflows/"));
   assert.equal(dispatch.body.inputs.installation_id, "189016655");
   assert.equal(dispatch.body.inputs.repo, DEMONSTRATION_REPO);
+});
+
+// ---------------------------------------------------------------------------
+// The deployment must contain every module the api functions load.
+// .vercelignore once excluded src/guard as tools-and-tests only; when
+// src/scan/scan.js (which the api functions import through
+// src/hosted/hosted.js) started importing the guard suggester, the
+// deployed functions failed to load at all and every api route, the
+// webhook included, answered 500 instead of running its handler.
+// This test walks the api functions' static import chain and fails
+// if .vercelignore excludes any module on it.
+
+test("the deployment ships every module the api functions import", () => {
+  const ignoreEntries = readFileSync(join(repoRoot, ".vercelignore"), "utf8")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"))
+    .map((line) => line.replace(/^\//, ""));
+  const isExcluded = (relPath) => ignoreEntries.some(
+    (entry) => relPath === entry || relPath.startsWith(`${entry}/`));
+  const seen = new Set();
+  const queue = ["api/connect.js", "api/scan.js", "api/wall.js", "api/webhook.js"];
+  while (queue.length > 0) {
+    const rel = queue.pop();
+    if (seen.has(rel)) continue;
+    seen.add(rel);
+    const source = readFileSync(join(repoRoot, rel), "utf8");
+    for (const match of source.matchAll(/from\s+"(\.[^"]+)"/g)) {
+      queue.push(join(dirname(rel), match[1]).split("\\").join("/"));
+    }
+  }
+  const missing = [...seen].filter(isExcluded);
+  assert.deepEqual(missing, [],
+    `.vercelignore excludes modules the api functions import: ${missing.join(", ")}`);
 });
