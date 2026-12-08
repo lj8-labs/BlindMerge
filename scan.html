@@ -73,8 +73,8 @@
       <div class="kicker">Scan</div>
       <h1 id="connect-heading" class="stub-h">Connect a repo</h1>
       <p class="body-copy">BlindMerge reads your JavaScript, finds the pure functions, and tests what each one quietly assumes: empty lists, nulls, negative numbers, inputs it never expected.</p>
-      <p style="margin-top:28px"><a class="primary-button" id="install-link" style="text-decoration:none" href="https://github.com/apps/blindmerge/installations/new">Install BlindMerge on GitHub</a></p>
-      <p class="smallprint" style="margin-top:18px">GitHub asks which repos the app can see: all of them, or only the ones you pick. After installing, GitHub sends you back here and your repos are listed for you. Read-only access. BlindMerge never writes to your repo, never edits code, and never applies a fix.</p>
+      <p class="action-para"><a class="primary-button" id="install-link" style="text-decoration:none" href="https://github.com/apps/blindmerge/installations/new">Install BlindMerge on GitHub</a></p>
+      <p class="smallprint">GitHub asks which repos the app can see: all of them, or only the ones you pick. After installing, GitHub sends you back here and your repos are listed for you. Read-only access. BlindMerge never writes to your repo, never edits code, and never applies a fix.</p>
       <div id="connect-status" class="status-line" role="status"></div>
       <div class="scope">
         <h2>What gets tested</h2>
@@ -95,7 +95,7 @@
       <h2 id="picker-heading" style="font-size:26px;letter-spacing:-.02em">Choose a repo to scan</h2>
       <p class="connected-line" id="connected-as">Connected · choose a repo · read-only</p>
       <div id="repo-list"></div>
-      <p class="smallprint" style="margin-top:16px">BlindMerge will walk the codebase, list the testable functions it finds, then run the first scan. Nothing is changed in the repo.</p>
+      <p class="smallprint">BlindMerge will walk the codebase, list the testable functions it finds, then run the first scan. Nothing is changed in the repo.</p>
     </div>
   </section>
 
@@ -104,7 +104,7 @@
       <div class="state-tag">Scanning</div>
       <h2 id="scanning-heading" style="font-size:26px;letter-spacing:-.02em">Scanning</h2>
       <p class="prog" id="scan-phase">Your scan is queued. It will start automatically. You don't need to stay on this page.</p>
-      <p class="smallprint" style="margin-top:10px">Read-only. Nothing in your repo is being changed. You can leave this page. The scan keeps running and the wall will be here when you come back.</p>
+      <p class="smallprint">Read-only. Nothing in your repo is being changed. You can leave this page. The scan keeps running and the wall will be here when you come back.</p>
       <p class="prog">Running for <b id="elapsed">0:00</b></p>
     </div>
   </section>
@@ -114,7 +114,7 @@
       <div class="state-tag">Connection failed</div>
       <h2 id="failed-heading" style="font-size:26px;letter-spacing:-.02em">Couldn't reach GitHub</h2>
       <p class="body-copy">The connection didn't complete. Your repos and code are unchanged. Try again in a moment.</p>
-      <p style="margin-top:24px"><button type="button" class="secondary-button" id="retry-btn">Try again</button></p>
+      <p class="action-para"><button type="button" class="secondary-button" id="retry-btn">Try again</button></p>
     </div>
   </section>
 
