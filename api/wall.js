@@ -4,8 +4,8 @@
 // Actions artefact store, or a plain statement that none are
 // held there yet.
 //
-// With no sha named — GET /api/wall?repo=owner/name with an
-// optional installation_id — it answers the picker question
+// With no sha named (GET /api/wall?repo=owner/name with an
+// optional installation_id), it answers the picker question
 // instead: is a wall already held for this repo at its current
 // commit? That is what lets the scan page offer the held wall
 // when a returning visitor picks a repo they have already
