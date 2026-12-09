@@ -816,6 +816,23 @@ test("landing page carries the ASCII eye backdrop and no other page does", () =>
   // The quiet-zone feather scales with the canvas height, so the band
   // line's quiet zone cannot blanket the whole fitted eye on a phone.
   assert.ok(eye.includes("this.feather"));
+  // Mobile stability: on small screens the eye's geometry is worked
+  // out from the viewport height frozen at setup, not the live
+  // height, and a resize that changes only the height (mobile browser
+  // chrome showing and hiding as the visitor scrolls) must not
+  // restart the eye. A restart mid-scroll rebuilt the grid with fresh
+  // random noise, reset the reveal fit and recomputed the shift
+  // against the new height, which is the jumping, resizing and
+  // flickering seen on phones. Wide screens keep the live height and
+  // the restart on any resize, exactly as before.
+  assert.ok(eye.includes("prototype.vh"),
+    "the eye geometry must read its height through the vh helper");
+  assert.ok(eye.includes("this.refH = window.innerHeight || 800;"),
+    "setup must freeze the reference height it measures");
+  assert.ok(eye.includes("this.compact && this.refH"),
+    "the frozen height must apply on small screens only");
+  assert.ok(eye.includes("if (eye.compact && w === lastW) { markDirty(); return; }"),
+    "a height-only resize on a small screen must not restart the eye");
   // Reduced motion means one still frame: the script checks the setting,
   // and its reduced path paints once without starting the animation loop.
   assert.ok(eye.includes('window.matchMedia("(prefers-reduced-motion: reduce)")'));

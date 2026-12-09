@@ -58,6 +58,19 @@
       the same strength behind the hero text as everywhere else in the
       band, and the tint is strong enough to carry the text on its own.
 
+   Mobile browser chrome: on phones the browser toolbars show and hide
+   as the visitor scrolls, and each toggle changes the live viewport
+   height and fires a resize event with the width unchanged. The eye
+   must not react to that. On small screens its geometry is worked out
+   from the viewport height measured at setup and held for the life of
+   that setup (see vh), and a resize that changes only the height does
+   not restart it (see the resize listener below). Without this, every
+   toolbar toggle rebuilt the eye mid-scroll: fresh random noise in
+   every cell, the reveal fit reset, and the shift recomputed against
+   the new height, which read on screen as the eye jumping, resizing
+   and flickering while scrolling. Wide screens keep the live height
+   and the restart on any resize, exactly as before.
+
    Performance: frames are capped at about 30fps, the sclera is cached on
    an offscreen canvas and re-rendered only when the blink phase, the
    scroll dim, or the (6px quantised) quiet rectangles have changed, and
@@ -105,6 +118,7 @@
     this.reduced = false;
     this.dim = 1;
     this.dimTarget = 1;
+    this.refH = 0;
     this.bandBottom = 0;
     this.bandCenter = 0;
     this.heroBottom = 0;
@@ -129,6 +143,12 @@
   FixedEye.prototype.setup = function () {
     var compact = window.innerWidth < 560;
     this.compact = compact;
+    /* The height this setup's geometry is worked out from. On small
+       screens it is frozen at the value measured here, so mobile
+       browser chrome showing and hiding mid-scroll cannot move the
+       eye (see vh). A width change restarts the setup and measures
+       it again. */
+    this.refH = window.innerHeight || 800;
     this.cols = compact ? 60 : 112;
     this.rows = compact ? 20 : 38;
     var fs = compact ? 15 : 16;
@@ -159,7 +179,7 @@
        crop against the screen edges, so there is no scroll position
        where the whole eye shows. The width gives up whatever the cap
        needs; on tall viewports nothing changes. */
-    var maxH = (window.innerHeight || 800) * 0.92;
+    var maxH = this.vh() * 0.92;
     if (targetW * this.cv.height / this.cv.width > maxH) {
       targetW = Math.round(maxH * this.cv.width / this.cv.height);
     }
@@ -180,7 +200,7 @@
     if (!compact) {
       var heroEl = document.querySelector(".hero");
       if (heroEl) {
-        var vhNow = window.innerHeight || 800;
+        var vhNow = this.vh();
         var heroBot = heroEl.getBoundingClientRect().bottom + window.scrollY;
         var gapNow = Math.max(10, Math.round(vhNow * 0.02));
         /* Fill the room below the hero. The width share above holds
@@ -253,6 +273,15 @@
     this.rectsDirty = true;
   };
 
+  /* The viewport height the eye's geometry is worked out from. On
+     small screens this is the height frozen at setup (see refH), so
+     mobile browser chrome showing and hiding cannot change the eye's
+     size, shift, fit window or dim point mid-scroll. On wide screens
+     it is the live height, exactly as before. */
+  FixedEye.prototype.vh = function () {
+    return this.compact && this.refH ? this.refH : (window.innerHeight || 800);
+  };
+
   FixedEye.prototype.refreshRects = function () {
     var geom = this.cv.getBoundingClientRect();
     this.geom = geom;
@@ -294,7 +323,7 @@
          colour. Quiet zones everywhere else on the page are unchanged. */
       if (els[i].closest(".hero")) continue;
       var b = els[i].getBoundingClientRect();
-      if (b.bottom < -80 || b.top > window.innerHeight + 80) continue;
+      if (b.bottom < -80 || b.top > this.vh() + 80) continue;
       out.push({
         x0: b.left - geom.left, y0: b.top - geom.top,
         x1: b.right - geom.left, y1: b.bottom - geom.top
@@ -310,7 +339,7 @@
      bottom edge has passed the centre of the viewport, so the eye is
      at full strength for the whole time the band is centred. */
   FixedEye.prototype.dimStart = function () {
-    var vh = window.innerHeight || 800;
+    var vh = this.vh();
     var start = vh * 0.75;
     if (this.bandBottom) start = Math.max(start, this.bandBottom - vh * 0.5);
     return start;
@@ -322,7 +351,7 @@
      band is centred and eases back out as it leaves. */
   FixedEye.prototype.fitTargetNow = function () {
     if (!this.bandCenter || this.fitW >= this.baseW) return 0;
-    var vh = window.innerHeight || 800;
+    var vh = this.vh();
     var d = Math.abs(this.bandCenter - (window.scrollY + vh / 2));
     return d < vh * 0.6 ? 1 : 0;
   };
@@ -369,7 +398,7 @@
      when the measured geometry cannot support the shift. */
   FixedEye.prototype.shiftMaxPx = function () {
     if (!this.heroBottom || !this.geom || !this.geom.height || !this.yRange) return 0;
-    var vh = window.innerHeight || 800;
+    var vh = this.vh();
     var eyeHalf = 0.46 / (2 * this.yRange) * this.geom.height;
     var gap = Math.max(10, Math.round(vh * 0.02));
     return Math.max(0, Math.round(this.heroBottom + eyeHalf + gap - vh / 2));
@@ -384,7 +413,7 @@
      ever increases: it never jumps or drifts back up. */
   FixedEye.prototype.shiftTargetNow = function () {
     if (!this.bandCenter || !this.heroBottom) return 0;
-    var vh = window.innerHeight || 800;
+    var vh = this.vh();
     var centreAt = this.bandCenter - vh / 2;
     if (centreAt <= 0) return 0;
     return clamp(1 - window.scrollY / centreAt, 0, 1);
@@ -715,9 +744,22 @@
   }, { passive: true });
 
   var resizeT;
+  var lastW = window.innerWidth;
   window.addEventListener("resize", function () {
     clearTimeout(resizeT);
-    resizeT = setTimeout(restart, 180);
+    resizeT = setTimeout(function () {
+      var w = window.innerWidth;
+      /* Mobile browser chrome showing and hiding changes only the
+         height (see the header note): on small screens there is
+         nothing to rebuild, so the quiet rects are re-measured and
+         the restart is skipped. A restart here rebuilt the eye
+         mid-scroll, which is the jumping and flickering this guards
+         against. A width change (rotation, a real window resize)
+         restarts as before, and wide screens always restart. */
+      if (eye.compact && w === lastW) { markDirty(); return; }
+      lastW = w;
+      restart();
+    }, 180);
   });
 
   /* Pause while the tab is hidden; a fixed layer cannot scroll off
