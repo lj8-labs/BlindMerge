@@ -304,3 +304,27 @@ test("runBattery on an out-of-scope function returns the runner's rejection", as
   assert.equal(result.rejected, true);
   assert.deepEqual(result.rows, []);
 });
+
+test("a parameter named undefined is the primary for construct-less builders", () => {
+  // Builders with no construct of their own pass an entry without
+  // one, and primary's name loop then tests parameter names against
+  // the string "undefined" (the coercion RegExp.test applied to the
+  // missing value before the strict typing). A parameter literally
+  // named undefined is therefore selected ahead of the role
+  // fallback, in whichever position it is declared. This pins the
+  // behaviour the strict typing briefly changed by passing an empty
+  // construct instead.
+  const first = generateBattery(
+    `function countWords(undefined, text) { return text.split(" ").length; }`,
+  );
+  const emptyTextFirst = first.cases
+    .find((c) => c.kind === "targeted" && c.inputClass === "empty-text");
+  assert.deepEqual(emptyTextFirst.args, ["", "hello world"]);
+
+  const second = generateBattery(
+    `function countWords(text, undefined) { return text.split(" ").length; }`,
+  );
+  const emptyTextSecond = second.cases
+    .find((c) => c.kind === "targeted" && c.inputClass === "empty-text");
+  assert.deepEqual(emptyTextSecond.args, ["hello world", ""]);
+});
