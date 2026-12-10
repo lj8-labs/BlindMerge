@@ -34,24 +34,18 @@
 // the BlindMerge app identity posts that recorded result (see
 // tools/report-pr-check.js). Same two writes, same wording, one
 // code path.
-
 import { findChangedFunctions } from "./changed.js";
 import { checkChangedFunctions, couldNotRunResult } from "./check.js";
 import { renderPrComment, buildCheckOutput } from "./comment.js";
 import { wallRefForWall } from "./wall.js";
-import {
-  getPullRequest, listPullRequestFiles, readJsTreeAtSha,
-  postCheckRun, postOrUpdateSummaryComment,
-} from "./github.js";
-
+import { getPullRequest, listPullRequestFiles, readJsTreeAtSha, postCheckRun, postOrUpdateSummaryComment, } from "./github.js";
 function apiOptionsFrom(options) {
-  return {
-    repo: options.repo, allowRepo: options.allowRepo,
-    installedRepos: options.installedRepos,
-    token: options.token, fetchImpl: options.fetchImpl,
-  };
+    return {
+        repo: options.repo, allowRepo: options.allowRepo,
+        installedRepos: options.installedRepos,
+        token: options.token, fetchImpl: options.fetchImpl,
+    };
 }
-
 // Post the two permitted writes for a result that already exists:
 // one check run for the PR's head SHA and the one summary comment,
 // updated in place. `pr` is the PR's recorded identity
@@ -65,102 +59,94 @@ function apiOptionsFrom(options) {
 // wall; without one, the line keeps its current wording, pointing
 // at the check run's detail or at the run's own record.
 export async function postPrCheckResult(pr, result, options = {}) {
-  const github = {
-    postCheckRun: options.api?.postCheckRun ?? postCheckRun,
-    postOrUpdateSummaryComment:
-      options.api?.postOrUpdateSummaryComment ?? postOrUpdateSummaryComment,
-  };
-  const apiOptions = apiOptionsFrom(options);
-
-  const output = buildCheckOutput(result, { headSha: pr.headSha });
-  let checkRun = null;
-  let checkError = null;
-  try {
-    checkRun = await github.postCheckRun({
-      headSha: pr.headSha,
-      conclusion: result.conclusion,
-      output,
-      detailsUrl: pr.htmlUrl,
-    }, apiOptions);
-  } catch (err) {
-    checkError = err && err.message ? err.message : String(err);
-  }
-
-  const wallUrl = options.wallUrl ?? null;
-  const body = renderPrComment(result, {
-    headSha: pr.headSha,
-    wallRef: wallUrl
-      ? wallRefForWall(wallUrl)
-      : checkRun
-        ? "the full per-input results are in the BlindMerge check run's detail on this PR's Checks tab"
-        : "the full per-input results are held with this run's record (the check run could not be posted; see the note below)",
-    // The note the wallRef above points at: without it the
-    // reference dangles, and the full-results statement has to
-    // say where the results actually are in this path — in this
-    // comment's own All results section, when one was produced.
-    extraNote: checkRun
-      ? null
-      : wallUrl
-        ? "the BlindMerge check run could not be posted for this head, so there is no check-run detail " +
-          "on the Checks tab for this run. The wall linked above is this run's record, and " +
-          (result.checked.length > 0
-            ? "the full per-input results are also in the All results section above."
-            : "no per-input results were produced in this run.")
-        : "the BlindMerge check run could not be posted for this head, so there is no check-run detail " +
-          "on the Checks tab for this run. " +
-          (result.checked.length > 0
-            ? "The full per-input results for this run are in the All results section above."
-            : "No per-input results were produced in this run."),
-  });
-  const signedBody = options.signature ? `${body}\n\n${options.signature}` : body;
-  let comment = null;
-  let commentError = null;
-  try {
-    comment = await github.postOrUpdateSummaryComment(pr.number, signedBody, apiOptions);
-  } catch (err) {
-    commentError = err && err.message ? err.message : String(err);
-  }
-
-  return { checkRun, checkError, comment, commentError };
+    const github = {
+        postCheckRun: options.api?.postCheckRun ?? postCheckRun,
+        postOrUpdateSummaryComment: options.api?.postOrUpdateSummaryComment ?? postOrUpdateSummaryComment,
+    };
+    const apiOptions = apiOptionsFrom(options);
+    const output = buildCheckOutput(result, { headSha: pr.headSha });
+    let checkRun = null;
+    let checkError = null;
+    try {
+        checkRun = await github.postCheckRun({
+            headSha: pr.headSha,
+            conclusion: result.conclusion,
+            output,
+            detailsUrl: pr.htmlUrl,
+        }, apiOptions);
+    }
+    catch (err) {
+        checkError = err && err.message ? err.message : String(err);
+    }
+    const wallUrl = options.wallUrl ?? null;
+    const body = renderPrComment(result, {
+        headSha: pr.headSha,
+        wallRef: wallUrl
+            ? wallRefForWall(wallUrl)
+            : checkRun
+                ? "the full per-input results are in the BlindMerge check run's detail on this PR's Checks tab"
+                : "the full per-input results are held with this run's record (the check run could not be posted; see the note below)",
+        // The note the wallRef above points at: without it the
+        // reference dangles, and the full-results statement has to
+        // say where the results actually are in this path — in this
+        // comment's own All results section, when one was produced.
+        extraNote: checkRun
+            ? null
+            : wallUrl
+                ? "the BlindMerge check run could not be posted for this head, so there is no check-run detail " +
+                    "on the Checks tab for this run. The wall linked above is this run's record, and " +
+                    (result.checked.length > 0
+                        ? "the full per-input results are also in the All results section above."
+                        : "no per-input results were produced in this run.")
+                : "the BlindMerge check run could not be posted for this head, so there is no check-run detail " +
+                    "on the Checks tab for this run. " +
+                    (result.checked.length > 0
+                        ? "The full per-input results for this run are in the All results section above."
+                        : "No per-input results were produced in this run."),
+    });
+    const signedBody = options.signature ? `${body}\n\n${options.signature}` : body;
+    let comment = null;
+    let commentError = null;
+    try {
+        comment = await github.postOrUpdateSummaryComment(pr.number, signedBody, apiOptions);
+    }
+    catch (err) {
+        commentError = err && err.message ? err.message : String(err);
+    }
+    return { checkRun, checkError, comment, commentError };
 }
-
 export async function runPrCheck(prNumber, options = {}) {
-  const github = {
-    getPullRequest: options.api?.getPullRequest ?? getPullRequest,
-    listPullRequestFiles: options.api?.listPullRequestFiles ?? listPullRequestFiles,
-    readJsTreeAtSha: options.api?.readJsTreeAtSha ?? readJsTreeAtSha,
-  };
-  const apiOptions = apiOptionsFrom(options);
-
-  const pr = await github.getPullRequest(prNumber, apiOptions);
-
-  let result;
-  let changedInfo = null;
-  try {
-    const [changedFiles, baseFiles, headFiles] = await Promise.all([
-      github.listPullRequestFiles(prNumber, apiOptions),
-      github.readJsTreeAtSha(pr.baseSha, apiOptions),
-      github.readJsTreeAtSha(pr.headSha, apiOptions),
-    ]);
-    changedInfo = findChangedFunctions({ baseFiles, headFiles, changedFiles });
-    result = await checkChangedFunctions(
-      { changed: changedInfo.changed, notChanged: changedInfo.notChanged, headFiles },
-      options.checkOptions ?? {});
-  } catch (err) {
-    result = couldNotRunResult(err && err.message ? err.message : String(err));
-  }
-
-  const posted = await postPrCheckResult(pr, result, options);
-
-  return {
-    pr: { number: pr.number, title: pr.title, headSha: pr.headSha, baseSha: pr.baseSha, htmlUrl: pr.htmlUrl },
-    changed: changedInfo
-      ? { changed: changedInfo.changed.length, notChanged: changedInfo.notChanged.length }
-      : null,
-    result,
-    checkRun: posted.checkRun,
-    checkError: posted.checkError,
-    comment: posted.comment,
-    commentError: posted.commentError,
-  };
+    const github = {
+        getPullRequest: options.api?.getPullRequest ?? getPullRequest,
+        listPullRequestFiles: options.api?.listPullRequestFiles ?? listPullRequestFiles,
+        readJsTreeAtSha: options.api?.readJsTreeAtSha ?? readJsTreeAtSha,
+    };
+    const apiOptions = apiOptionsFrom(options);
+    const pr = await github.getPullRequest(prNumber, apiOptions);
+    let result;
+    let changedInfo = null;
+    try {
+        const [changedFiles, baseFiles, headFiles] = await Promise.all([
+            github.listPullRequestFiles(prNumber, apiOptions),
+            github.readJsTreeAtSha(pr.baseSha, apiOptions),
+            github.readJsTreeAtSha(pr.headSha, apiOptions),
+        ]);
+        changedInfo = findChangedFunctions({ baseFiles, headFiles, changedFiles });
+        result = await checkChangedFunctions({ changed: changedInfo.changed, notChanged: changedInfo.notChanged, headFiles }, options.checkOptions ?? {});
+    }
+    catch (err) {
+        result = couldNotRunResult(err && err.message ? err.message : String(err));
+    }
+    const posted = await postPrCheckResult(pr, result, options);
+    return {
+        pr: { number: pr.number, title: pr.title, headSha: pr.headSha, baseSha: pr.baseSha, htmlUrl: pr.htmlUrl },
+        changed: changedInfo
+            ? { changed: changedInfo.changed.length, notChanged: changedInfo.notChanged.length }
+            : null,
+        result,
+        checkRun: posted.checkRun,
+        checkError: posted.checkError,
+        comment: posted.comment,
+        commentError: posted.commentError,
+    };
 }

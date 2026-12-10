@@ -74,34 +74,34 @@
 // computed from nothing. Guard suggestions themselves ARE counted
 // from the record (rows carrying a guard), so if copy reporting
 // is ever wired, the denominator already exists.
-
 import { NOT_SCANNED } from "../scan/scan.js";
-
 export const METRICS_VERSION = 1;
-
 // The fixed buckets an ineligible (skipped) function's reason is
 // counted under. The mapping mirrors the wall's display mapping
 // (skipReasonFor in src/wall/scan-wall.js): same constructs, same
 // order, machine keys instead of display strings.
 export const SKIP_BUCKETS = Object.freeze([
-  "nondeterministic",
-  "dom",
-  "io",
-  "state",
-  "not-javascript",
-  "unsupported",
+    "nondeterministic",
+    "dom",
+    "io",
+    "state",
+    "not-javascript",
+    "unsupported",
 ]);
-
 export function skipBucketFor(engineReason) {
-  const reason = String(engineReason ?? "");
-  if (/math\.random|date\.now|wall clock|new date/i.test(reason)) return "nondeterministic";
-  if (/\bdom\b|document/i.test(reason)) return "dom";
-  if (/localstorage|fetch|network|filesystem|require\('fs'\)|database/i.test(reason)) return "io";
-  if (/mutat|module-level|external state|\(this\)/i.test(reason)) return "state";
-  if (/not javascript|another language/i.test(reason)) return "not-javascript";
-  return "unsupported";
+    const reason = String(engineReason ?? "");
+    if (/math\.random|date\.now|wall clock|new date/i.test(reason))
+        return "nondeterministic";
+    if (/\bdom\b|document/i.test(reason))
+        return "dom";
+    if (/localstorage|fetch|network|filesystem|require\('fs'\)|database/i.test(reason))
+        return "io";
+    if (/mutat|module-level|external state|\(this\)/i.test(reason))
+        return "state";
+    if (/not javascript|another language/i.test(reason))
+        return "not-javascript";
+    return "unsupported";
 }
-
 // The fixed vocabulary a not-scanned reason is counted under: the
 // engine's frozen NOT_SCANNED reasons, verbatim. A reason outside
 // the vocabulary counts under NOT_SCANNED_FALLBACK instead of
@@ -110,103 +110,95 @@ export function skipBucketFor(engineReason) {
 // not rest on the engine's vocabulary never changing.
 export const NOT_SCANNED_REASONS = Object.freeze(Object.values(NOT_SCANNED));
 export const NOT_SCANNED_FALLBACK = "other";
-
 export function notScannedBucketFor(engineReason) {
-  const reason = String(engineReason ?? "");
-  return NOT_SCANNED_REASONS.includes(reason) ? reason : NOT_SCANNED_FALLBACK;
+    const reason = String(engineReason ?? "");
+    return NOT_SCANNED_REASONS.includes(reason) ? reason : NOT_SCANNED_FALLBACK;
 }
-
 function countBy(items, keyFor) {
-  const out = {};
-  for (const item of items) {
-    const key = keyFor(item);
-    out[key] = (out[key] ?? 0) + 1;
-  }
-  return out;
+    const out = {};
+    for (const item of items) {
+        const key = keyFor(item);
+        out[key] = (out[key] ?? 0) + 1;
+    }
+    return out;
 }
-
 // A scan counts as completed when it produced a wall: every state
 // except "failed" (a reconciliation failure is not a result).
 // Partial scans are a subset of completed scans, reported
 // separately by the aggregate.
 export function scanCompleted(scan) {
-  return scan.state !== "failed";
+    return scan.state !== "failed";
 }
-
 // The counts-only summary of one scan. `timing` may carry
 // durationMs (runner start to record written); when it is absent
 // or not a finite non-negative number, durationMs is null — a
 // missing duration is recorded as missing, never estimated.
 export function summariseScan(scan, timing = {}) {
-  const durationMs =
-    typeof timing.durationMs === "number" &&
-    Number.isFinite(timing.durationMs) &&
-    timing.durationMs >= 0
-      ? Math.round(timing.durationMs)
-      : null;
-
-  let guardSuggested = 0;
-  let rowsBroke = 0;
-  for (const fn of scan.scanned ?? []) {
-    for (const row of fn.rows ?? []) {
-      if (row.status === "broke") rowsBroke += 1;
-      if (typeof row.guard === "string" && row.guard.length > 0) guardSuggested += 1;
+    const durationMs = typeof timing.durationMs === "number" &&
+        Number.isFinite(timing.durationMs) &&
+        timing.durationMs >= 0
+        ? Math.round(timing.durationMs)
+        : null;
+    let guardSuggested = 0;
+    let rowsBroke = 0;
+    for (const fn of scan.scanned ?? []) {
+        for (const row of fn.rows ?? []) {
+            if (row.status === "broke")
+                rowsBroke += 1;
+            if (typeof row.guard === "string" && row.guard.length > 0)
+                guardSuggested += 1;
+        }
     }
-  }
-
-  return {
-    version: METRICS_VERSION,
-    state: scan.state,
-    completed: scanCompleted(scan),
-    partial: scan.partial === true,
-    durationMs,
-    inputs: scan.totals?.inputs ?? 0,
-    assumptionsTested: scan.totals?.assumptionsTested ?? 0,
-    assumptionsHeld: scan.totals?.assumptionsHeld ?? 0,
-    assumptionsBroke: scan.totals?.assumptionsBroke ?? 0,
-    foundAssumptionThatDidNotHold: (scan.totals?.assumptionsBroke ?? 0) > 0,
-    functions: {
-      discovered: scan.counts?.discovered ?? 0,
-      eligible: scan.counts?.eligible ?? 0,
-      scanned: scan.counts?.scanned ?? 0,
-      ineligible: scan.counts?.ineligible ?? 0,
-      notScanned: scan.counts?.notScanned ?? 0,
-    },
-    ineligibleByReason: countBy(scan.ineligible ?? [], (fn) => skipBucketFor(fn.reason)),
-    notScannedByReason: countBy(scan.notScanned ?? [], (fn) => notScannedBucketFor(fn.reason)),
-    filesSkippedByCategory: { ...(scan.files?.skippedByCategory ?? {}) },
-    guards: {
-      suggested: guardSuggested,
-      rowsBroke,
-      copied: null,
-      copyObservable: false,
-    },
-  };
+    return {
+        version: METRICS_VERSION,
+        state: scan.state,
+        completed: scanCompleted(scan),
+        partial: scan.partial === true,
+        durationMs,
+        inputs: scan.totals?.inputs ?? 0,
+        assumptionsTested: scan.totals?.assumptionsTested ?? 0,
+        assumptionsHeld: scan.totals?.assumptionsHeld ?? 0,
+        assumptionsBroke: scan.totals?.assumptionsBroke ?? 0,
+        foundAssumptionThatDidNotHold: (scan.totals?.assumptionsBroke ?? 0) > 0,
+        functions: {
+            discovered: scan.counts?.discovered ?? 0,
+            eligible: scan.counts?.eligible ?? 0,
+            scanned: scan.counts?.scanned ?? 0,
+            ineligible: scan.counts?.ineligible ?? 0,
+            notScanned: scan.counts?.notScanned ?? 0,
+        },
+        ineligibleByReason: countBy(scan.ineligible ?? [], (fn) => skipBucketFor(fn.reason)),
+        notScannedByReason: countBy(scan.notScanned ?? [], (fn) => notScannedBucketFor(fn.reason)),
+        filesSkippedByCategory: { ...(scan.files?.skippedByCategory ?? {}) },
+        guards: {
+            suggested: guardSuggested,
+            rowsBroke,
+            copied: null,
+            copyObservable: false,
+        },
+    };
 }
-
 function rate(numerator, denominator) {
-  return denominator > 0 ? numerator / denominator : null;
+    return denominator > 0 ? numerator / denominator : null;
 }
-
 function median(values) {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    if (values.length === 0)
+        return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
-
 function p90(values) {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.9) - 1)];
+    if (values.length === 0)
+        return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.9) - 1)];
 }
-
 function mergeCounts(target, source) {
-  for (const [key, value] of Object.entries(source ?? {})) {
-    target[key] = (target[key] ?? 0) + value;
-  }
+    for (const [key, value] of Object.entries(source ?? {})) {
+        target[key] = (target[key] ?? 0) + value;
+    }
 }
-
 // Aggregate the metrics summaries of held records into the
 // readout. Every rate carries its denominator alongside it (the
 // rule: no percentage without its denominator).
@@ -216,90 +208,88 @@ function mergeCounts(target, source) {
 // is the dispatch-side count (countScanStarts); without it the
 // started count is null, not guessed from the records.
 export function aggregateMetrics(records, options = {}) {
-  const summaries = [];
-  let recordsWithoutMetrics = 0;
-  for (const record of records) {
-    if (record && record.metrics) summaries.push(record.metrics);
-    else recordsWithoutMetrics += 1;
-  }
-
-  const completed = summaries.filter((m) => m.completed);
-  const partial = completed.filter((m) => m.partial);
-  const withBroke = completed.filter((m) => m.foundAssumptionThatDidNotHold);
-  const durations = completed
-    .map((m) => m.durationMs)
-    .filter((d) => typeof d === "number");
-
-  const ineligibleByReason = {};
-  const notScannedByReason = {};
-  const filesSkippedByCategory = {};
-  let discovered = 0;
-  let skippedFunctions = 0;
-  let guardSuggested = 0;
-  // Content counts aggregate over completed scans only: a failed
-  // scan is not a result, so its functions and rows count nowhere
-  // except the failed tally above.
-  for (const m of completed) {
-    mergeCounts(ineligibleByReason, m.ineligibleByReason);
-    mergeCounts(notScannedByReason, m.notScannedByReason);
-    mergeCounts(filesSkippedByCategory, m.filesSkippedByCategory);
-    discovered += m.functions.discovered;
-    skippedFunctions += m.functions.ineligible + m.functions.notScanned;
-    guardSuggested += m.guards.suggested;
-  }
-  const skippedByReason = {};
-  for (const bucket of Object.keys(ineligibleByReason)) {
-    skippedByReason[bucket] = {
-      count: ineligibleByReason[bucket],
-      rateOfDiscovered: rate(ineligibleByReason[bucket], discovered),
-    };
-  }
-  for (const reason of Object.keys(notScannedByReason)) {
-    skippedByReason[reason] = {
-      count: notScannedByReason[reason],
-      rateOfDiscovered: rate(notScannedByReason[reason], discovered),
-    };
-  }
-
-  // Time to first completed scan: the earliest completed record's
-  // own completion time. Records are matched by completedAt, the
-  // one timestamp every held record already carries.
-  let firstCompleted = null;
-  for (const record of records) {
-    if (!record?.metrics?.completed) continue;
-    if (firstCompleted === null || String(record.completedAt) < String(firstCompleted.completedAt)) {
-      firstCompleted = record;
+    const summaries = [];
+    let recordsWithoutMetrics = 0;
+    for (const record of records) {
+        if (record && record.metrics)
+            summaries.push(record.metrics);
+        else
+            recordsWithoutMetrics += 1;
     }
-  }
-
-  return {
-    version: METRICS_VERSION,
-    scansStarted: typeof options.scansStarted === "number" ? options.scansStarted : null,
-    scansCompleted: completed.length,
-    scansFailed: summaries.length - completed.length,
-    recordsWithoutMetrics,
-    completionRate: rate(completed.length,
-      typeof options.scansStarted === "number" ? options.scansStarted : null),
-    partialScans: partial.length,
-    partialRate: rate(partial.length, completed.length),
-    scansFindingAssumptionThatDidNotHold: withBroke.length,
-    brokeRate: rate(withBroke.length, completed.length),
-    timeToFirstCompletedScanMs: firstCompleted ? firstCompleted.metrics.durationMs : null,
-    scanDurationMs: {
-      median: median(durations),
-      p90: p90(durations),
-      measured: durations.length,
-    },
-    functionsDiscovered: discovered,
-    functionsSkipped: skippedFunctions,
-    skippedRate: rate(skippedFunctions, discovered),
-    skippedByReason,
-    filesSkippedByCategory,
-    guards: {
-      suggested: guardSuggested,
-      copied: null,
-      copyObservable: false,
-      copyRate: null,
-    },
-  };
+    const completed = summaries.filter((m) => m.completed);
+    const partial = completed.filter((m) => m.partial);
+    const withBroke = completed.filter((m) => m.foundAssumptionThatDidNotHold);
+    const durations = completed
+        .map((m) => m.durationMs)
+        .filter((d) => typeof d === "number");
+    const ineligibleByReason = {};
+    const notScannedByReason = {};
+    const filesSkippedByCategory = {};
+    let discovered = 0;
+    let skippedFunctions = 0;
+    let guardSuggested = 0;
+    // Content counts aggregate over completed scans only: a failed
+    // scan is not a result, so its functions and rows count nowhere
+    // except the failed tally above.
+    for (const m of completed) {
+        mergeCounts(ineligibleByReason, m.ineligibleByReason);
+        mergeCounts(notScannedByReason, m.notScannedByReason);
+        mergeCounts(filesSkippedByCategory, m.filesSkippedByCategory);
+        discovered += m.functions.discovered;
+        skippedFunctions += m.functions.ineligible + m.functions.notScanned;
+        guardSuggested += m.guards.suggested;
+    }
+    const skippedByReason = {};
+    for (const bucket of Object.keys(ineligibleByReason)) {
+        skippedByReason[bucket] = {
+            count: ineligibleByReason[bucket],
+            rateOfDiscovered: rate(ineligibleByReason[bucket], discovered),
+        };
+    }
+    for (const reason of Object.keys(notScannedByReason)) {
+        skippedByReason[reason] = {
+            count: notScannedByReason[reason],
+            rateOfDiscovered: rate(notScannedByReason[reason], discovered),
+        };
+    }
+    // Time to first completed scan: the earliest completed record's
+    // own completion time. Records are matched by completedAt, the
+    // one timestamp every held record already carries.
+    let firstCompleted = null;
+    for (const record of records) {
+        if (!record?.metrics?.completed)
+            continue;
+        if (firstCompleted === null || String(record.completedAt) < String(firstCompleted.completedAt)) {
+            firstCompleted = record;
+        }
+    }
+    return {
+        version: METRICS_VERSION,
+        scansStarted: typeof options.scansStarted === "number" ? options.scansStarted : null,
+        scansCompleted: completed.length,
+        scansFailed: summaries.length - completed.length,
+        recordsWithoutMetrics,
+        completionRate: rate(completed.length, typeof options.scansStarted === "number" ? options.scansStarted : null),
+        partialScans: partial.length,
+        partialRate: rate(partial.length, completed.length),
+        scansFindingAssumptionThatDidNotHold: withBroke.length,
+        brokeRate: rate(withBroke.length, completed.length),
+        timeToFirstCompletedScanMs: firstCompleted ? firstCompleted.metrics.durationMs : null,
+        scanDurationMs: {
+            median: median(durations),
+            p90: p90(durations),
+            measured: durations.length,
+        },
+        functionsDiscovered: discovered,
+        functionsSkipped: skippedFunctions,
+        skippedRate: rate(skippedFunctions, discovered),
+        skippedByReason,
+        filesSkippedByCategory,
+        guards: {
+            suggested: guardSuggested,
+            copied: null,
+            copyObservable: false,
+            copyRate: null,
+        },
+    };
 }

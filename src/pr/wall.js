@@ -43,112 +43,111 @@
 // at the PR head (the trees are read whole, as the API path
 // reads them); the caller supplies it because the result itself
 // does not carry it.
-
 import { NOT_SCANNED } from "../scan/scan.js";
 import { NOT_CHECKED } from "./check.js";
 import { resultsRecord } from "../hosted/hosted.js";
-
 // The address of one held wall on the BlindMerge website. The
 // site base is the deployment's own address (the webhook passes
 // the host it was called on through the workflow dispatch); with
 // no site base there is no link to give, and the caller keeps
 // the comment's existing full-results wording instead.
 export function wallUrlFor(siteUrl, repo, sha) {
-  if (typeof siteUrl !== "string" || !siteUrl.trim()) return null;
-  const base = siteUrl.trim().replace(/\/+$/, "");
-  return `${base}/scan?repo=${encodeURIComponent(repo)}&sha=${encodeURIComponent(sha)}`;
+    if (typeof siteUrl !== "string" || !siteUrl.trim())
+        return null;
+    const base = siteUrl.trim().replace(/\/+$/, "");
+    return `${base}/scan?repo=${encodeURIComponent(repo)}&sha=${encodeURIComponent(sha)}`;
 }
-
 // The Full results reference for a comment whose run's wall is
 // held on the website: a plain statement carrying the link.
 export function wallRefForWall(wallUrl) {
-  return `the full wall for this PR is on the BlindMerge website: ${wallUrl}`;
+    return `the full wall for this PR is on the BlindMerge website: ${wallUrl}`;
 }
-
 function wallNotScannedReason(entry) {
-  if (entry.reason === NOT_CHECKED.timedOut) return NOT_SCANNED.timedOut;
-  if (entry.kind === "error") return NOT_SCANNED.error;
-  return NOT_SCANNED.bound;
+    if (entry.reason === NOT_CHECKED.timedOut)
+        return NOT_SCANNED.timedOut;
+    if (entry.kind === "error")
+        return NOT_SCANNED.error;
+    return NOT_SCANNED.bound;
 }
-
 export function prCheckWallScan(result, { repo, sha, filesWalked = 0 } = {}) {
-  const scanned = (result.checked ?? []).map((fn) => {
-    const guardByCase = new Map();
-    for (const detail of fn.broke ?? []) {
-      if (detail.guard) guardByCase.set(detail.assumptionId, detail.guard);
+    const scanned = (result.checked ?? []).map((fn) => {
+        const guardByCase = new Map();
+        for (const detail of fn.broke ?? []) {
+            if (detail.guard)
+                guardByCase.set(detail.assumptionId, detail.guard);
+        }
+        if (guardByCase.size === 0)
+            return fn;
+        return {
+            ...fn,
+            rows: (fn.rows ?? []).map((row) => guardByCase.has(row.caseId) ? { ...row, guard: guardByCase.get(row.caseId) } : row),
+        };
+    });
+    const ineligible = [];
+    const notScanned = [];
+    for (const entry of result.notChecked ?? []) {
+        const base = {
+            name: entry.name, file: entry.file, line: entry.line ?? 0,
+        };
+        if (entry.kind === "ineligible") {
+            ineligible.push({ ...base, reason: entry.reason });
+        }
+        else if (entry.kind === "removed") {
+            // No head state to show; see the module header.
+            continue;
+        }
+        else {
+            notScanned.push({ ...base, reason: wallNotScannedReason(entry) });
+        }
     }
-    if (guardByCase.size === 0) return fn;
+    let state;
+    let failure = null;
+    if (result.couldNotRun) {
+        state = "failed";
+        failure = result.outcomeReason;
+    }
+    else if (scanned.length === 0) {
+        state = "no testable functions found";
+    }
+    else if (result.partial) {
+        state = "partial";
+    }
+    else {
+        state = "complete";
+    }
+    const counts = {
+        discovered: scanned.length + ineligible.length + notScanned.length,
+        eligible: scanned.length + notScanned.length,
+        ineligible: ineligible.length,
+        scanned: scanned.length,
+        notScanned: notScanned.length,
+        anonymousCallbacks: 0,
+    };
     return {
-      ...fn,
-      rows: (fn.rows ?? []).map((row) =>
-        guardByCase.has(row.caseId) ? { ...row, guard: guardByCase.get(row.caseId) } : row),
+        repo,
+        sha,
+        label: `${repo} @ ${sha}`,
+        state,
+        complete: state === "complete" || state === "no testable functions found",
+        partial: state === "partial",
+        partialReasons: state === "partial" ? [NOT_SCANNED.bound] : [],
+        ...(failure ? { failure } : {}),
+        bounds: result.bounds ?? null,
+        files: {
+            walked: filesWalked,
+            scanned: filesWalked,
+            skipped: [],
+            skippedByCategory: {},
+            notWalked: 0,
+        },
+        counts,
+        totals: result.totals,
+        summaryLine: result.summaryLine ?? null,
+        scanned,
+        ineligible,
+        notScanned,
     };
-  });
-
-  const ineligible = [];
-  const notScanned = [];
-  for (const entry of result.notChecked ?? []) {
-    const base = {
-      name: entry.name, file: entry.file, line: entry.line ?? 0,
-    };
-    if (entry.kind === "ineligible") {
-      ineligible.push({ ...base, reason: entry.reason });
-    } else if (entry.kind === "removed") {
-      // No head state to show; see the module header.
-      continue;
-    } else {
-      notScanned.push({ ...base, reason: wallNotScannedReason(entry) });
-    }
-  }
-
-  let state;
-  let failure = null;
-  if (result.couldNotRun) {
-    state = "failed";
-    failure = result.outcomeReason;
-  } else if (scanned.length === 0) {
-    state = "no testable functions found";
-  } else if (result.partial) {
-    state = "partial";
-  } else {
-    state = "complete";
-  }
-
-  const counts = {
-    discovered: scanned.length + ineligible.length + notScanned.length,
-    eligible: scanned.length + notScanned.length,
-    ineligible: ineligible.length,
-    scanned: scanned.length,
-    notScanned: notScanned.length,
-    anonymousCallbacks: 0,
-  };
-
-  return {
-    repo,
-    sha,
-    label: `${repo} @ ${sha}`,
-    state,
-    complete: state === "complete" || state === "no testable functions found",
-    partial: state === "partial",
-    partialReasons: state === "partial" ? [NOT_SCANNED.bound] : [],
-    ...(failure ? { failure } : {}),
-    bounds: result.bounds ?? null,
-    files: {
-      walked: filesWalked,
-      scanned: filesWalked,
-      skipped: [],
-      skippedByCategory: {},
-      notWalked: 0,
-    },
-    counts,
-    totals: result.totals,
-    summaryLine: result.summaryLine ?? null,
-    scanned,
-    ineligible,
-    notScanned,
-  };
 }
-
 // The held record for one PR check: the same record shape a
 // scan is held as (src/hosted/hosted.js resultsRecord: scan ID
 // derived from repo and commit, counts-only metrics derived
@@ -158,7 +157,7 @@ export function prCheckWallScan(result, { repo, sha, filesWalked = 0 } = {}) {
 // this record names the PR's repo and head commit, so the wall
 // opens at /scan?repo=...&sha=<head> exactly like a scan's.
 export function prCheckResultsRecord(result, context, completedAt, options = {}) {
-  const scan = prCheckWallScan(result, context);
-  const record = resultsRecord(scan, completedAt, options);
-  return { ...record, kind: "pr-check", prNumber: context.prNumber };
+    const scan = prCheckWallScan(result, context);
+    const record = resultsRecord(scan, completedAt, options);
+    return { ...record, kind: "pr-check", prNumber: context.prNumber };
 }

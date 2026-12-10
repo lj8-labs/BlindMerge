@@ -16,12 +16,9 @@
 //   runaway is interrupted here; the parent also holds a hard terminate
 //   deadline and the worker runs under resource limits, so no single
 //   call can outlive its bounds whatever it does.
-
 import { parentPort, workerData } from "node:worker_threads";
 import vm from "node:vm";
-
 const { source, kind, name, argsJson, timeoutMs } = workerData;
-
 // This program is evaluated inside the sandbox realm. It rebuilds the
 // arguments, calls the function, and turns the outcome into JSON text.
 // The whole program runs inside one function scope: top-level const
@@ -110,7 +107,6 @@ try {
 return JSON.stringify(__outcome);
 })()
 `;
-
 // This program runs inside the realm before the submitted function is
 // defined. The purity screen turns the non-pure capabilities away by
 // name, but a name can be assembled at run time from pieces of text,
@@ -139,37 +135,35 @@ for (const name of [
   try { globalThis[name] = undefined; } catch {}
 }
 `;
-
 function definitionProgram() {
-  if (kind === "declaration") return `${source}\n;__fn = ${name};`;
-  if (kind === "bound") return `${source}\n;__fn = ${name};`;
-  return `;__fn = (${source});`;
+    if (kind === "declaration")
+        return `${source}\n;__fn = ${name};`;
+    if (kind === "bound")
+        return `${source}\n;__fn = ${name};`;
+    return `;__fn = (${source});`;
 }
-
 let outcome;
 try {
-  const sandbox = Object.create(null);
-  const context = vm.createContext(sandbox, {
-    codeGeneration: { strings: false, wasm: false },
-  });
-  // Realm-local slots the runner program reads. Both are primitives
-  // created here as strings, never host objects.
-  sandbox.__argsJson = argsJson;
-  new vm.Script(HARDEN_PROGRAM, { filename: "harden-realm.js" })
-    .runInContext(context, { timeout: timeoutMs });
-  new vm.Script(definitionProgram(), { filename: "submitted-function.js" })
-    .runInContext(context, { timeout: timeoutMs });
-  outcome = JSON.parse(
-    new vm.Script(RUNNER_PROGRAM, { filename: "runner.js" })
-      .runInContext(context, { timeout: timeoutMs }),
-  );
-} catch (err) {
-  outcome = {
-    threw: true,
-    errorName: err && err.name ? String(err.name) : "Error",
-    errorMessage: err && err.message ? String(err.message) : String(err),
-    vmTimeout: Boolean(err && err.code === "ERR_SCRIPT_EXECUTION_TIMEOUT"),
-  };
+    const sandbox = Object.create(null);
+    const context = vm.createContext(sandbox, {
+        codeGeneration: { strings: false, wasm: false },
+    });
+    // Realm-local slots the runner program reads. Both are primitives
+    // created here as strings, never host objects.
+    sandbox.__argsJson = argsJson;
+    new vm.Script(HARDEN_PROGRAM, { filename: "harden-realm.js" })
+        .runInContext(context, { timeout: timeoutMs });
+    new vm.Script(definitionProgram(), { filename: "submitted-function.js" })
+        .runInContext(context, { timeout: timeoutMs });
+    outcome = JSON.parse(new vm.Script(RUNNER_PROGRAM, { filename: "runner.js" })
+        .runInContext(context, { timeout: timeoutMs }));
 }
-
+catch (err) {
+    outcome = {
+        threw: true,
+        errorName: err && err.name ? String(err.name) : "Error",
+        errorMessage: err && err.message ? String(err.message) : String(err),
+        vmTimeout: Boolean(err && err.code === "ERR_SCRIPT_EXECUTION_TIMEOUT"),
+    };
+}
 parentPort.postMessage(outcome);
