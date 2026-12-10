@@ -8,7 +8,20 @@
 
 const TAG = "__blindMergeType";
 
-function setOwn(obj, key, val) {
+// A decoded value crossing the boundary, or a value on its way out:
+// the serialiser accepts and rebuilds arbitrary JavaScript values, so
+// the honest type at this seam is unknown. EncodedValue is the JSON
+// shape they travel in: plain JSON data, tagged wrapper objects, and
+// lists and records of the same.
+export type EncodedValue =
+  | string
+  | number
+  | boolean
+  | null
+  | EncodedValue[]
+  | { [key: string]: EncodedValue };
+
+function setOwn(obj: Record<string, unknown>, key: string, val: unknown): void {
   // Plain assignment would send a "__proto__" key to the prototype
   // instead of holding it as data, and the key would silently vanish.
   Object.defineProperty(obj, key, {
@@ -16,7 +29,7 @@ function setOwn(obj, key, val) {
   });
 }
 
-export function encodeValue(value) {
+export function encodeValue(value: unknown): EncodedValue {
   if (value === undefined) return { [TAG]: "undefined" };
   if (typeof value === "number") {
     if (Number.isNaN(value)) return { [TAG]: "NaN" };
@@ -36,11 +49,12 @@ export function encodeValue(value) {
   if (typeof value === "function") return { [TAG]: "function" };
   if (Array.isArray(value)) return value.map(encodeValue);
   if (value !== null && typeof value === "object") {
-    const out: any = {};
-    for (const key of Object.keys(value)) setOwn(out, key, encodeValue(value[key]));
+    const record = value as Record<string, unknown>;
+    const out: { [key: string]: EncodedValue } = {};
+    for (const key of Object.keys(record)) setOwn(out, key, encodeValue(record[key]));
     return out;
   }
-  return value;
+  return value as EncodedValue;
 }
 
 // A function value cannot cross back as a callable the host could run;
@@ -48,41 +62,42 @@ export function encodeValue(value) {
 // formatValue) instead of leaking the tagged wrapper as raw data.
 function decodedFunction() {}
 
-export function decodeValue(value) {
+export function decodeValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(decodeValue);
   if (value !== null && typeof value === "object") {
-    if (typeof value[TAG] === "string") {
-      switch (value[TAG]) {
+    const record = value as Record<string, unknown>;
+    if (typeof record[TAG] === "string") {
+      switch (record[TAG]) {
         case "undefined": return undefined;
         case "NaN": return NaN;
         case "Infinity": return Infinity;
         case "-Infinity": return -Infinity;
-        case "bigint": return BigInt(value.value);
-        case "symbol": return Symbol(value.value);
-        case "symbol-for": return Symbol.for(value.value);
+        case "bigint": return BigInt(record.value as string);
+        case "symbol": return Symbol(record.value as string);
+        case "symbol-for": return Symbol.for(record.value as string);
         case "function": return decodedFunction;
         default: break;
       }
     }
-    const out: any = {};
-    for (const key of Object.keys(value)) setOwn(out, key, decodeValue(value[key]));
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(record)) setOwn(out, key, decodeValue(record[key]));
     return out;
   }
   return value;
 }
 
-export function argsToJson(args) {
+export function argsToJson(args: unknown[]): string {
   return JSON.stringify(encodeValue(args));
 }
 
-export function resultFromJson(text) {
+export function resultFromJson(text: string): unknown {
   return decodeValue(JSON.parse(text));
 }
 
 // Display form of a decoded value at any depth. Values the tagged
 // wrappers stand for (undefined, symbols, functions, bigints) render
 // as themselves, never as the raw wrapper object.
-function displayValue(value, seen) {
+function displayValue(value: unknown, seen: Set<object>): string {
   if (value === undefined) return "undefined";
   if (value === null) return "null";
   if (typeof value === "number") {
@@ -103,8 +118,9 @@ function displayValue(value, seen) {
       if (Array.isArray(value)) {
         return "[" + value.map((item) => displayValue(item, seen)).join(",") + "]";
       }
-      const parts = Object.keys(value).map(
-        (key) => `${JSON.stringify(key)}:${displayValue(value[key], seen)}`,
+      const record = value as Record<string, unknown>;
+      const parts = Object.keys(record).map(
+        (key) => `${JSON.stringify(key)}:${displayValue(record[key], seen)}`,
       );
       return "{" + parts.join(",") + "}";
     } finally {
@@ -115,9 +131,9 @@ function displayValue(value, seen) {
 }
 
 // Short, stable display form of a value for a proof-wall row.
-export function formatValue(value) {
+export function formatValue(value: unknown): string {
   try {
-    const text = displayValue(value, new Set());
+    const text: string | undefined = displayValue(value, new Set<object>());
     if (text === undefined) return String(value);
     return text.length > 160 ? text.slice(0, 157) + "..." : text;
   } catch {
@@ -125,7 +141,7 @@ export function formatValue(value) {
   }
 }
 
-export function formatCall(functionName, args) {
+export function formatCall(functionName: string, args: unknown[]): string {
   const inner = (args || []).map(formatValue).join(", ");
   return `${functionName}(${inner})`;
 }

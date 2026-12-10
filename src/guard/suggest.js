@@ -127,7 +127,7 @@ function parseParams(source) {
         const m = part.trim().match(/^(?:\.\.\.)?([A-Za-z_$][\w$]*)/);
         return m ? m[1] : null;
     })
-        .filter(Boolean);
+        .filter((name) => name !== null);
 }
 // The doc comment at the head of the source: the block comment or run
 // of line comments before the function itself.

@@ -288,7 +288,7 @@ function parseParams(text) {
         const m = part.trim().match(/^(?:\.\.\.)?([A-Za-z_$][\w$]*)/);
         return m ? m[1] : null;
     })
-        .filter(Boolean);
+        .filter((name) => name !== null);
 }
 // The doc comment immediately before a position: a block comment that
 // ends within a few blank lines of the start, or the run of line
@@ -1511,9 +1511,6 @@ const RULES = [
         },
     },
 ];
-// ---------------------------------------------------------------------------
-// Public surface.
-// ---------------------------------------------------------------------------
 function cantTest(functionName, screen) {
     return {
         functionName: functionName ?? screen.name ?? null,

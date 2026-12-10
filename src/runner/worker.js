@@ -159,11 +159,17 @@ try {
         .runInContext(context, { timeout: timeoutMs }));
 }
 catch (err) {
+    // A caught value here can be anything the evaluated code or the vm
+    // produced, not necessarily an Error; it is read by duck-typing,
+    // exactly as the outcome fields below state.
+    const failure = err;
     outcome = {
         threw: true,
-        errorName: err && err.name ? String(err.name) : "Error",
-        errorMessage: err && err.message ? String(err.message) : String(err),
-        vmTimeout: Boolean(err && err.code === "ERR_SCRIPT_EXECUTION_TIMEOUT"),
+        errorName: failure && failure.name ? String(failure.name) : "Error",
+        errorMessage: failure && failure.message ? String(failure.message) : String(err),
+        vmTimeout: Boolean(failure && failure.code === "ERR_SCRIPT_EXECUTION_TIMEOUT"),
     };
 }
+// This module only ever runs as a worker thread, where parentPort is
+// always present.
 parentPort.postMessage(outcome);

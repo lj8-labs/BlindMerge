@@ -18,8 +18,20 @@ files by hand: change the `.ts` source and re-run `npm run build`.
 The migration baseline is deliberately loose: options objects and
 other dynamic shapes are typed `any` where the JavaScript left them
 open. Full `strict` mode is the target and is being switched on module
-by module, the core engine first; the end state is `strict: true` in
-tsconfig with no per-file exceptions.
+by module; the end state is `strict: true` in tsconfig with no
+per-file exceptions.
+
+The core engine modules are now strict: everything under
+`src/runner/`, `src/extractor/`, `src/battery/` and `src/guard/` (the
+deterministic proof pipeline: purity screen, sandbox runner,
+extractor, battery and guard suggester) typechecks under
+`tsconfig.core.json`, which turns on the full strict family for those
+directories alone and is check-only (`npm run build` still emits from
+the main config). `npm run typecheck` runs both configs, so a change
+that loosens a core module's typing fails the check. The rest of
+`src/` (scan, discovery, connect, pr, hosted, wall) still sits on the
+loose baseline and moves to strict in later changes, one module at a
+time, until the main tsconfig itself can carry `strict: true`.
 
 ## Runner — `src/runner/`
 

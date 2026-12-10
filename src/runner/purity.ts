@@ -46,6 +46,28 @@
 // Only the screening view is normalised; a function that passes is
 // executed from its original source, untouched.
 
+// The shapes the screen reads and returns. A source the runner accepts
+// has one of three shapes; the screen's answer is a discriminated
+// union, so a caller holding an ok result has the name and kind, and a
+// caller holding a turned-away result has the code and the reason.
+export type SourceKind = "declaration" | "bound" | "expression";
+
+export type SourceAnalysis =
+  | { ok: true; name: string; kind: SourceKind }
+  | { ok: false; code: string; reason: string };
+
+// What checkPurity returns: the analysis itself when the shape is
+// unsupported, its own refusal for an async or generator function or
+// a rule hit, or the name and kind when the function passes. A refusal
+// carries no name or kind (name is read as undefined there, which the
+// runner's rejected-result shape relies on).
+export type PurityResult =
+  | { ok: true; name: string; kind: SourceKind; code?: undefined; reason?: undefined }
+  | { ok: false; code: string; reason: string; name?: undefined; kind?: undefined };
+
+type BraceKind = "block" | "object" | "interp";
+type ParenKind = "control" | "group";
+
 // Pure Math members and constants: the only forms in which Math may
 // appear. The pure forms are a pure member reached by dot or by a
 // string-literal bracket key (Math.floor, Math['floor']), a pure
@@ -76,7 +98,7 @@ const PURE_MATH_DESTRUCTURING = new RegExp(
 
 // The source with every pure-member destructuring of Math removed, so
 // the randomness rule only judges the Math uses that remain.
-function withoutPureMathDestructuring(source) {
+function withoutPureMathDestructuring(source: string): string {
   return source.replace(PURE_MATH_DESTRUCTURING, "0");
 }
 
@@ -134,7 +156,7 @@ const CONTROL_PAREN_KEYWORDS = new Set([
   "if", "for", "while", "switch", "catch", "with",
 ]);
 
-function stripComments(source) {
+function stripComments(source: string): string {
   let out = "";
   let i = 0;
   const n = source.length;
@@ -143,21 +165,21 @@ function stripComments(source) {
   // What each open brace opened: "block", "object" or "interp" (a
   // template interpolation's ${). The kind a } closes decides whether
   // a following slash divides (object) or can open a regex (block).
-  const braceStack = [];
+  const braceStack: BraceKind[] = [];
   // What each open parenthesis opened: "control" (the head of an if,
   // for, while, switch, catch or with) or "group" (a grouping, a call
   // or a parameter list). The kind a ) closes decides the same for a
   // following slash: after a control head a new statement begins, so a
   // regex can open; after a grouping a value has just ended, so a
   // slash divides.
-  const parenStack = [];
-  let lastBraceKind = ""; // kind closed by the most recent }
-  let lastParenKind = ""; // kind closed by the most recent )
+  const parenStack: ParenKind[] = [];
+  let lastBraceKind: BraceKind | "" = ""; // kind closed by the most recent }
+  let lastParenKind: ParenKind | "" = ""; // kind closed by the most recent )
   let lastChar = ""; // last significant character emitted in code
   let lastWord = ""; // last identifier or keyword emitted in code
   let sigTail = ""; // last two significant characters emitted in code
 
-  const noteCode = (ch) => {
+  const noteCode = (ch: string): void => {
     out += ch;
     if (/[A-Za-z_$]/.test(ch)) {
       lastWord += ch;
@@ -179,7 +201,7 @@ function stripComments(source) {
   // control head, an arrow, a word this scanner does not know, or
   // nothing at all) is read as a block, so a slash after its } is read
   // as a possible regex: the direction that leaves more text in view.
-  const braceKindHere = () => {
+  const braceKindHere = (): BraceKind => {
     if (sigTail.endsWith("=>")) return "block"; // an arrow's body
     if (lastWord !== "") {
       return OBJECT_PREFIX_KEYWORDS.has(lastWord) ? "object" : "block";
@@ -335,7 +357,7 @@ function stripComments(source) {
       continue;
     }
     if (ch === ")") {
-      lastParenKind = parenStack.length > 0 ? parenStack.pop() : "";
+      lastParenKind = parenStack.length > 0 ? parenStack.pop()! : "";
       noteCode(ch);
       i += 1;
       continue;
@@ -347,7 +369,7 @@ function stripComments(source) {
       continue;
     }
     if (ch === "}") {
-      const kind = braceStack.length > 0 ? braceStack.pop() : "";
+      const kind = braceStack.length > 0 ? braceStack.pop()! : "";
       if (kind === "interp") {
         out += ch;
         lastChar = "}";
@@ -368,7 +390,7 @@ function stripComments(source) {
   return out;
 }
 
-const RULES = [
+const RULES: Array<{ code: string; pattern: RegExp; reason: string }> = [
   {
     code: "uses-randomness",
     // Math in any form other than a pure member or constant (see
@@ -458,7 +480,7 @@ const RULES = [
 //   const add = function (a, b) { ... }
 //   (a, b) => ...            (anonymous expression; display name "fn")
 //   a => ...                 (anonymous expression; display name "fn")
-export function analyseSource(source) {
+export function analyseSource(source: string): SourceAnalysis {
   if (typeof source !== "string" || source.trim() === "") {
     return { ok: false, code: "empty-source", reason: "No function was supplied." };
   }
@@ -516,7 +538,7 @@ const GENERATOR_SHAPE = /\bfunction\s*\*/;
 // Async functions are turned away: a promise result cannot be judged
 // synchronously by the runner, and timers/microtasks sit outside the
 // hard limits the sandbox enforces.
-export function checkPurity(source) {
+export function checkPurity(source: string): PurityResult {
   // Every check runs against the comment-normalised view, never the
   // raw source: a comment is whitespace, so it must not be able to
   // hide any screened construct from any rule. The shape is read from

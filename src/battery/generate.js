@@ -123,7 +123,7 @@ function parseParams(source) {
         const m = part.trim().match(/^(?:\.\.\.)?([A-Za-z_$][\w$]*)/);
         return m ? m[1] : null;
     })
-        .filter(Boolean);
+        .filter((name) => name !== null);
 }
 const STRING_METHODS = [
     "split", "charAt", "trim", "trimStart", "trimEnd", "toLowerCase",
@@ -366,11 +366,12 @@ function unicodeVersionOf(value) {
     if (Array.isArray(value))
         return value.map(unicodeVersionOf);
     if (value !== null && typeof value === "object") {
+        const record = value;
         const out = {};
         let changed = false;
-        for (const key of Object.keys(value)) {
-            const next = unicodeVersionOf(value[key]);
-            if (next !== value[key])
+        for (const key of Object.keys(record)) {
+            const next = unicodeVersionOf(record[key]);
+            if (next !== record[key])
                 changed = true;
             out[key] = next;
         }
@@ -506,7 +507,7 @@ function makeContext(descriptors) {
 }
 const TARGETED = {
     "date-to-string": (ctx) => {
-        const i = ctx.roleIndex("object") ?? ctx.primary({}, []);
+        const i = ctx.roleIndex("object") ?? ctx.primary({ construct: "" }, []);
         return ctx.with(i, { stamp: DATE_BASELINE_MS, label: "value" });
     },
     "undefined-keys-dropped": (ctx) => ctx.with(ctx.roleIndex("object") ?? 0, { present: 1, missing: undefined }),
@@ -522,7 +523,7 @@ const TARGETED = {
         const arrayIndex = ctx.roleIndex("array");
         if (arrayIndex !== null)
             return ctx.with(arrayIndex, ["1.5", "2.5"]);
-        return ctx.with(ctx.primary({}, []), "1.5");
+        return ctx.with(ctx.primary({ construct: "" }, []), "1.5");
     },
     "type-coercion": (ctx) => ctx.with(ctx.roleIndex("array") ?? 0, [1, "1", 2]),
     "integer-key-reordering": (ctx) => ctx.with(ctx.roleIndex("array") ?? 0, [3, 1, 2]),
@@ -531,8 +532,8 @@ const TARGETED = {
     "case-sensitive-sort": (ctx) => ctx.with(ctx.roleIndex("array") ?? 0, ["banana", "Cherry", "apple"]),
     "lexicographic-sort": (ctx) => ctx.with(ctx.roleIndex("array") ?? 0, [10, 9, 80, 4]),
     "mutates-input": (ctx, entry) => ctx.with(ctx.primary(entry, ["array"]), [3, 1, 2]),
-    "century-rule": (ctx) => ctx.with(ctx.primary({}, ["number"]), 1900),
-    "month-end-overflow": (ctx) => ctx.with(ctx.primary({}, ["date", "number"]), DATE_MONTH_END_MS),
+    "century-rule": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["number"]), 1900),
+    "month-end-overflow": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["date", "number"]), DATE_MONTH_END_MS),
     "dst-24h-assumption": (ctx) => {
         const dates = ctx.descriptors
             .map((d, i) => (d.role === "date" ? i : -1)).filter((i) => i >= 0);
@@ -551,7 +552,7 @@ const TARGETED = {
         }
         return ctx.with(dates[0] ?? 0, DATE_BASELINE_MS);
     },
-    "floating-point-halfway": (ctx) => ctx.with(ctx.primary({}, ["number"]), 1.005),
+    "floating-point-halfway": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["number"]), 1.005),
     "unrounded-float-total": (ctx) => {
         const i = ctx.roleIndex("array") ?? 0;
         const descriptor = ctx.descriptors[i];
@@ -560,38 +561,38 @@ const TARGETED = {
         }
         return ctx.with(i, [0.1, 0.2, 0.3]);
     },
-    "missing-address": (ctx) => ctx.with(ctx.primary({}, ["object"]), {}),
+    "missing-address": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["object"]), {}),
     "empty-array": (ctx) => ctx.with(ctx.roleIndex("array") ?? 0, []),
     "sum-overflow": (ctx) => ctx.with(ctx.roleIndex("array") ?? 0, [1e308, 1e308]),
     "zero-divisor": (ctx, entry) => ctx.with(ctx.primary(entry, ["number"]), 0),
     "zero-total": (ctx, entry) => ctx.with(ctx.primary(entry, ["number"]), 0),
-    "empty-text": (ctx) => ctx.with(ctx.primary({}, ["string"]), ""),
+    "empty-text": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), ""),
     "repeated-spaces": (ctx) => {
-        const i = ctx.primary({}, ["string"]);
+        const i = ctx.primary({ construct: "" }, ["string"]);
         const d = ctx.descriptors[i];
         return ctx.with(i, d && d.flavour === "person-name" ? "Ada  Lovelace" : "one  two three");
     },
-    "leading-trailing-spaces": (ctx) => ctx.with(ctx.primary({}, ["string"]), " hello world "),
-    "non-space-whitespace": (ctx) => ctx.with(ctx.primary({}, ["string"]), "one\ttwo\nthree"),
+    "leading-trailing-spaces": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), " hello world "),
+    "non-space-whitespace": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "one\ttwo\nthree"),
     "missing-second-part": (ctx) => {
-        const i = ctx.primary({}, ["string"]);
+        const i = ctx.primary({ construct: "" }, ["string"]);
         const d = ctx.descriptors[i];
         return ctx.with(i, d && d.flavour === "person-name" ? "Ada" : "single");
     },
     "repeated-space-empty-part": (ctx) => {
-        const i = ctx.primary({}, ["string"]);
+        const i = ctx.primary({ construct: "" }, ["string"]);
         const d = ctx.descriptors[i];
         return ctx.with(i, d && d.flavour === "person-name" ? "Ada  Lovelace" : "one  two");
     },
-    "surrogate-pair-reversal": (ctx) => ctx.with(ctx.primary({}, ["string"]), "ab😀cd"),
-    "quoted-comma-field": (ctx) => ctx.with(ctx.primary({}, ["string"]), '"Smith, John",42,extra'),
-    "equals-in-value-truncated": (ctx) => ctx.with(ctx.primary({}, ["string"]), "token=abc=def"),
-    "value-not-percent-decoded": (ctx) => ctx.with(ctx.primary({}, ["string"]), "name=Jane%20Doe"),
-    "multiple-dots": (ctx) => ctx.with(ctx.primary({}, ["string"]), "archive.tar.gz"),
-    "no-dot": (ctx) => ctx.with(ctx.primary({}, ["string"]), "README"),
-    "dotfile": (ctx) => ctx.with(ctx.primary({}, ["string"]), ".gitignore"),
-    "protocol-assumed": (ctx) => ctx.with(ctx.primary({}, ["string"]), "example.com/path"),
-    "port-not-stripped": (ctx) => ctx.with(ctx.primary({}, ["string"]), "https://example.com:8080/x"),
+    "surrogate-pair-reversal": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "ab😀cd"),
+    "quoted-comma-field": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), '"Smith, John",42,extra'),
+    "equals-in-value-truncated": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "token=abc=def"),
+    "value-not-percent-decoded": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "name=Jane%20Doe"),
+    "multiple-dots": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "archive.tar.gz"),
+    "no-dot": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "README"),
+    "dotfile": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), ".gitignore"),
+    "protocol-assumed": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "example.com/path"),
+    "port-not-stripped": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "https://example.com:8080/x"),
     "substring-not-whole-word": (ctx) => {
         const strings = ctx.descriptors
             .map((d, i) => (d.role === "string" || d.role === "scalar" ? i : -1))
@@ -623,8 +624,8 @@ const TARGETED = {
             ? ctx.with(list, [NaN, 1, 2])
             : ctx.withMany([[list, [NaN, 1, 2]], [target, NaN]]);
     },
-    "zero-indexed-month": (ctx) => ctx.with(ctx.primary({}, ["date"]), DATE_BASELINE_MS),
-    "year-not-padded": (ctx) => ctx.with(ctx.primary({}, ["date"]), DATE_YEAR_999_MS),
+    "zero-indexed-month": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["date"]), DATE_BASELINE_MS),
+    "year-not-padded": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["date"]), DATE_YEAR_999_MS),
     "birthday-boundary": (ctx) => {
         const dates = ctx.descriptors
             .map((d, i) => (d.role === "date" ? i : -1)).filter((i) => i >= 0);
@@ -646,26 +647,26 @@ const TARGETED = {
             : [1, 2, 3, 4]);
     },
     "surrogate-pair-split": (ctx) => {
-        const text = ctx.primary({}, ["string"]);
+        const text = ctx.primary({ construct: "" }, ["string"]);
         const limit = ctx.indexWhere((d, i) => i !== text && d.role === "number");
         return limit === null
             ? ctx.with(text, "ab😀cd")
             : ctx.withMany([[text, "ab😀cd"], [limit, 3]]);
     },
-    "leading-hash-assumed": (ctx) => ctx.with(ctx.primary({}, ["string"]), "ff0000"),
-    "shorthand-not-expanded": (ctx) => ctx.with(ctx.primary({}, ["string"]), "#fff"),
-    "negative-modulo": (ctx) => ctx.with(ctx.primary({}, ["number"]), -3),
+    "leading-hash-assumed": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "ff0000"),
+    "shorthand-not-expanded": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "#fff"),
+    "negative-modulo": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["number"]), -3),
     "midnight-noon-zero-hour": (ctx) => {
-        const i = ctx.byName(/hour/) ?? ctx.primary({}, ["number"]);
+        const i = ctx.byName(/hour/) ?? ctx.primary({ construct: "" }, ["number"]);
         return ctx.with(i, 0);
     },
     "minutes-not-padded": (ctx) => {
         const minutes = ctx.byName(/minute/) ??
             ctx.indexWhere((d, i) => d.role === "number" && i !== (ctx.byName(/hour/) ?? -1));
-        return ctx.with(minutes ?? ctx.primary({}, ["number"]), 5);
+        return ctx.with(minutes ?? ctx.primary({ construct: "" }, ["number"]), 5);
     },
     "hours-wrap-at-24": (ctx) => {
-        const i = ctx.primary({}, ["number"]);
+        const i = ctx.primary({ construct: "" }, ["number"]);
         const d = ctx.descriptors[i];
         return ctx.with(i, d && /hour/.test(d.name) ? 25 : 90000);
     },
@@ -714,7 +715,7 @@ const TARGETED = {
         return ctx.withMany([[arrays[0], [1, 2, 3]], [arrays[1], [10]]]);
     },
     "page-off-by-one": (ctx) => {
-        const page = ctx.byName(/page/) ?? ctx.primary({}, ["number"]);
+        const page = ctx.byName(/page/) ?? ctx.primary({ construct: "" }, ["number"]);
         const perPage = ctx.byName(/per|limit|size/);
         return perPage === null || perPage === page
             ? ctx.with(page, 1)
@@ -725,10 +726,10 @@ const TARGETED = {
             .map((d, i) => (d.role === "number" ? i : -1)).filter((i) => i >= 0);
         if (numbers.length >= 2)
             return ctx.withMany([[numbers[0], 3], [numbers[1], 3]]);
-        return ctx.with(numbers[0] ?? ctx.primary({}, ["number"]), 3);
+        return ctx.with(numbers[0] ?? ctx.primary({ construct: "" }, ["number"]), 3);
     },
-    "only-first-space-replaced": (ctx) => ctx.with(ctx.primary({}, ["string"]), "one two three"),
-    "punctuation-not-removed": (ctx) => ctx.with(ctx.primary({}, ["string"]), "Hello, World!"),
+    "only-first-space-replaced": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "one two three"),
+    "punctuation-not-removed": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "Hello, World!"),
     "case-sensitive-email": (ctx) => {
         const list = ctx.roleIndex("array");
         const mail = ctx.roleIndex("string") ?? ctx.roleIndex("scalar");
@@ -738,14 +739,14 @@ const TARGETED = {
                 [mail, "person@example.com"],
             ]);
         }
-        return ctx.with(ctx.primary({}, ["string"]), "PERSON@EXAMPLE.COM");
+        return ctx.with(ctx.primary({ construct: "" }, ["string"]), "PERSON@EXAMPLE.COM");
     },
-    "over-permissive-check": (ctx) => ctx.with(ctx.primary({}, ["string"]), "a@@example.com"),
-    "rest-of-word-not-lowercased": (ctx) => ctx.with(ctx.primary({}, ["string"]), "hELLO wORLD"),
-    "negative-value": (ctx) => ctx.with(ctx.primary({}, ["number"]), -5),
-    "above-range-value": (ctx) => ctx.with(ctx.primary({}, ["number"]), 150),
-    "small-and-negative-inputs": (ctx) => ctx.with(ctx.primary({}, ["number"]), 1),
-    "no-normalisation": (ctx) => ctx.with(ctx.primary({}, ["string"]), "Racecar"),
+    "over-permissive-check": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "a@@example.com"),
+    "rest-of-word-not-lowercased": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "hELLO wORLD"),
+    "negative-value": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["number"]), -5),
+    "above-range-value": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["number"]), 150),
+    "small-and-negative-inputs": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["number"]), 1),
+    "no-normalisation": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "Racecar"),
 };
 // The input classes with a dedicated builder above, sorted. Every
 // literal input class in the extractor has one; the test suite checks
@@ -761,6 +762,8 @@ function fallbackArgs(ctx, entry) {
     if (ctx.descriptors.length === 0)
         return [];
     const i = ctx.primary(entry, ["array", "string", "number", "object", "date"]);
+    // primary cannot return null here: the descriptors are non-empty
+    // (checked above), and its last resort is index 0.
     const descriptor = ctx.descriptors[i];
     const text = entry.breakingInput.toLowerCase();
     let value;

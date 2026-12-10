@@ -42,8 +42,81 @@
 // fixed timestamps, each labelled at its definition below.
 
 import { extractAssumptions } from "../extractor/extract.js";
+import type { Assumption, ExtractionResult } from "../extractor/extract.js";
 import { runCases } from "../runner/sandbox.js";
+import type { FunctionResult, RunOptions } from "../runner/sandbox.js";
 import { argsToJson } from "../runner/serialize.js";
+
+// The battery's shapes. A parameter descriptor is the battery's
+// reading of one parameter: its role, what its elements or text look
+// like where that applies, and the baseline value an ordinary call
+// feeds it. A battery case is a runner case plus the battery's own
+// bookkeeping (its kind, and for targeted cases the input class it
+// was built to break).
+export type ParamRole =
+  | "date" | "string" | "array" | "object"
+  | "number" | "boolean" | "scalar" | "unknown";
+
+export type ElementKind = "string" | "number" | "object";
+
+export type Flavour = "email" | "url" | "file" | "colour" | "person-name" | "text";
+
+export interface ParamDescriptor {
+  name: string;
+  role: ParamRole;
+  elementKind: ElementKind | null;
+  flavour: Flavour | null;
+  baseline: unknown;
+}
+
+export interface BatteryCase {
+  id: string;
+  assumption: string;
+  args: unknown[];
+  kind: "targeted" | "custom" | "standard";
+  inputClass?: string;
+  probe?: string;
+  param?: string;
+}
+
+export interface Battery {
+  functionName: string | null;
+  testable: boolean;
+  status: string;
+  rejectionCode: string | null;
+  rejectionReason: string | null;
+  cap: number;
+  total: number;
+  generated: number;
+  truncated: boolean;
+  counts: { targeted: number; standard: number; custom: number };
+  cases: BatteryCase[];
+  baselineArgs: unknown[];
+}
+
+export interface GenerateOptions {
+  cap?: number;
+  customInputs?: unknown[][];
+  extraction?: ExtractionResult;
+  runner?: RunOptions;
+}
+
+// The context the targeted builders read: the descriptors, the
+// all-baseline argument list, and the index lookups and argument
+// builders over them. A builder returns a full argument list, or
+// null when its shape does not fit this function.
+export interface BatteryContext {
+  descriptors: ParamDescriptor[];
+  baselineArgs: unknown[];
+  with: (index: number | null | undefined, value: unknown) => unknown[] | null;
+  withMany: (pairs: Array<[number | null | undefined, unknown]>) => unknown[] | null;
+  indexWhere: (predicate: (descriptor: ParamDescriptor, index: number) => boolean) => number | null;
+  roleIndex: (role: ParamRole) => number | null;
+  byName: (pattern: RegExp) => number | null;
+  primary: (entry: { construct: string }, roles: ParamRole[]) => number | null;
+}
+
+type TargetedBuilder = (ctx: BatteryContext, entry: Assumption) => unknown[] | null;
 
 export const BATTERY_CAP = 24;
 
@@ -65,7 +138,7 @@ const UNICODE_TEXT = "héllo wörld 😀";
 // Source reading: parameter names, roles and baselines.
 // ---------------------------------------------------------------------------
 
-function escapeRegExp(text) {
+function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
@@ -74,7 +147,7 @@ function escapeRegExp(text) {
 // The search starts at the function definition itself: a doc comment
 // before the function can hold parentheses of its own, and those are
 // not a parameter list.
-function parseParams(source) {
+function parseParams(source: string): string[] {
   const text = source.trim();
   const definition = text.match(
     /function\s+[A-Za-z_$][\w$]*\s*\(|(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?(?:function\s*(?:[A-Za-z_$][\w$]*)?\s*)?\(|(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?[A-Za-z_$][\w$]*\s*=>|^(?:async\s+)?(?:function\s*(?:[A-Za-z_$][\w$]*)?\s*)?\(|^(?:async\s+)?[A-Za-z_$][\w$]*\s*=>/,
@@ -104,7 +177,7 @@ function parseParams(source) {
     }
   }
   if (close === -1) return [];
-  const parts = [];
+  const parts: string[] = [];
   let inner = 0;
   let current = "";
   for (const ch of text.slice(open + 1, close)) {
@@ -119,7 +192,7 @@ function parseParams(source) {
       const m = part.trim().match(/^(?:\.\.\.)?([A-Za-z_$][\w$]*)/);
       return m ? m[1] : null;
     })
-    .filter(Boolean);
+    .filter((name): name is string => name !== null);
 }
 
 const STRING_METHODS = [
@@ -141,7 +214,7 @@ const KNOWN_METHODS = new Set([
   "keys", "values", "entries",
 ]);
 
-function callsMethod(source, param, methods) {
+function callsMethod(source: string, param: string, methods: string[]): boolean {
   const p = escapeRegExp(param);
   return methods.some((method) =>
     new RegExp(`(?<![\\w$.])${p}\\s*\\.\\s*${method}\\s*\\(`).test(source));
@@ -151,7 +224,7 @@ function callsMethod(source, param, methods) {
 // it, then from its name. One of: date, string, array, object, number,
 // boolean, scalar (a value searched for inside another parameter), or
 // unknown.
-function inferRole(source, docLower, param, params) {
+function inferRole(source: string, docLower: string, param: string, params: string[]): ParamRole {
   const p = escapeRegExp(param);
   const lower = param.toLowerCase();
   if (callsMethod(source, param, DATE_METHODS)) return "date";
@@ -199,7 +272,7 @@ function inferRole(source, docLower, param, params) {
 }
 
 // For array parameters: what the elements look like.
-function inferElementKind(source, docLower, param) {
+function inferElementKind(source: string, docLower: string, param: string): ElementKind {
   const lower = param.toLowerCase();
   if (/\bemail\b/.test(source) && new RegExp(`(?<![\\w$.])${escapeRegExp(param)}\\s*\\.\\s*find`).test(source)) return "object";
   if (/(users|records|items|products|orders|customers|people)/.test(lower)) return "object";
@@ -211,7 +284,7 @@ function inferElementKind(source, docLower, param) {
 }
 
 // For string parameters: what the text holds.
-function inferFlavour(source, param) {
+function inferFlavour(source: string, param: string): Flavour {
   const lower = param.toLowerCase();
   if (/mail/.test(lower)) return "email";
   if (/(url|link|href)/.test(lower)) return "url";
@@ -226,14 +299,14 @@ function inferFlavour(source, param) {
 
 const LEAF_NUMERIC = /(id|age|count|price|amount|year|qty|quantity|score|total|index|number|num)/;
 
-function objectBaseline(source, param) {
+function objectBaseline(source: string, param: string): Record<string, unknown> {
   const p = escapeRegExp(param);
-  const out: any = {};
-  const setDeep = (props, leaf) => {
+  const out: Record<string, unknown> = {};
+  const setDeep = (props: string[], leaf: unknown): void => {
     let node = out;
     for (let k = 0; k < props.length - 1; k += 1) {
       if (typeof node[props[k]] !== "object" || node[props[k]] === null) node[props[k]] = {};
-      node = node[props[k]];
+      node = node[props[k]] as Record<string, unknown>;
     }
     node[props[props.length - 1]] = leaf;
   };
@@ -253,7 +326,7 @@ function objectBaseline(source, param) {
   return out;
 }
 
-function numberBaseline(param) {
+function numberBaseline(param: string): number {
   const lower = param.toLowerCase();
   if (/year/.test(lower)) return 2024;
   if (/month/.test(lower)) return 6;
@@ -267,7 +340,7 @@ function numberBaseline(param) {
   return 10;
 }
 
-function baselineFor(descriptor, source) {
+function baselineFor(descriptor: ParamDescriptor, source: string): unknown {
   switch (descriptor.role) {
     case "date": return DATE_BASELINE_MS;
     case "string":
@@ -290,10 +363,10 @@ function baselineFor(descriptor, source) {
   }
 }
 
-function describeParams(source) {
+function describeParams(source: string): ParamDescriptor[] {
   const docLower = source.toLowerCase();
   const params = parseParams(source);
-  const descriptors = params.map((name) => {
+  const descriptors: ParamDescriptor[] = params.map((name) => {
     const role = inferRole(source, docLower, name, params);
     return {
       name,
@@ -327,21 +400,22 @@ function describeParams(source) {
 
 const SKIP = Symbol("probe-not-meaningful");
 
-function hugeObject() {
-  const out: any = {};
+function hugeObject(): Record<string, number> {
+  const out: Record<string, number> = {};
   for (let k = 0; k < 256; k += 1) out[`k${k}`] = k;
   return out;
 }
 
-function unicodeVersionOf(value) {
+function unicodeVersionOf(value: unknown): unknown {
   if (typeof value === "string") return UNICODE_TEXT;
   if (Array.isArray(value)) return value.map(unicodeVersionOf);
   if (value !== null && typeof value === "object") {
-    const out: any = {};
+    const record = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
     let changed = false;
-    for (const key of Object.keys(value)) {
-      const next = unicodeVersionOf(value[key]);
-      if (next !== value[key]) changed = true;
+    for (const key of Object.keys(record)) {
+      const next = unicodeVersionOf(record[key]);
+      if (next !== record[key]) changed = true;
       out[key] = next;
     }
     return changed ? out : null;
@@ -349,7 +423,7 @@ function unicodeVersionOf(value) {
   return null;
 }
 
-function standardValue(kind, descriptor) {
+function standardValue(kind: string, descriptor: ParamDescriptor): unknown {
   const { role, elementKind, baseline } = descriptor;
   if (kind === "null") return null; // null is a real probe value
   switch (role) {
@@ -423,7 +497,7 @@ function standardValue(kind, descriptor) {
 // is ever left without an input).
 // ---------------------------------------------------------------------------
 
-function makeContext(descriptors) {
+function makeContext(descriptors: ParamDescriptor[]): BatteryContext {
   const baselineArgs = descriptors.map((d) => d.baseline);
   return {
     descriptors,
@@ -469,9 +543,9 @@ function makeContext(descriptors) {
   };
 }
 
-const TARGETED = {
+const TARGETED: Record<string, TargetedBuilder> = {
   "date-to-string": (ctx) => {
-    const i = ctx.roleIndex("object") ?? ctx.primary({}, []);
+    const i = ctx.roleIndex("object") ?? ctx.primary({ construct: "" }, []);
     return ctx.with(i, { stamp: DATE_BASELINE_MS, label: "value" });
   },
   "undefined-keys-dropped": (ctx) =>
@@ -487,7 +561,7 @@ const TARGETED = {
     if (stringIndex !== null) return ctx.with(stringIndex, "1.5");
     const arrayIndex = ctx.roleIndex("array");
     if (arrayIndex !== null) return ctx.with(arrayIndex, ["1.5", "2.5"]);
-    return ctx.with(ctx.primary({}, []), "1.5");
+    return ctx.with(ctx.primary({ construct: "" }, []), "1.5");
   },
   "type-coercion": (ctx) => ctx.with(ctx.roleIndex("array") ?? 0, [1, "1", 2]),
   "integer-key-reordering": (ctx) => ctx.with(ctx.roleIndex("array") ?? 0, [3, 1, 2]),
@@ -501,9 +575,9 @@ const TARGETED = {
     ctx.with(ctx.roleIndex("array") ?? 0, [10, 9, 80, 4]),
   "mutates-input": (ctx, entry) =>
     ctx.with(ctx.primary(entry, ["array"]), [3, 1, 2]),
-  "century-rule": (ctx) => ctx.with(ctx.primary({}, ["number"]), 1900),
+  "century-rule": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["number"]), 1900),
   "month-end-overflow": (ctx) =>
-    ctx.with(ctx.primary({}, ["date", "number"]), DATE_MONTH_END_MS),
+    ctx.with(ctx.primary({ construct: "" }, ["date", "number"]), DATE_MONTH_END_MS),
   "dst-24h-assumption": (ctx) => {
     const dates = ctx.descriptors
       .map((d, i) => (d.role === "date" ? i : -1)).filter((i) => i >= 0);
@@ -522,7 +596,7 @@ const TARGETED = {
     }
     return ctx.with(dates[0] ?? 0, DATE_BASELINE_MS);
   },
-  "floating-point-halfway": (ctx) => ctx.with(ctx.primary({}, ["number"]), 1.005),
+  "floating-point-halfway": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["number"]), 1.005),
   "unrounded-float-total": (ctx) => {
     const i = ctx.roleIndex("array") ?? 0;
     const descriptor = ctx.descriptors[i];
@@ -531,46 +605,46 @@ const TARGETED = {
     }
     return ctx.with(i, [0.1, 0.2, 0.3]);
   },
-  "missing-address": (ctx) => ctx.with(ctx.primary({}, ["object"]), {}),
+  "missing-address": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["object"]), {}),
   "empty-array": (ctx) => ctx.with(ctx.roleIndex("array") ?? 0, []),
   "sum-overflow": (ctx) => ctx.with(ctx.roleIndex("array") ?? 0, [1e308, 1e308]),
   "zero-divisor": (ctx, entry) => ctx.with(ctx.primary(entry, ["number"]), 0),
   "zero-total": (ctx, entry) => ctx.with(ctx.primary(entry, ["number"]), 0),
-  "empty-text": (ctx) => ctx.with(ctx.primary({}, ["string"]), ""),
+  "empty-text": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), ""),
   "repeated-spaces": (ctx) => {
-    const i = ctx.primary({}, ["string"]);
-    const d = ctx.descriptors[i];
+    const i = ctx.primary({ construct: "" }, ["string"]);
+    const d = ctx.descriptors[i as number];
     return ctx.with(i, d && d.flavour === "person-name" ? "Ada  Lovelace" : "one  two three");
   },
   "leading-trailing-spaces": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), " hello world "),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), " hello world "),
   "non-space-whitespace": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "one\ttwo\nthree"),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "one\ttwo\nthree"),
   "missing-second-part": (ctx) => {
-    const i = ctx.primary({}, ["string"]);
-    const d = ctx.descriptors[i];
+    const i = ctx.primary({ construct: "" }, ["string"]);
+    const d = ctx.descriptors[i as number];
     return ctx.with(i, d && d.flavour === "person-name" ? "Ada" : "single");
   },
   "repeated-space-empty-part": (ctx) => {
-    const i = ctx.primary({}, ["string"]);
-    const d = ctx.descriptors[i];
+    const i = ctx.primary({ construct: "" }, ["string"]);
+    const d = ctx.descriptors[i as number];
     return ctx.with(i, d && d.flavour === "person-name" ? "Ada  Lovelace" : "one  two");
   },
   "surrogate-pair-reversal": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "ab😀cd"),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "ab😀cd"),
   "quoted-comma-field": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), '"Smith, John",42,extra'),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), '"Smith, John",42,extra'),
   "equals-in-value-truncated": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "token=abc=def"),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "token=abc=def"),
   "value-not-percent-decoded": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "name=Jane%20Doe"),
-  "multiple-dots": (ctx) => ctx.with(ctx.primary({}, ["string"]), "archive.tar.gz"),
-  "no-dot": (ctx) => ctx.with(ctx.primary({}, ["string"]), "README"),
-  "dotfile": (ctx) => ctx.with(ctx.primary({}, ["string"]), ".gitignore"),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "name=Jane%20Doe"),
+  "multiple-dots": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "archive.tar.gz"),
+  "no-dot": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), "README"),
+  "dotfile": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["string"]), ".gitignore"),
   "protocol-assumed": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "example.com/path"),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "example.com/path"),
   "port-not-stripped": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "https://example.com:8080/x"),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "https://example.com:8080/x"),
   "substring-not-whole-word": (ctx) => {
     const strings = ctx.descriptors
       .map((d, i) => (d.role === "string" || d.role === "scalar" ? i : -1))
@@ -601,8 +675,8 @@ const TARGETED = {
       : ctx.withMany([[list, [NaN, 1, 2]], [target, NaN]]);
   },
   "zero-indexed-month": (ctx) =>
-    ctx.with(ctx.primary({}, ["date"]), DATE_BASELINE_MS),
-  "year-not-padded": (ctx) => ctx.with(ctx.primary({}, ["date"]), DATE_YEAR_999_MS),
+    ctx.with(ctx.primary({ construct: "" }, ["date"]), DATE_BASELINE_MS),
+  "year-not-padded": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["date"]), DATE_YEAR_999_MS),
   "birthday-boundary": (ctx) => {
     const dates = ctx.descriptors
       .map((d, i) => (d.role === "date" ? i : -1)).filter((i) => i >= 0);
@@ -618,35 +692,35 @@ const TARGETED = {
   "unsorted-input": (ctx) => ctx.with(ctx.roleIndex("array") ?? 0, [3, 1, 2]),
   "even-length": (ctx) => {
     const i = ctx.roleIndex("array") ?? 0;
-    const d = ctx.descriptors[i];
+    const d = ctx.descriptors[i as number];
     return ctx.with(i, d && d.elementKind === "string"
       ? ["a", "b", "c", "d"]
       : [1, 2, 3, 4]);
   },
   "surrogate-pair-split": (ctx) => {
-    const text = ctx.primary({}, ["string"]);
+    const text = ctx.primary({ construct: "" }, ["string"]);
     const limit = ctx.indexWhere((d, i) => i !== text && d.role === "number");
     return limit === null
       ? ctx.with(text, "ab😀cd")
       : ctx.withMany([[text, "ab😀cd"], [limit, 3]]);
   },
   "leading-hash-assumed": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "ff0000"),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "ff0000"),
   "shorthand-not-expanded": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "#fff"),
-  "negative-modulo": (ctx) => ctx.with(ctx.primary({}, ["number"]), -3),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "#fff"),
+  "negative-modulo": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["number"]), -3),
   "midnight-noon-zero-hour": (ctx) => {
-    const i = ctx.byName(/hour/) ?? ctx.primary({}, ["number"]);
+    const i = ctx.byName(/hour/) ?? ctx.primary({ construct: "" }, ["number"]);
     return ctx.with(i, 0);
   },
   "minutes-not-padded": (ctx) => {
     const minutes = ctx.byName(/minute/) ??
       ctx.indexWhere((d, i) => d.role === "number" && i !== (ctx.byName(/hour/) ?? -1));
-    return ctx.with(minutes ?? ctx.primary({}, ["number"]), 5);
+    return ctx.with(minutes ?? ctx.primary({ construct: "" }, ["number"]), 5);
   },
   "hours-wrap-at-24": (ctx) => {
-    const i = ctx.primary({}, ["number"]);
-    const d = ctx.descriptors[i];
+    const i = ctx.primary({ construct: "" }, ["number"]);
+    const d = ctx.descriptors[i as number];
     return ctx.with(i, d && /hour/.test(d.name) ? 25 : 90000);
   },
   "falsy-values-removed": (ctx) =>
@@ -654,7 +728,7 @@ const TARGETED = {
   "falsy-stored-value": (ctx) => {
     const store = ctx.roleIndex("object") ?? 0;
     const key = ctx.byName(/key/) ?? ctx.roleIndex("string");
-    const pairs = [[store, { a: 0 }]];
+    const pairs: Array<[number | null | undefined, unknown]> = [[store, { a: 0 }]];
     if (key !== null && key !== store) pairs.push([key, "a"]);
     return ctx.withMany(pairs);
   },
@@ -694,7 +768,7 @@ const TARGETED = {
     return ctx.withMany([[arrays[0], [1, 2, 3]], [arrays[1], [10]]]);
   },
   "page-off-by-one": (ctx) => {
-    const page = ctx.byName(/page/) ?? ctx.primary({}, ["number"]);
+    const page = ctx.byName(/page/) ?? ctx.primary({ construct: "" }, ["number"]);
     const perPage = ctx.byName(/per|limit|size/);
     return perPage === null || perPage === page
       ? ctx.with(page, 1)
@@ -704,12 +778,12 @@ const TARGETED = {
     const numbers = ctx.descriptors
       .map((d, i) => (d.role === "number" ? i : -1)).filter((i) => i >= 0);
     if (numbers.length >= 2) return ctx.withMany([[numbers[0], 3], [numbers[1], 3]]);
-    return ctx.with(numbers[0] ?? ctx.primary({}, ["number"]), 3);
+    return ctx.with(numbers[0] ?? ctx.primary({ construct: "" }, ["number"]), 3);
   },
   "only-first-space-replaced": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "one two three"),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "one two three"),
   "punctuation-not-removed": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "Hello, World!"),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "Hello, World!"),
   "case-sensitive-email": (ctx) => {
     const list = ctx.roleIndex("array");
     const mail = ctx.roleIndex("string") ?? ctx.roleIndex("scalar");
@@ -719,37 +793,39 @@ const TARGETED = {
         [mail, "person@example.com"],
       ]);
     }
-    return ctx.with(ctx.primary({}, ["string"]), "PERSON@EXAMPLE.COM");
+    return ctx.with(ctx.primary({ construct: "" }, ["string"]), "PERSON@EXAMPLE.COM");
   },
   "over-permissive-check": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "a@@example.com"),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "a@@example.com"),
   "rest-of-word-not-lowercased": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "hELLO wORLD"),
-  "negative-value": (ctx) => ctx.with(ctx.primary({}, ["number"]), -5),
-  "above-range-value": (ctx) => ctx.with(ctx.primary({}, ["number"]), 150),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "hELLO wORLD"),
+  "negative-value": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["number"]), -5),
+  "above-range-value": (ctx) => ctx.with(ctx.primary({ construct: "" }, ["number"]), 150),
   "small-and-negative-inputs": (ctx) =>
-    ctx.with(ctx.primary({}, ["number"]), 1),
+    ctx.with(ctx.primary({ construct: "" }, ["number"]), 1),
   "no-normalisation": (ctx) =>
-    ctx.with(ctx.primary({}, ["string"]), "Racecar"),
+    ctx.with(ctx.primary({ construct: "" }, ["string"]), "Racecar"),
 };
 
 // The input classes with a dedicated builder above, sorted. Every
 // literal input class in the extractor has one; the test suite checks
 // the two lists against each other, so a new extractor class without
 // a battery builder fails the build rather than slipping through.
-export function coveredInputClasses() {
+export function coveredInputClasses(): string[] {
   return Object.keys(TARGETED).sort();
 }
 
 // Fallback for any class without a fitting dedicated builder: read
 // the entry's own breaking-input description for the shape of value
 // it asks for and supply that shape for the primary parameter.
-function fallbackArgs(ctx, entry) {
+function fallbackArgs(ctx: BatteryContext, entry: Assumption): unknown[] {
   if (ctx.descriptors.length === 0) return [];
   const i = ctx.primary(entry, ["array", "string", "number", "object", "date"]);
-  const descriptor = ctx.descriptors[i];
+  // primary cannot return null here: the descriptors are non-empty
+  // (checked above), and its last resort is index 0.
+  const descriptor = ctx.descriptors[i as number];
   const text = entry.breakingInput.toLowerCase();
-  let value;
+  let value: unknown;
   if (/empty/.test(text)) value = standardValue("empty", descriptor);
   else if (/missing|absent|no .* on file/.test(text)) {
     value = descriptor.role === "object" ? {} : null;
@@ -786,7 +862,7 @@ function fallbackArgs(ctx, entry) {
 // Returns the battery object described at the top of this file. For a
 // function the extractor turns away, the battery is empty and carries
 // the extractor's plain-language reason — never a guessed list.
-export function generateBattery(source, options: any = {}) {
+export function generateBattery(source: string, options: GenerateOptions = {}): Battery {
   const cap = options.cap ?? BATTERY_CAP;
   if (!Number.isInteger(cap) || cap < 1) {
     throw new TypeError("cap must be a positive whole number");
@@ -817,7 +893,7 @@ export function generateBattery(source, options: any = {}) {
   const descriptors = describeParams(source);
   const ctx = makeContext(descriptors);
 
-  const targeted = [];
+  const targeted: BatteryCase[] = [];
   for (const entry of extraction.assumptions) {
     const builder = TARGETED[entry.inputClass];
     let args = builder ? builder(ctx, entry) : null;
@@ -842,7 +918,7 @@ export function generateBattery(source, options: any = {}) {
   const seenArgs = new Set(
     targeted.map((testCase) => argsToJson(testCase.args)),
   );
-  const custom = [];
+  const custom: BatteryCase[] = [];
   for (const input of customInputs) {
     const args = [...input];
     const signature = argsToJson(args);
@@ -859,7 +935,7 @@ export function generateBattery(source, options: any = {}) {
   // The standard battery, skipping any case whose args an earlier
   // case already supplies under a different id: the earlier case
   // already runs that exact call.
-  const standard = [];
+  const standard: BatteryCase[] = [];
   descriptors.forEach((descriptor, paramIndex) => {
     for (const kind of STANDARD_KINDS) {
       const value = standardValue(kind, descriptor);
@@ -911,7 +987,7 @@ export function generateBattery(source, options: any = {}) {
 
 // The battery's size, in words, so the cap and the count are visible
 // wherever a proof is presented.
-export function batteryLine(battery) {
+export function batteryLine(battery: Battery): string {
   if (!battery.testable) {
     return `Input battery: no inputs (${battery.rejectionReason})`;
   }
@@ -924,7 +1000,10 @@ export function batteryLine(battery) {
 // Generate the battery and execute every case through the sandbox
 // runner. The result is the runner's own result shape, ready for the
 // proof wall (src/wall/render.js) unchanged.
-export async function runBattery(source, options: any = {}) {
+export async function runBattery(
+  source: string,
+  options: GenerateOptions = {},
+): Promise<{ battery: Battery; result: FunctionResult }> {
   const battery = generateBattery(source, options);
   const result = await runCases(source, battery.cases, options.runner ?? {});
   return { battery, result };
