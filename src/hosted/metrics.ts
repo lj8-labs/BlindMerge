@@ -108,7 +108,7 @@ export function skipBucketFor(engineReason) {
 // flowing into the held record as-is — the same defensive posture
 // as the ineligible path above, so the counts-only guarantee does
 // not rest on the engine's vocabulary never changing.
-export const NOT_SCANNED_REASONS = Object.freeze(Object.values(NOT_SCANNED));
+export const NOT_SCANNED_REASONS: readonly string[] = Object.freeze(Object.values(NOT_SCANNED));
 export const NOT_SCANNED_FALLBACK = "other";
 
 export function notScannedBucketFor(engineReason) {
@@ -117,7 +117,7 @@ export function notScannedBucketFor(engineReason) {
 }
 
 function countBy(items, keyFor) {
-  const out = {};
+  const out: any = {};
   for (const item of items) {
     const key = keyFor(item);
     out[key] = (out[key] ?? 0) + 1;
@@ -137,7 +137,7 @@ export function scanCompleted(scan) {
 // durationMs (runner start to record written); when it is absent
 // or not a finite non-negative number, durationMs is null — a
 // missing duration is recorded as missing, never estimated.
-export function summariseScan(scan, timing = {}) {
+export function summariseScan(scan, timing: any = {}) {
   const durationMs =
     typeof timing.durationMs === "number" &&
     Number.isFinite(timing.durationMs) &&
@@ -215,7 +215,7 @@ function mergeCounts(target, source) {
 // counted as such, never silently included. `options.scansStarted`
 // is the dispatch-side count (countScanStarts); without it the
 // started count is null, not guessed from the records.
-export function aggregateMetrics(records, options = {}) {
+export function aggregateMetrics(records, options: any = {}) {
   const summaries = [];
   let recordsWithoutMetrics = 0;
   for (const record of records) {
@@ -230,9 +230,9 @@ export function aggregateMetrics(records, options = {}) {
     .map((m) => m.durationMs)
     .filter((d) => typeof d === "number");
 
-  const ineligibleByReason = {};
-  const notScannedByReason = {};
-  const filesSkippedByCategory = {};
+  const ineligibleByReason: any = {};
+  const notScannedByReason: any = {};
+  const filesSkippedByCategory: any = {};
   let discovered = 0;
   let skippedFunctions = 0;
   let guardSuggested = 0;
@@ -247,7 +247,7 @@ export function aggregateMetrics(records, options = {}) {
     skippedFunctions += m.functions.ineligible + m.functions.notScanned;
     guardSuggested += m.guards.suggested;
   }
-  const skippedByReason = {};
+  const skippedByReason: any = {};
   for (const bucket of Object.keys(ineligibleByReason)) {
     skippedByReason[bucket] = {
       count: ineligibleByReason[bucket],

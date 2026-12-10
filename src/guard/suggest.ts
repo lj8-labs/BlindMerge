@@ -737,7 +737,7 @@ function cantSuggest(functionName, reason) {
 // At most one suggestion is offered per broke assumption, however
 // many rows tested it. The result is deterministic: broke groups are
 // visited in the order their first row appears in the result.
-export function suggestForResult(source, result, options = {}) {
+export function suggestForResult(source, result, options: any = {}) {
   if (!result || typeof result !== "object" || !Array.isArray(result.rows)) {
     throw new TypeError("result must be a runner result");
   }
@@ -746,11 +746,11 @@ export function suggestForResult(source, result, options = {}) {
   if (!extraction.testable) return cantSuggest(extraction.functionName, extraction.rejectionReason);
 
   const ctx = makeContext(source);
-  const caseById = new Map();
+  const caseById = new Map<any, any>();
   if (options.battery && Array.isArray(options.battery.cases)) {
     for (const testCase of options.battery.cases) caseById.set(testCase.id, testCase);
   }
-  const entryById = new Map(extraction.assumptions.map((entry) => [entry.id, entry]));
+  const entryById = new Map<any, any>(extraction.assumptions.map((entry) => [entry.id, entry]));
 
   const groups = [];
   const groupByKey = new Map();
@@ -843,7 +843,7 @@ export function suggestForResult(source, result, options = {}) {
 }
 
 // Run the battery and suggest guards for its result.
-export async function suggestGuards(source, options = {}) {
+export async function suggestGuards(source, options: any = {}) {
   const { battery, result } = await runBattery(source, options);
   return suggestForResult(source, result, {
     battery,
@@ -988,7 +988,7 @@ function groupStatus(result, assumptionId) {
 //           caller already has it; without it, the original source
 //           is run against the cases first
 //   runner  sandbox limits passed through to every run
-export async function verifyGuards(source, suggestions, cases, options = {}) {
+export async function verifyGuards(source, suggestions, cases, options: any = {}) {
   if (!Array.isArray(cases)) throw new TypeError("cases must be a list");
   const signature = () => JSON.stringify(
     cases.map((testCase) => [testCase.id ?? null, argsToJson(testCase.args || [])]),
@@ -1053,7 +1053,7 @@ export async function verifyGuards(source, suggestions, cases, options = {}) {
 // combined copy run as supplementary data). Returns every stage,
 // so a caller can render the wall from the original result and the
 // verdicts from the verification without re-deriving anything.
-export async function runWithGuards(source, options = {}) {
+export async function runWithGuards(source, options: any = {}) {
   const { battery, result } = await runBattery(source, options);
   const suggestionResult = suggestForResult(source, result, {
     battery,

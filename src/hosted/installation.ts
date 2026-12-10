@@ -90,7 +90,7 @@ async function getJson(fetchImpl, token, url) {
 // installation must never be reused here, so when an explicit
 // token seam is used the caller is responsible for its scope
 // (the hosted entry points only pass seams through in tests).
-export async function installationToken(installationId, options = {}) {
+export async function installationToken(installationId, options: any = {}) {
   if (typeof options.token === "string" && options.token) {
     return { token: options.token };
   }
@@ -115,7 +115,7 @@ export async function installationToken(installationId, options = {}) {
 // not in this list, this connection may not touch it.
 // Returns { ok: true, installationId, repos } where repos are
 // { fullName, private, defaultBranch }, or { ok: false, reason }.
-export async function listInstallationRepos(installationId, options = {}) {
+export async function listInstallationRepos(installationId, options: any = {}) {
   const id = parseInstallationId(installationId);
   if (!id) return { ok: false, reason: NO_INSTALLATION_REASON };
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
@@ -155,7 +155,7 @@ export async function listInstallationRepos(installationId, options = {}) {
 // listed entry, or { installed: false, reason } in plain
 // language. This is the one check every visitor-facing connect
 // and scan goes through.
-export async function verifyInstalledRepo(repo, installationId, options = {}) {
+export async function verifyInstalledRepo(repo, installationId, options: any = {}) {
   const listed = await listInstallationRepos(installationId, options);
   if (!listed.ok) return { installed: false, reason: listed.reason };
   const entry = listed.repos.find((r) => r.fullName === repo);

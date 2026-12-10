@@ -98,7 +98,7 @@ export function artefactNameFor(scanId) {
 // caller supplies one, so the time to this completed scan is
 // arithmetic on the record itself. The metrics ride inside the
 // record the artefact store already holds — no second store.
-export function resultsRecord(scan, completedAt, options = {}) {
+export function resultsRecord(scan, completedAt, options: any = {}) {
   const startedAt = options.startedAt ?? null;
   let durationMs = options.durationMs ?? null;
   if (durationMs === null && startedAt) {
@@ -142,7 +142,7 @@ export function resultsRecord(scan, completedAt, options = {}) {
 // which both live in SERVICE_REPO) resolve through
 // resolveServiceToken, which always mints for the service
 // installation (the env default) and never for a visitor's.
-async function resolveHostedToken(options = {}) {
+async function resolveHostedToken(options: any = {}) {
   if (typeof options.token === "string" && options.token) {
     return { token: options.token };
   }
@@ -169,7 +169,7 @@ async function resolveHostedToken(options = {}) {
 // resolveHostedToken; an installationId in options is ignored
 // here on purpose, so a visitor's installation can never be
 // used against the service repo by accident.
-async function resolveServiceToken(options = {}) {
+async function resolveServiceToken(options: any = {}) {
   const { installationId, ...rest } = options;
   return resolveHostedToken(rest);
 }
@@ -198,7 +198,7 @@ export function hostedErrorReason(err) {
 // never understate them. Returns null when the app identity is
 // not configured — an uncountable started count is reported as
 // null, never estimated from completed records.
-export async function countScanStarts(options = {}) {
+export async function countScanStarts(options: any = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const { token } = await resolveServiceToken(options);
   if (!token) return null;
@@ -242,7 +242,7 @@ async function getJson(fetchImpl, token, url) {
 //   hostedConnect(), the original path: our own repo under
 //   the service installation, unchanged, and the regression
 //   case for the visitor path.
-export async function hostedConnect(request = {}, options = {}) {
+export async function hostedConnect(request: any = {}, options: any = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const installationId = parseInstallationId(request.installationId);
   if (request.installationId !== undefined && request.installationId !== null && !installationId) {
@@ -277,7 +277,7 @@ export async function hostedConnect(request = {}, options = {}) {
 // plain language before any dispatch. No caller identity is
 // accepted or required: there is no signup to check
 // against.
-export async function startHostedScan(request = {}, options = {}) {
+export async function startHostedScan(request: any = {}, options: any = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const repo = request.repo ?? DEMONSTRATION_REPO;
 
@@ -351,7 +351,7 @@ export async function startHostedScan(request = {}, options = {}) {
       installedRepos: installedNames,
     });
     if (!connection.connected) {
-      return { started: false, reason: connection.reason };
+      return { started: false, reason: (connection as any).reason };
     }
     sha = connection.headSha;
   }
@@ -408,7 +408,7 @@ export async function startHostedScan(request = {}, options = {}) {
 
 // Find the artefact holding one scan's results, by its derived
 // name, in this repo's Actions artefact store.
-export async function findScanArtefact(scanId, options = {}) {
+export async function findScanArtefact(scanId, options: any = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const { token } = await resolveServiceToken(options);
   if (!token) return null;
@@ -435,7 +435,7 @@ export async function findScanArtefact(scanId, options = {}) {
 // that the record inside names the same repo and commit, so a
 // wall is only ever shown for the scan it belongs to.
 // Returns { found: true, record } or { found: false, reason }.
-export async function readHeldScan(repo, sha, options = {}) {
+export async function readHeldScan(repo, sha, options: any = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   // Held walls live in the service repo's artefact store, so
   // they are always read under the service installation: a
@@ -508,7 +508,7 @@ export async function readHeldScan(repo, sha, options = {}) {
 // reason } in plain language when none is, when the repo is not
 // on this connection, or when its HEAD cannot be read. Nothing
 // is dispatched and nothing is scanned by this lookup.
-export async function heldWallForRepo(request = {}, options = {}) {
+export async function heldWallForRepo(request: any = {}, options: any = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const repo = request.repo;
   if (typeof repo !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
@@ -554,7 +554,7 @@ export async function heldWallForRepo(request = {}, options = {}) {
     installedRepos: installedNames,
   });
   if (!connection.connected) {
-    return { found: false, repo, reason: connection.reason };
+    return { found: false, repo, reason: (connection as any).reason };
   }
   const sha = connection.headSha;
   // Held walls are read under the service installation, never
@@ -578,7 +578,7 @@ export async function heldWallForRepo(request = {}, options = {}) {
 
 // Scan status for the waiting page: a scan is complete exactly
 // when its held wall exists — the artefact is the record.
-export async function hostedScanStatus(repo, sha, options = {}) {
+export async function hostedScanStatus(repo, sha, options: any = {}) {
   const held = await readHeldScan(repo, sha, options);
   if (held.found) return { state: "complete", record: held.record };
   return { state: "queued", scanId: held.scanId ?? scanIdFor(repo, sha), reason: held.reason };

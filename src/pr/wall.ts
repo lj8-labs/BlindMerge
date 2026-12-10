@@ -71,7 +71,7 @@ function wallNotScannedReason(entry) {
   return NOT_SCANNED.bound;
 }
 
-export function prCheckWallScan(result, { repo, sha, filesWalked = 0 } = {}) {
+export function prCheckWallScan(result, { repo, sha, filesWalked = 0 }: any = {}) {
   const scanned = (result.checked ?? []).map((fn) => {
     const guardByCase = new Map();
     for (const detail of fn.broke ?? []) {
@@ -157,7 +157,7 @@ export function prCheckWallScan(result, { repo, sha, filesWalked = 0 } = {}) {
 // names the repo and commit it was asked for before showing it;
 // this record names the PR's repo and head commit, so the wall
 // opens at /scan?repo=...&sha=<head> exactly like a scan's.
-export function prCheckResultsRecord(result, context, completedAt, options = {}) {
+export function prCheckResultsRecord(result, context, completedAt, options: any = {}) {
   const scan = prCheckWallScan(result, context);
   const record = resultsRecord(scan, completedAt, options);
   return { ...record, kind: "pr-check", prNumber: context.prNumber };

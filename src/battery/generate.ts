@@ -228,7 +228,7 @@ const LEAF_NUMERIC = /(id|age|count|price|amount|year|qty|quantity|score|total|i
 
 function objectBaseline(source, param) {
   const p = escapeRegExp(param);
-  const out = {};
+  const out: any = {};
   const setDeep = (props, leaf) => {
     let node = out;
     for (let k = 0; k < props.length - 1; k += 1) {
@@ -328,7 +328,7 @@ function describeParams(source) {
 const SKIP = Symbol("probe-not-meaningful");
 
 function hugeObject() {
-  const out = {};
+  const out: any = {};
   for (let k = 0; k < 256; k += 1) out[`k${k}`] = k;
   return out;
 }
@@ -337,7 +337,7 @@ function unicodeVersionOf(value) {
   if (typeof value === "string") return UNICODE_TEXT;
   if (Array.isArray(value)) return value.map(unicodeVersionOf);
   if (value !== null && typeof value === "object") {
-    const out = {};
+    const out: any = {};
     let changed = false;
     for (const key of Object.keys(value)) {
       const next = unicodeVersionOf(value[key]);
@@ -786,7 +786,7 @@ function fallbackArgs(ctx, entry) {
 // Returns the battery object described at the top of this file. For a
 // function the extractor turns away, the battery is empty and carries
 // the extractor's plain-language reason — never a guessed list.
-export function generateBattery(source, options = {}) {
+export function generateBattery(source, options: any = {}) {
   const cap = options.cap ?? BATTERY_CAP;
   if (!Number.isInteger(cap) || cap < 1) {
     throw new TypeError("cap must be a positive whole number");
@@ -924,7 +924,7 @@ export function batteryLine(battery) {
 // Generate the battery and execute every case through the sandbox
 // runner. The result is the runner's own result shape, ready for the
 // proof wall (src/wall/render.js) unchanged.
-export async function runBattery(source, options = {}) {
+export async function runBattery(source, options: any = {}) {
   const battery = generateBattery(source, options);
   const result = await runCases(source, battery.cases, options.runner ?? {});
   return { battery, result };

@@ -75,7 +75,7 @@ function runInWorker({ source, kind, name, args, timeoutMs, memoryLimitMb }) {
     }, timeoutMs + 250);
 
     worker.once("message", (message) => finish({ kind: "message", message }));
-    worker.once("error", (err) => {
+    worker.once("error", (err: any) => {
       const text = err && err.message ? String(err.message) : String(err);
       finish({
         kind: /memory|heap|allocation/i.test(text) ? "limit-exceeded" : "worker-error",
@@ -130,7 +130,7 @@ function rowFromOutcome(testCase, functionName, outcome) {
 // Run one call. Never throws for a misbehaving function: every failure
 // mode lands in the returned row. Throws only for a malformed request
 // (no source, args not a list) — a caller bug, not a function result.
-export async function runSingle(source, args, options = {}) {
+export async function runSingle(source, args, options: any = {}) {
   if (!Array.isArray(args)) throw new TypeError("args must be a list of arguments");
   const limits = { ...DEFAULT_LIMITS, ...options };
   const screen = checkPurity(source);
@@ -157,7 +157,7 @@ export async function runSingle(source, args, options = {}) {
 }
 
 // Run a whole set of cases against one function, in the order given.
-export async function runCases(source, cases, options = {}) {
+export async function runCases(source, cases, options: any = {}) {
   if (!Array.isArray(cases)) throw new TypeError("cases must be a list");
   const limits = { ...DEFAULT_LIMITS, ...options };
   const screen = checkPurity(source);

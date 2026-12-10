@@ -172,7 +172,7 @@ function boundsSection(result) {
 //              that the check run could not be posted)
 // The body always carries COMMENT_MARKER so the integration can
 // find its one comment again and update it in place.
-export function renderPrComment(result, options = {}) {
+export function renderPrComment(result, options: any = {}) {
   const headSha = options.headSha ?? "unknown";
   const wallRef = options.wallRef ??
     "the full per-input results are in the BlindMerge check run's detail on this PR's Checks tab, " +
@@ -247,7 +247,7 @@ export function renderPrComment(result, options = {}) {
 // the same budget by the same ladder idea: detail rows are dropped
 // from the end, in order, never the aggregate or the broke list's
 // existence.
-export function buildCheckOutput(result, options = {}) {
+export function buildCheckOutput(result, options: any = {}) {
   const title = checkTitle(result);
   const summary = result.couldNotRun
     ? result.outcomeReason

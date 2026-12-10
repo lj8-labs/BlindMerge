@@ -692,7 +692,7 @@ export async function baselineCallDetail(executionSource, battery, runner, suppo
 // Returns { scanned: entry } in the shape scanTree's scanned list
 // carries, or { notScanned: entry } with one of the S4 reasons —
 // the same accounting a whole scan records for the function.
-export async function scanFunction(fn, context, options = {}) {
+export async function scanFunction(fn, context, options: any = {}) {
   const batteryCap = options.batteryCap ?? BATTERY_CAP;
   const customInputs = options.customInputs ?? [];
   const notScannedEntry = (reason, detail) => ({
@@ -847,7 +847,7 @@ export async function scanFunction(fn, context, options = {}) {
 //   runner        — { timeoutMs, memoryLimitMb } for the sandbox
 //   now           — clock for the time bound only; injectable so
 //                   the bound can be exercised deterministically
-export async function scanTree(files, options = {}) {
+export async function scanTree(files, options: any = {}) {
   const maxFiles = Math.min(options.maxFiles ?? SCAN_LIMITS.maxFiles, SCAN_LIMITS.maxFiles);
   const maxFunctions = Math.min(options.maxFunctions ?? SCAN_LIMITS.maxFunctions, SCAN_LIMITS.maxFunctions);
   const timeLimitMs = options.timeLimitMs ?? SCAN_LIMITS.timeLimitMs;
@@ -970,7 +970,7 @@ export async function scanTree(files, options = {}) {
 // plain language when nothing is connected, and passes a read
 // failure through the same way — a scan that could not read the
 // repo is not a scan result.
-export async function scanConnectedRepo(options = {}) {
+export async function scanConnectedRepo(options: any = {}) {
   const connection = getConnection();
   if (!connection) {
     return { ok: false, reason: "Not connected: connect a repo before scanning it." };
@@ -985,6 +985,6 @@ export async function scanConnectedRepo(options = {}) {
 // corpus used as one under §2 C6). Repo and SHA labelling are the
 // caller's to supply in options; a local tree has no recorded SHA
 // of its own.
-export async function scanLocalTree(rootDir, options = {}) {
+export async function scanLocalTree(rootDir, options: any = {}) {
   return scanTree(readLocalTree(rootDir), options);
 }

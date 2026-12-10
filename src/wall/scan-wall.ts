@@ -134,7 +134,7 @@ function entryMatches(entry, filter, query) {
 // a row carrying a guard or a why-it-matters sentence gets those
 // blocks inside the same tile (§6.4). In pending mode the tile is
 // the neutral shell the live page flips from (§4.1 phase 3).
-export function renderScanTile(row, options = {}) {
+export function renderScanTile(row, options: any = {}) {
   if (options.pending) {
     return (
       `<article class="tile pending">` +
@@ -157,7 +157,7 @@ export function renderScanTile(row, options = {}) {
   return tile;
 }
 
-export function renderScanTiles(fn, options = {}) {
+export function renderScanTiles(fn, options: any = {}) {
   return fn.rows.map((row) => renderScanTile(row, options)).join("");
 }
 
@@ -197,7 +197,7 @@ export function renderFunctionActions(fn) {
 // mode everything starts expanded so the flips are visible as
 // they land, and the actions are held back — there is no finished
 // result to act on yet.
-export function renderScanFunction(fn, options = {}) {
+export function renderScanFunction(fn, options: any = {}) {
   const status = fn.summary.assumptionsBroke > 0 ? "broke" : "held";
   const open = options.pending || status === "broke" ? " open" : "";
   const key = escapeHtml(`${fn.file}::${fn.name}::${fn.line}`);
@@ -320,7 +320,7 @@ export function renderFilterChips(scan, active = "all") {
 // "not-tested"), query (function name / file path search),
 // sort ("failures" | "file"), pending (render tiles as neutral
 // shells for the live page to flip).
-export function renderScanWall(scan, options = {}) {
+export function renderScanWall(scan, options: any = {}) {
   const summary = renderScanSummary(scan);
   if (scan.state === "failed") return summary;
 

@@ -50,7 +50,7 @@ function headers(token) {
   };
 }
 
-async function request(fetchImpl, token, method, path, body) {
+async function request(fetchImpl, token, method, path, body?: any) {
   let response;
   try {
     response = await fetchImpl(`${API_BASE}${path}`, {
@@ -109,7 +109,7 @@ function context(options) {
 
 // Read the PR: head and base SHAs are what a check run is recorded
 // against (P1) and what the two trees are read at.
-export async function getPullRequest(prNumber, options = {}) {
+export async function getPullRequest(prNumber, options: any = {}) {
   const { repo, token, fetchImpl } = context(options);
   const pr = await request(fetchImpl, token, "GET", `/repos/${repo}/pulls/${prNumber}`);
   return {
@@ -126,7 +126,7 @@ export async function getPullRequest(prNumber, options = {}) {
 
 // The PR's changed-file list, in the shape findChangedFunctions
 // consumes. Pages are followed until a short page arrives.
-export async function listPullRequestFiles(prNumber, options = {}) {
+export async function listPullRequestFiles(prNumber, options: any = {}) {
   const { repo, token, fetchImpl } = context(options);
   const files = [];
   for (let page = 1; page <= 10; page += 1) {
@@ -149,7 +149,7 @@ export async function listPullRequestFiles(prNumber, options = {}) {
 // blobs are listed by the tree call but their contents are never
 // fetched — no function can live in them in v1 (§1.1). A truncated
 // tree is an error, never a partial read presented as whole.
-export async function readJsTreeAtSha(sha, options = {}) {
+export async function readJsTreeAtSha(sha, options: any = {}) {
   const { repo, token, fetchImpl } = context(options);
   const tree = await request(fetchImpl, token, "GET",
     `/repos/${repo}/git/trees/${sha}?recursive=1`);
@@ -175,7 +175,7 @@ export async function readJsTreeAtSha(sha, options = {}) {
 // second call (the spike's C6 shape: one run, created in progress
 // and then completed with its output — never left incomplete, C8).
 // Returns the check run's id and URL.
-export async function postCheckRun({ headSha, conclusion, output, detailsUrl }, options = {}) {
+export async function postCheckRun({ headSha, conclusion, output, detailsUrl }, options: any = {}) {
   const { repo, token, fetchImpl } = context(options);
   const created = await request(fetchImpl, token, "POST", `/repos/${repo}/check-runs`, {
     name: CHECK_NAME,
@@ -219,7 +219,7 @@ export async function postCheckRun({ headSha, conclusion, output, detailsUrl }, 
 
 // Find the integration's one existing summary comment on a PR, by
 // its marker. Returns { id } or null.
-export async function findSummaryComment(prNumber, options = {}) {
+export async function findSummaryComment(prNumber, options: any = {}) {
   const { repo, token, fetchImpl } = context(options);
   for (let page = 1; page <= 10; page += 1) {
     const batch = await request(fetchImpl, token, "GET",
@@ -236,7 +236,7 @@ export async function findSummaryComment(prNumber, options = {}) {
 
 // Post the summary comment, or update the existing one in place
 // (P12: exactly one BlindMerge comment per PR, however many pushes).
-export async function postOrUpdateSummaryComment(prNumber, body, options = {}) {
+export async function postOrUpdateSummaryComment(prNumber, body, options: any = {}) {
   const { repo, token, fetchImpl } = context(options);
   const existing = await findSummaryComment(prNumber, options);
   if (existing) {

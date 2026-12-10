@@ -36,7 +36,7 @@ export function encodeValue(value) {
   if (typeof value === "function") return { [TAG]: "function" };
   if (Array.isArray(value)) return value.map(encodeValue);
   if (value !== null && typeof value === "object") {
-    const out = {};
+    const out: any = {};
     for (const key of Object.keys(value)) setOwn(out, key, encodeValue(value[key]));
     return out;
   }
@@ -64,7 +64,7 @@ export function decodeValue(value) {
         default: break;
       }
     }
-    const out = {};
+    const out: any = {};
     for (const key of Object.keys(value)) setOwn(out, key, decodeValue(value[key]));
     return out;
   }

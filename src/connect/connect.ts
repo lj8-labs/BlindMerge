@@ -82,7 +82,7 @@ async function getJson(fetchImpl, token, url, step) {
 // BlindMerge app installation can see). Production callers pass
 // one of those two, or leave both unset and only
 // DEMONSTRATION_REPO is accepted.
-export async function connectRepo(repo, options = {}) {
+export async function connectRepo(repo, options: any = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const token = options.token ?? process.env.BLINDMERGE_GITHUB_TOKEN ?? null;
 
@@ -174,7 +174,7 @@ export function disconnect() {
 // (GET only), as [{ path, source }] for discovery. Refuses, in plain
 // language, when nothing is connected (C5). Bounded by the same
 // 1,000-file walk bound discovery applies.
-export async function readConnectedTree(options = {}) {
+export async function readConnectedTree(options: any = {}) {
   if (!current) {
     return { ok: false, reason: "Not connected: connect a repo before scanning it." };
   }

@@ -64,7 +64,7 @@ function apiOptionsFrom(options) {
 // wall). The comment's Full results line then links to that
 // wall; without one, the line keeps its current wording, pointing
 // at the check run's detail or at the run's own record.
-export async function postPrCheckResult(pr, result, options = {}) {
+export async function postPrCheckResult(pr, result, options: any = {}) {
   const github = {
     postCheckRun: options.api?.postCheckRun ?? postCheckRun,
     postOrUpdateSummaryComment:
@@ -124,7 +124,7 @@ export async function postPrCheckResult(pr, result, options = {}) {
   return { checkRun, checkError, comment, commentError };
 }
 
-export async function runPrCheck(prNumber, options = {}) {
+export async function runPrCheck(prNumber, options: any = {}) {
   const github = {
     getPullRequest: options.api?.getPullRequest ?? getPullRequest,
     listPullRequestFiles: options.api?.listPullRequestFiles ?? listPullRequestFiles,

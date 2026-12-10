@@ -1129,7 +1129,7 @@ function classifyFunction(source, view, candidate, bindings) {
 // `source`: the function's own source in extractor form (see
 // extractorSourceFor), which is what the scan runs. Callers
 // that do not ask for it get the shape above, unchanged.
-export function discoverInSource(path, source, options = {}) {
+export function discoverInSource(path, source, options: any = {}) {
   const view = buildCodeView(source);
   const depths = braceDepths(view);
   const candidates = collectCandidates(source, view, depths);
@@ -1222,14 +1222,14 @@ export function discoverInSource(path, source, options = {}) {
 //   eligible / ineligible — the split of `functions`
 //   anonymousCallbacks — per-file counts, summed
 //   reconciliation — the §3.3 identities, checked, not assumed
-export function discoverInTree(files, options = {}) {
+export function discoverInTree(files, options: any = {}) {
   const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const walked = sorted.slice(0, MAX_FILES_WALKED);
   const filesNotWalked = sorted.length - walked.length;
 
   const functions = [];
   const filesSkipped = [];
-  const anonymousByFile = {};
+  const anonymousByFile: Record<string, number> = {};
   let filesScanned = 0;
 
   for (const file of walked) {
@@ -1248,12 +1248,12 @@ export function discoverInTree(files, options = {}) {
   const ineligible = functions.filter((f) => !f.eligible);
   const anonymousCallbacks = Object.values(anonymousByFile).reduce((a, b) => a + b, 0);
 
-  const skippedByCategory = {};
+  const skippedByCategory: any = {};
   for (const skipped of filesSkipped) {
     skippedByCategory[skipped.category] = (skippedByCategory[skipped.category] ?? 0) + 1;
   }
 
-  const reconciliation = {
+  const reconciliation: any = {
     filesReconcile: walked.length === filesScanned + filesSkipped.length,
     functionsReconcile: functions.length === eligible.length + ineligible.length,
     everyIneligibleHasReason: ineligible.every((f) => typeof f.reason === "string" && f.reason.length > 0),

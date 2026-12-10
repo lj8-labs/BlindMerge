@@ -139,7 +139,7 @@ export function createAppJwt(appId, privateKey, nowSeconds = Math.floor(Date.now
 // to another identity. A failed exchange or an unusable key
 // throws an error whose message carries no key material and no
 // JWT, so it is safe to surface the message's status only.
-export async function mintInstallationToken(options = {}) {
+export async function mintInstallationToken(options: any = {}) {
   const env = options.env ?? process.env;
   const fromEnv = appConfig(env);
   const appId = options.appId ?? fromEnv.appId;

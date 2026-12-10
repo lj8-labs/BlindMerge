@@ -98,7 +98,7 @@ function byFileThenLine(a, b) {
 // Each checked entry: { name, file, line, summary, summaryLine,
 // assumptions: [{ id, assumption, held }], broke: [{ assumptionId,
 // assumption, input, output, outcome, guard|null }], rows }.
-export async function checkChangedFunctions({ changed, notChanged = [], headFiles = [] }, options = {}) {
+export async function checkChangedFunctions({ changed, notChanged = [], headFiles = [] }, options: any = {}) {
   const maxFunctions = Math.min(
     options.maxFunctions ?? PR_LIMITS.maxChangedFunctions, PR_LIMITS.maxChangedFunctions);
   const batteryCap = options.batteryCap ?? BATTERY_CAP;

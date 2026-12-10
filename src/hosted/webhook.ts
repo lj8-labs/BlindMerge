@@ -122,7 +122,7 @@ async function resolveDispatchToken(options) {
 // unparsed body. Returns { status, body }: the status the
 // endpoint answers with and the JSON body it answers with.
 // Rejection happens before parsing and before any token exists.
-export async function handleWebhook(input = {}) {
+export async function handleWebhook(input: any = {}) {
   const env = input.env ?? process.env;
   const secret = env[ENV_WEBHOOK_SECRET];
   if (typeof secret !== "string" || !secret) {

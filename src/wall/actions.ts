@@ -123,7 +123,7 @@ export function applyFunctionResult(scan, entry) {
 // file bound). Options: batteryCap and runner override the scan's
 // recorded bounds; by default a re-test runs under exactly the
 // bounds the scan recorded, so its battery is the scan's battery.
-export function createWallActions(files, scan, options = {}) {
+export function createWallActions(files, scan, options: any = {}) {
   const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const maxFiles = Math.min(
     options.maxFiles ?? scan.bounds?.maxFiles ?? SCAN_LIMITS.maxFiles,
