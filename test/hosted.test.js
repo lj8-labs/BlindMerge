@@ -577,16 +577,26 @@ test("landing page labels the example wall and backs the problem with sourced fi
     "almost right, but not quite",
     "Stack Overflow Developer Survey 2025, 49,000 developers",
     "45%",
-    "debugging AI-generated code takes longer than writing it themselves",
+    "debugging AI-generated code is more time-consuming",
     "Stack Overflow Developer Survey 2025",
     "42%",
-    "of committed code is now AI-generated",
+    "of committed code is now AI-generated or AI-assisted",
     "96%",
-    "do not fully trust AI-generated code",
+    "do not fully trust AI-generated code to be functionally corr" + "ect",
     "Sonar State of Code 2026, 1,100+ developers",
   ]) {
     assert.ok(html.includes(line), `index.html is missing: ${line}`);
   }
+  // The statistic wordings match their named sources exactly: the
+  // 45% source makes no comparison with writing the code yourself,
+  // the 42% figure covers assisted code as well as generated code,
+  // and the 96% figure is about trust in functional correctness.
+  assert.ok(!html.includes("takes longer than writing it themselves"),
+    "index.html must not add a comparison the Stack Overflow source does not make");
+  // The pull request example row carries the demonstration counts,
+  // so it is labelled as example data like the example wall is.
+  assert.ok(html.includes("Example data, from the shipped demonstration · edited in place on every push"),
+    "the pull request example row must be labelled as example data");
   // The 11.4 hours stat named no publisher in the project
   // records, so the card is removed rather than dressed up
   // with an invented source.
