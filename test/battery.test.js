@@ -421,6 +421,56 @@ test("elements the body reads no property from keep the fixed shapes", () => {
   assert.equal(probes["missing-field"], undefined);
 });
 
+test("inherited Object.prototype members read on elements are not shaped as fields", async () => {
+  // Regression, from the PR #74 review: toString, valueOf and
+  // hasOwnProperty are members every object inherits, not data
+  // fields. Shaping an element with an own property of one of
+  // those names shadows the inherited member with a string, so the
+  // body's own call throws on an input the battery invented: the
+  // baseline, huge, out-of-order and boundary rows all recorded
+  // broke for a clean function, and through the scan path the
+  // function was not scanned at all. A body that reads only
+  // inherited members on its elements must get the fixed { id: n }
+  // shapes, exactly as before element shaping.
+  const byToString = "function stringifyElements(items) { return items.map((x) => x.toString()); }";
+  const battery = generateBattery(byToString);
+  assert.deepEqual(battery.baselineArgs, [[{ id: 1 }, { id: 2 }]]);
+  const probes = Object.fromEntries(
+    battery.cases
+      .filter((c) => c.kind === "standard" && c.param === "items")
+      .map((c) => [c.probe, c.args[0]]),
+  );
+  assert.deepEqual(probes["out-of-order"], [{ id: 3 }, { id: 1 }, { id: 2 }]);
+  assert.deepEqual(probes["boundary"], [{ id: 1 }]);
+  assert.equal(probes["negative"], undefined);
+  assert.equal(probes["missing-field"], undefined);
+
+  const { result } = await runBattery(byToString);
+  const broke = result.rows.filter((r) => r.status === "broke");
+  assert.deepEqual(
+    broke.map((r) => r.caseId),
+    ["stringifyElements:standard:items:null"],
+  );
+
+  // The same mechanism covers the other inherited members.
+  const byValueOf = generateBattery(
+    "function totalValues(items) { return items.reduce((sum, x) => sum + x.valueOf(), 0); }",
+  );
+  assert.deepEqual(byValueOf.baselineArgs, [[{ id: 1 }, { id: 2 }]]);
+  const byHasOwnProperty = generateBattery(
+    "function countPriced(items) { return items.filter((x) => x.hasOwnProperty('price')).length; }",
+  );
+  assert.deepEqual(byHasOwnProperty.baselineArgs, [[{ id: 1 }, { id: 2 }]]);
+
+  // A body that reads a real field alongside an inherited member
+  // shapes from the real field only, and the member call still
+  // lands on the prototype.
+  const mixed = generateBattery(
+    "function labelPrices(items) { return items.map((x) => x.price + x.toString()); }",
+  );
+  assert.deepEqual(mixed.baselineArgs, [[{ price: 1 }, { price: 1 }]]);
+});
+
 test("the gate zero fixture's probes return real totals instead of NaN", async () => {
   const { battery, result } = await runBattery(GATE_ZERO_UNGUARDED, {
     customInputs: [generateBattery(GATE_ZERO_UNGUARDED).baselineArgs],

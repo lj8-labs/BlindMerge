@@ -223,6 +223,20 @@ const KNOWN_METHODS = new Set([
   "keys", "values", "entries",
 ]);
 
+// The members every object inherits from Object.prototype. A body
+// that reads one of these on an element is calling the inherited
+// member, not reading a data field: shaping the element baseline
+// with an own property of this name would shadow the member with a
+// plain value (a string in place of toString, say), and the body's
+// own call would then throw on an input the battery invented. These
+// names never become element property paths, so a body that reads
+// only such members keeps the fixed { id: n } element shapes, and a
+// body that also reads real fields shapes from those fields only.
+const INHERITED_MEMBERS = new Set([
+  "toString", "toLocaleString", "valueOf", "hasOwnProperty",
+  "isPrototypeOf", "propertyIsEnumerable",
+]);
+
 function callsMethod(source: string, param: string, methods: string[]): boolean {
   const p = escapeRegExp(param);
   return methods.some((method) =>
@@ -348,7 +362,9 @@ function elementPropertyPaths(source: string, param: string): string[][] {
   const paths: string[][] = [];
   const seen = new Set<string>();
   const addPath = (props: string[]): void => {
-    const filtered = props.filter((prop) => !KNOWN_METHODS.has(prop));
+    const filtered = props.filter(
+      (prop) => !KNOWN_METHODS.has(prop) && !INHERITED_MEMBERS.has(prop),
+    );
     if (filtered.length === 0) return;
     const key = filtered.join(".");
     if (seen.has(key)) return;
