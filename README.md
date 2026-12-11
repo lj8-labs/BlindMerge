@@ -38,7 +38,7 @@ cd BlindMerge
 node --version   # should print v18 or newer
 ```
 
-That is the whole setup for running the engine and the tests locally. The repo is currently private, so cloning asks you to sign in as a member of the lj8-labs organisation.
+That is the whole setup for running the engine and the tests locally.
 
 ## Running a scan locally
 
