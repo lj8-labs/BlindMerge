@@ -38,13 +38,16 @@
 // between its tokens. The screen therefore never matches against the
 // raw source: every check below runs against a comment-normalised view
 // produced by stripComments, in which each comment is replaced by a
-// single space. The normalisation is string-aware — it tracks string
-// literals (single, double and template, including template
-// interpolations) and regex literals, so comment-like text inside a
-// string is left exactly as written and can neither start a comment
-// that swallows the code after it nor be mangled into a new construct.
-// Only the screening view is normalised; a function that passes is
-// executed from its original source, untouched.
+// single space. The normalisation is parse-aware: it comes from the
+// shared tree-sitter front end (src/parser/parse.js), so comment-like
+// text inside a string, template or regex literal is part of that
+// literal, never a comment, and is left exactly as written; it can
+// neither start a comment that swallows the code after it nor be
+// mangled into a new construct. Only the screening view is
+// normalised; a function that passes is executed from its original
+// source, untouched.
+
+import { stripComments } from "../parser/parse.js";
 
 // The shapes the screen reads and returns. A source the runner accepts
 // has one of three shapes; the screen's answer is a discriminated
@@ -64,9 +67,6 @@ export type SourceAnalysis =
 export type PurityResult =
   | { ok: true; name: string; kind: SourceKind; code?: undefined; reason?: undefined }
   | { ok: false; code: string; reason: string; name?: undefined; kind?: undefined };
-
-type BraceKind = "block" | "object" | "interp";
-type ParenKind = "control" | "group";
 
 // Pure Math members and constants: the only forms in which Math may
 // appear. The pure forms are a pure member reached by dot or by a
@@ -102,293 +102,17 @@ function withoutPureMathDestructuring(source: string): string {
   return source.replace(PURE_MATH_DESTRUCTURING, "0");
 }
 
-// The comment-normalised view of a source: every comment replaced by a
-// single space (a line comment keeps its ending terminator), everything
-// else copied exactly as written. The scanner is a small state machine
-// over the lexical forms that can contain comment-like text: string
-// literals are copied verbatim (escapes honoured), a template literal's
-// interpolations are scanned as code (a comment in one is a real
-// comment), and a regex literal is copied verbatim (a slash inside a
-// character class does not end it).
-//
-// A line comment ends at every JavaScript line terminator — \n, \r,
-// U+2028 and U+2029 — exactly where the real lexer ends it. Ending one
-// later would remove the code between the real terminator and the next
-// \n from the view, so the scanner ends line mode on all four.
-//
-// The invariant the rest of the scanner is built around: the view must
-// never remove a screened construct. Telling a regex literal from a
-// division sign is where that invariant is at risk, and the two
-// misread directions are not symmetric. If a regex is read as division,
-// the scanner stays in code mode and a comment marker inside the regex
-// can be taken for a real comment, stripping the code after it from
-// the view — a screened construct disappears. If a division is read as
-// a regex, the scanner copies the following text verbatim until the
-// closing slash — more text stays in the view, never less, so the
-// screen can only err towards rejection, which is its stated policy.
-// A slash is therefore read as a regex in every position where a regex
-// could start, and as division only where a value has unambiguously
-// just ended: after an identifier, a number, a string or a template,
-// after a `]`, after a grouping or call `)`, and after
-// the `}` of an object literal. What a `}` or `)` closed is tracked
-// bracket by bracket below: a `}` that closed a block and a `)` that
-// closed a control-flow head (if, for, while, switch, catch, with) are
-// followed by a new statement, where a regex can start, while a `}`
-// that closed an object literal and a `)` that closed a grouping or
-// call are followed by an operator, where a slash divides. Where the
-// tracking has no answer (an unbalanced source), the slash is read as
-// a regex — the direction that leaves more text in the view.
-const REGEX_PREFIX_KEYWORDS = new Set([
-  "return", "typeof", "instanceof", "in", "of", "new", "delete",
-  "void", "case", "do", "else", "yield", "await", "throw",
-]);
-
-// Keywords after which a `{` opens an object literal rather than a
-// block, because each of them is waiting for an expression.
-const OBJECT_PREFIX_KEYWORDS = new Set([
-  "return", "typeof", "instanceof", "in", "of", "new", "delete",
-  "void", "case", "yield", "await", "throw",
-]);
-
-// Keywords whose parenthesised head is followed by a statement, so a
-// slash after that `)` can open a regex.
-const CONTROL_PAREN_KEYWORDS = new Set([
-  "if", "for", "while", "switch", "catch", "with",
-]);
-
-function stripComments(source: string): string {
-  let out = "";
-  let i = 0;
-  const n = source.length;
-  let mode = "code"; // code | single | double | template | regex | line | block
-  let regexInClass = false;
-  // What each open brace opened: "block", "object" or "interp" (a
-  // template interpolation's ${). The kind a } closes decides whether
-  // a following slash divides (object) or can open a regex (block).
-  const braceStack: BraceKind[] = [];
-  // What each open parenthesis opened: "control" (the head of an if,
-  // for, while, switch, catch or with) or "group" (a grouping, a call
-  // or a parameter list). The kind a ) closes decides the same for a
-  // following slash: after a control head a new statement begins, so a
-  // regex can open; after a grouping a value has just ended, so a
-  // slash divides.
-  const parenStack: ParenKind[] = [];
-  let lastBraceKind: BraceKind | "" = ""; // kind closed by the most recent }
-  let lastParenKind: ParenKind | "" = ""; // kind closed by the most recent )
-  let lastChar = ""; // last significant character emitted in code
-  let lastWord = ""; // last identifier or keyword emitted in code
-  let sigTail = ""; // last two significant characters emitted in code
-
-  const noteCode = (ch: string): void => {
-    out += ch;
-    if (/[A-Za-z_$]/.test(ch)) {
-      lastWord += ch;
-      lastChar = ch;
-    } else if (/[\w$]/.test(ch)) {
-      lastWord = "";
-      lastChar = ch;
-    } else if (!/\s/.test(ch)) {
-      lastWord = "";
-      lastChar = ch;
-    }
-    if (!/\s/.test(ch)) sigTail = (sigTail + ch).slice(-2);
-  };
-
-  // Whether a { at the current position opens an object literal. Only
-  // positions where an expression is unambiguously expected count —
-  // after a value-expecting operator or keyword, or a : inside an
-  // object literal. Everything else (after a statement boundary, a
-  // control head, an arrow, a word this scanner does not know, or
-  // nothing at all) is read as a block, so a slash after its } is read
-  // as a possible regex: the direction that leaves more text in view.
-  const braceKindHere = (): BraceKind => {
-    if (sigTail.endsWith("=>")) return "block"; // an arrow's body
-    if (lastWord !== "") {
-      return OBJECT_PREFIX_KEYWORDS.has(lastWord) ? "object" : "block";
-    }
-    switch (lastChar) {
-      case "(": case ",": case "=": case "[": case "?": case "!":
-      case "~": case "&": case "|": case "^": case "<": case ">":
-      case "+": case "-": case "*": case "/": case "%":
-        return "object";
-      case ":":
-        return braceStack[braceStack.length - 1] === "object"
-          ? "object"
-          : "block";
-      default:
-        return "block";
-    }
-  };
-
-  while (i < n) {
-    const ch = source[i];
-    const next = i + 1 < n ? source[i + 1] : "";
-
-    if (mode === "line") {
-      // Every JavaScript line terminator ends the comment, not just
-      // \n: the terminator itself is kept, the rest is code again.
-      if (ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") {
-        mode = "code";
-        out += ch;
-      }
-      i += 1;
-      continue;
-    }
-    if (mode === "block") {
-      if (ch === "*" && next === "/") {
-        mode = "code";
-        i += 2;
-      } else {
-        i += 1;
-      }
-      continue;
-    }
-    if (mode === "single" || mode === "double") {
-      const quote = mode === "single" ? "'" : '"';
-      out += ch;
-      if (ch === "\\" && i + 1 < n) {
-        out += source[i + 1];
-        i += 2;
-        continue;
-      }
-      if (ch === quote || ch === "\n") mode = "code";
-      i += 1;
-      continue;
-    }
-    if (mode === "template") {
-      out += ch;
-      if (ch === "\\" && i + 1 < n) {
-        out += source[i + 1];
-        i += 2;
-        continue;
-      }
-      if (ch === "`") {
-        mode = "code";
-        lastChar = "`";
-        lastWord = "";
-        i += 1;
-        continue;
-      }
-      if (ch === "$" && next === "{") {
-        out += next;
-        braceStack.push("interp");
-        mode = "code";
-        lastChar = "{";
-        lastWord = "";
-        sigTail = (sigTail + "{").slice(-2);
-        i += 2;
-        continue;
-      }
-      i += 1;
-      continue;
-    }
-    if (mode === "regex") {
-      out += ch;
-      if (ch === "\\" && i + 1 < n) {
-        out += source[i + 1];
-        i += 2;
-        continue;
-      }
-      if (ch === "[") regexInClass = true;
-      else if (ch === "]") regexInClass = false;
-      else if (ch === "/" && !regexInClass) {
-        mode = "code";
-        lastChar = "/";
-        lastWord = "";
-      } else if (ch === "\n") {
-        mode = "code"; // an unterminated regex; hand the rest back as code
-      }
-      i += 1;
-      continue;
-    }
-
-    // mode === "code"
-    if (ch === "/" && next === "/") {
-      out += " ";
-      mode = "line";
-      i += 2;
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      out += " ";
-      mode = "block";
-      i += 2;
-      continue;
-    }
-    if (ch === "'") { mode = "single"; out += ch; lastChar = "'"; lastWord = ""; i += 1; continue; }
-    if (ch === '"') { mode = "double"; out += ch; lastChar = '"'; lastWord = ""; i += 1; continue; }
-    if (ch === "`") { mode = "template"; out += ch; i += 1; continue; }
-    if (ch === "/") {
-      // Division only where a value has unambiguously just ended (see
-      // the invariant above): after a word, number, string, template
-      // or `]`, after a grouping or call `)`, and after an object
-      // literal's `}`. After a block's `}` or a control head's `)` a
-      // new statement begins, so the slash is read as a regex and its
-      // text is copied verbatim — a comment marker inside it can never
-      // strip the code that follows.
-      let afterValue;
-      if (lastChar === "}") afterValue = lastBraceKind === "object";
-      else if (lastChar === ")") afterValue = lastParenKind === "group";
-      else {
-        afterValue =
-          /[\w$]/.test(lastChar) || lastChar === "]" ||
-          lastChar === "'" || lastChar === '"' || lastChar === "`";
-      }
-      const regexHere = !afterValue || REGEX_PREFIX_KEYWORDS.has(lastWord);
-      if (regexHere) {
-        mode = "regex";
-        regexInClass = false;
-        out += ch;
-        lastChar = "/";
-        lastWord = "";
-        i += 1;
-        continue;
-      }
-      noteCode(ch);
-      i += 1;
-      continue;
-    }
-    if (ch === "(") {
-      parenStack.push(
-        CONTROL_PAREN_KEYWORDS.has(lastWord) ? "control" : "group",
-      );
-      noteCode(ch);
-      i += 1;
-      continue;
-    }
-    if (ch === ")") {
-      lastParenKind = parenStack.length > 0 ? parenStack.pop()! : "";
-      noteCode(ch);
-      i += 1;
-      continue;
-    }
-    if (ch === "{") {
-      braceStack.push(braceKindHere());
-      noteCode(ch);
-      i += 1;
-      continue;
-    }
-    if (ch === "}") {
-      const kind = braceStack.length > 0 ? braceStack.pop()! : "";
-      if (kind === "interp") {
-        out += ch;
-        lastChar = "}";
-        lastWord = "";
-        sigTail = (sigTail + ch).slice(-2);
-        mode = "template";
-        i += 1;
-        continue;
-      }
-      lastBraceKind = kind;
-      noteCode(ch);
-      i += 1;
-      continue;
-    }
-    noteCode(ch);
-    i += 1;
-  }
-  return out;
-}
+// The comment-normalised view of a source comes from the shared
+// tree-sitter front end (src/parser/parse.js): its stripComments
+// replaces each comment node in the parse tree with a single space
+// and copies everything else exactly as written. Comment-like text
+// inside a string, template or regex literal is part of that
+// literal's node, never a comment node, so it can neither start a
+// comment that swallows the code after it nor be mangled into a new
+// construct. Only the screening view is normalised; a function that
+// passes is executed from its original source, untouched. This
+// screen used to carry its own hand-written comment scanner; the
+// parse now decides what is a comment.
 
 const RULES: Array<{ code: string; pattern: RegExp; reason: string }> = [
   {

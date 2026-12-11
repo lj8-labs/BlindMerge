@@ -40,6 +40,7 @@
 // call, no randomness, no clock read in the decision path.
 import { extractAssumptions } from "../extractor/extract.js";
 import { buildCodeView, braceDepths, matchBrace, matchParen } from "./codeview.js";
+import { functionParseError, PARSE_ERROR_REASON } from "../parser/parse.js";
 export const IN_SCOPE_EXTENSIONS = [".js", ".mjs", ".cjs"];
 export const MAX_FILES_WALKED = 1000;
 // ---------------------------------------------------------------------------
@@ -801,6 +802,12 @@ function classifyFunction(source, view, candidate, bindings) {
     const rawSlice = source.slice(candidate.sliceStart, candidate.sliceEnd);
     const viewSlice = view.slice(candidate.sliceStart, candidate.sliceEnd);
     const extractorSource = extractorSourceFor(source, candidate);
+    // 0. Parse-error policy: a function whose parse subtree contains
+    // an ERROR node is turned away, never classified from a partial
+    // reading of code the parser could not read cleanly.
+    if (functionParseError(extractorSource) !== null) {
+        return { eligible: false, reason: PARSE_ERROR_REASON };
+    }
     // 1. Specific-reason constructs (same classification as the screen,
     // more specific wording).
     const specific = specificReason(viewSlice, rawSlice);

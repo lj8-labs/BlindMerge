@@ -103,10 +103,10 @@ test("out-of-scope functions get an explicit can't test this yet, never a guesse
   assert.equal(usesRandom.status, "can't test this yet");
 });
 
-test("the extractor module imports nothing beyond the purity screen", () => {
+test("the extractor module imports nothing beyond the purity screen and the shared parser", () => {
   const text = readFileSync(new URL("../src/extractor/extract.js", import.meta.url), "utf8");
   const imports = [...text.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
-  assert.deepEqual(imports, ["../runner/purity.js"]);
+  assert.deepEqual(imports, ["../runner/purity.js", "../parser/parse.js"]);
   assert.ok(!/fetch|XMLHttpRequest|https?:\/\//.test(text.replace(/\/\/.*/g, "")));
 });
 
