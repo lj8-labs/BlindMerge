@@ -12,10 +12,12 @@
 // assumption the extractor can emit has at least one targeted case
 // designed to break it, built from that entry's input class. On top of
 // the targeted cases sits the standard battery — empty, null, huge,
-// unicode, negative, out-of-order and boundary values — applied per
-// parameter where that kind of value is meaningful for the parameter's
-// role and skipped where it is not (there is no negative form of a
-// piece of text, and no out-of-order form of a single number).
+// unicode, negative, out-of-order and boundary values, plus a
+// missing-field probe for object elements whose fields the body
+// reads — applied per parameter where that kind of value is
+// meaningful for the parameter's role and skipped where it is not
+// (there is no negative form of a piece of text, and no out-of-order
+// form of a single number).
 //
 // Everything here is a fixed rule over the source and the extractor's
 // entries. There is no model call, no randomness and no clock read in
@@ -46,6 +48,7 @@ import { argsToJson } from "../runner/serialize.js";
 export const BATTERY_CAP = 24;
 export const STANDARD_KINDS = Object.freeze([
     "empty", "null", "huge", "unicode", "negative", "out-of-order", "boundary",
+    "missing-field",
 ]);
 // Fixed timestamps (milliseconds since the epoch, UTC).
 const DATE_BASELINE_MS = 1768435200000; // 2026-01-15
@@ -274,6 +277,158 @@ function objectBaseline(source, param) {
         out.id = 1;
     return out;
 }
+// The properties the body reads on one element of an array
+// parameter, as property paths in first-read order. The element is
+// named in four places: the loop variable of a for-of over the
+// parameter, the callback parameter of the array methods that hand
+// over one element at a time (map, filter, reduce and their kin),
+// a direct index read on the parameter itself, and destructuring in
+// any of those positions, which names the properties outright.
+// Reads through a variable the battery cannot tie to the parameter
+// are not guessed at.
+function elementPropertyPaths(source, param) {
+    const paths = [];
+    const seen = new Set();
+    const addPath = (props) => {
+        const filtered = props.filter((prop) => !KNOWN_METHODS.has(prop));
+        if (filtered.length === 0)
+            return;
+        const key = filtered.join(".");
+        if (seen.has(key))
+            return;
+        seen.add(key);
+        paths.push(filtered);
+    };
+    const addDestructured = (list) => {
+        for (const part of list.split(",")) {
+            const prop = part.split(":")[0].split("=")[0].trim();
+            if (/^[A-Za-z_$][\w$]*$/.test(prop))
+                addPath([prop]);
+        }
+    };
+    const addReadsFor = (name) => {
+        const n = escapeRegExp(name);
+        for (const m of source.matchAll(new RegExp(`(?<![\\w$.])${n}((?:\\s*\\.\\s*[A-Za-z_$][\\w$]*)+)`, "g"))) {
+            addPath(m[1].split(".").map((s) => s.trim()).filter(Boolean));
+        }
+        for (const m of source.matchAll(new RegExp(`\\{([^{}]*)\\}\\s*=\\s*(?<![\\w$.])${n}\\b`, "g"))) {
+            addDestructured(m[1]);
+        }
+    };
+    const p = escapeRegExp(param);
+    const variables = new Set();
+    for (const m of source.matchAll(new RegExp(`\\bfor\\s*\\(\\s*(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s+of\\s+(?<![\\w$.])${p}\\b`, "g"))) {
+        variables.add(m[1]);
+    }
+    for (const m of source.matchAll(new RegExp(`\\bfor\\s*\\(\\s*(?:const|let|var)\\s*\\{([^{}]*)\\}\\s+of\\s+(?<![\\w$.])${p}\\b`, "g"))) {
+        addDestructured(m[1]);
+    }
+    // The element is the callback's first parameter, except for
+    // reduce, where the accumulator comes first and the element is
+    // the second.
+    for (const m of source.matchAll(new RegExp(`(?<![\\w$.])${p}\\s*\\.\\s*(map|filter|forEach|find|findIndex|flatMap|some|every|reduce)\\s*\\(\\s*(?:async\\s+)?(?:function\\s*(?:[A-Za-z_$][\\w$]*)?\\s*)?`, "g"))) {
+        const rest = source.slice((m.index ?? 0) + m[0].length);
+        const listMatch = rest.match(/^\(([^)]*)\)/) ?? rest.match(/^([A-Za-z_$][\w$]*)\s*=>/);
+        if (!listMatch)
+            continue;
+        const params = listMatch[1].split(",").map((s) => s.trim());
+        const element = m[1] === "reduce" ? params[1] : params[0];
+        if (element === undefined)
+            continue;
+        if (element.startsWith("{"))
+            addDestructured(element.replace(/^\{|\}$/g, ""));
+        else if (/^[A-Za-z_$][\w$]*$/.test(element))
+            variables.add(element);
+    }
+    for (const m of source.matchAll(new RegExp(`(?<![\\w$.])${p}\\s*\\[[^\\]]*\\]((?:\\s*\\.\\s*[A-Za-z_$][\\w$]*)+)`, "g"))) {
+        addPath(m[1].split(".").map((s) => s.trim()).filter(Boolean));
+    }
+    for (const m of source.matchAll(new RegExp(`\\{([^{}]*)\\}\\s*=\\s*(?<![\\w$.])${p}\\s*\\[`, "g"))) {
+        addDestructured(m[1]);
+    }
+    for (const name of variables)
+        addReadsFor(name);
+    return paths;
+}
+// The baseline shape of one object element: the object the body
+// expects to find in the array, built from the properties it reads
+// on the element with the same leaf rule objectBaseline uses for
+// object parameters (a numeric 1 for a leaf whose name reads as a
+// number, the text "value" otherwise). Null when the body reads no
+// element property the battery can name.
+function elementBaseline(source, param) {
+    const paths = elementPropertyPaths(source, param);
+    if (paths.length === 0)
+        return null;
+    const out = {};
+    const setDeep = (props, leaf) => {
+        let node = out;
+        for (let k = 0; k < props.length - 1; k += 1) {
+            if (typeof node[props[k]] !== "object" || node[props[k]] === null)
+                node[props[k]] = {};
+            node = node[props[k]];
+        }
+        node[props[props.length - 1]] = leaf;
+    };
+    for (const props of paths) {
+        setDeep(props, LEAF_NUMERIC.test(props[props.length - 1]) ? 1 : "value");
+    }
+    return out;
+}
+function cloneShape(shape) {
+    const out = {};
+    for (const key of Object.keys(shape)) {
+        const leaf = shape[key];
+        out[key] = leaf !== null && typeof leaf === "object"
+            ? cloneShape(leaf)
+            : leaf;
+    }
+    return out;
+}
+// One element built from the baseline shape. Every case gets its
+// own copy, so no two cases share an object, and a numeric id leaf
+// takes the element's position, as the fixed shapes always did
+// ({ id: 1 } and { id: 2 } in the baseline, { id: 3 }, { id: 1 } and
+// { id: 2 } out of order).
+function shapedElement(shape, position) {
+    const copy = cloneShape(shape);
+    if (typeof copy.id === "number")
+        copy.id = position + 1;
+    return copy;
+}
+// The shaped element with its first numeric leaf (in first-read
+// order) set negative: the probe that varies one of an element's
+// numeric fields into the range the baseline never reaches. Null
+// when the shape has no numeric leaf to vary.
+function negativeElement(shape) {
+    const copy = cloneShape(shape);
+    const negateFirst = (node) => {
+        for (const key of Object.keys(node)) {
+            const leaf = node[key];
+            if (typeof leaf === "number") {
+                node[key] = -leaf;
+                return true;
+            }
+            if (leaf !== null && typeof leaf === "object" &&
+                negateFirst(leaf)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    return negateFirst(copy) ? copy : null;
+}
+// The shaped element with the first property the body reads
+// removed: the probe for a field the body assumes is always there.
+// Null when the shape names no property to remove.
+function fieldlessElement(shape) {
+    const keys = Object.keys(shape);
+    if (keys.length === 0)
+        return null;
+    const copy = cloneShape(shape);
+    delete copy[keys[0]];
+    return copy;
+}
 function numberBaseline(param) {
     const lower = param.toLowerCase();
     if (/year/.test(lower))
@@ -311,8 +466,12 @@ function baselineFor(descriptor, source) {
         case "array":
             if (descriptor.elementKind === "number")
                 return [1, 2, 3];
-            if (descriptor.elementKind === "object")
-                return [{ id: 1 }, { id: 2 }];
+            if (descriptor.elementKind === "object") {
+                return descriptor.elementShape
+                    ? [shapedElement(descriptor.elementShape, 0),
+                        shapedElement(descriptor.elementShape, 1)]
+                    : [{ id: 1 }, { id: 2 }];
+            }
             return ["apple", "banana", "cherry"];
         case "object": return objectBaseline(source, descriptor.name);
         case "number": return numberBaseline(descriptor.name);
@@ -325,11 +484,13 @@ function describeParams(source) {
     const params = parseParams(source);
     const descriptors = params.map((name) => {
         const role = inferRole(source, docLower, name, params);
+        const elementKind = role === "array" ? inferElementKind(source, docLower, name) : null;
         return {
             name,
             role,
-            elementKind: role === "array" ? inferElementKind(source, docLower, name) : null,
+            elementKind,
             flavour: role === "string" ? inferFlavour(source, name) : null,
+            elementShape: elementKind === "object" ? elementBaseline(source, name) : null,
             baseline: 0,
         };
     });
@@ -380,7 +541,7 @@ function unicodeVersionOf(value) {
     return null;
 }
 function standardValue(kind, descriptor) {
-    const { role, elementKind, baseline } = descriptor;
+    const { role, elementKind, baseline, elementShape } = descriptor;
     if (kind === "null")
         return null; // null is a real probe value
     switch (role) {
@@ -392,21 +553,47 @@ function standardValue(kind, descriptor) {
                 case "huge":
                     if (numeric)
                         return Array.from({ length: 256 }, (_, i) => i + 1);
-                    if (objects)
-                        return Array.from({ length: 256 }, (_, i) => ({ id: i + 1 }));
+                    if (objects) {
+                        return elementShape
+                            ? Array.from({ length: 256 }, (_, i) => shapedElement(elementShape, i))
+                            : Array.from({ length: 256 }, (_, i) => ({ id: i + 1 }));
+                    }
                     return Array.from({ length: 256 }, (_, i) => `item${i + 1}`);
                 case "unicode":
                     if (objects)
                         return SKIP;
                     return ["é", "😀", "b"];
-                case "negative": return numeric ? [-1, -5, -3] : SKIP;
+                case "negative": {
+                    if (numeric)
+                        return [-1, -5, -3];
+                    if (objects && elementShape) {
+                        const negative = negativeElement(elementShape);
+                        return negative ? [negative] : SKIP;
+                    }
+                    return SKIP;
+                }
                 case "out-of-order":
                     if (numeric)
                         return [3, 1, 2];
-                    if (objects)
-                        return [{ id: 3 }, { id: 1 }, { id: 2 }];
+                    if (objects) {
+                        return elementShape
+                            ? [shapedElement(elementShape, 2),
+                                shapedElement(elementShape, 0),
+                                shapedElement(elementShape, 1)]
+                            : [{ id: 3 }, { id: 1 }, { id: 2 }];
+                    }
                     return ["banana", "Cherry", "apple"];
-                case "boundary": return objects ? [{ id: 1 }] : numeric ? [42] : ["only"];
+                case "boundary":
+                    if (objects) {
+                        return elementShape ? [shapedElement(elementShape, 0)] : [{ id: 1 }];
+                    }
+                    return numeric ? [42] : ["only"];
+                case "missing-field": {
+                    if (!objects || !elementShape)
+                        return SKIP;
+                    const fieldless = fieldlessElement(elementShape);
+                    return fieldless ? [fieldless] : SKIP;
+                }
                 default: return SKIP;
             }
         }
