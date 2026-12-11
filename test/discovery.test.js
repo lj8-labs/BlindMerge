@@ -428,3 +428,52 @@ test("entries carry the source line so same-named functions are distinguishable"
   assert.equal(functions[0].line, 1);
   assert.equal(functions[1].line, 2);
 });
+
+test("function-finding reads the parse tree, not the raw text", () => {
+  // Shapes that exist only as text inside literals or comments are
+  // not functions; the shapes the grammar reports are.
+  const { functions } = discoverInSource("src/x.js",
+    "const s = 'function ghost(a) { return a; }';\n" +
+    "// function phantom(a) { return a; }\n" +
+    "function real(a) { return a; }\n");
+  assert.deepEqual(functions.map((f) => f.name), ["real"]);
+});
+
+test("the line and depth gates on declarations and bindings are unchanged", () => {
+  // A declaration mid-line or inside a block is not collected; one
+  // starting a line at depth 0 (here as the body of an if without
+  // braces) is.
+  const { functions } = discoverInSource("src/x.js",
+    "boot(); function midLine(a) { return a; }\n" +
+    "{ function blocked(a) { return a; } }\n" +
+    "if (ready)\nfunction afterIf(a) { return a; }\n");
+  assert.deepEqual(functions.map((f) => f.name), ["afterIf"]);
+});
+
+test("an async arrow with a parenthesised parameter list is only collected as a property", () => {
+  // Long-standing collection behaviour, kept by the tree port: the
+  // bound and export-assignment positions never reported this
+  // shape; the property position always did.
+  const boundResult = discoverInSource("src/x.js",
+    "const bound = async (x) => x;\nexports.assigned = async (y) => y;\n");
+  assert.deepEqual(boundResult.functions, []);
+  const propertyResult = discoverInSource("src/x.js",
+    "const o = { f: async (x) => x };\n");
+  assert.deepEqual(propertyResult.functions.map((f) => f.name), ["f"]);
+  const singleResult = discoverInSource("src/x.js",
+    "const single = async x => x;\n");
+  assert.deepEqual(singleResult.functions.map((f) => f.name), ["single"]);
+});
+
+test("a function handed back from a ternary branch is collected under the branch name", () => {
+  const { functions } = discoverInSource("src/x.js",
+    "const o = { pick: function (flag) { return flag ? chosen : function () { return 0; }; } };\n");
+  assert.deepEqual(functions.map((f) => f.name), ["pick", "chosen"]);
+});
+
+test("methods nested inside methods are found; generator and keyword-named methods are not", () => {
+  const { functions } = discoverInSource("src/x.js",
+    "const o = { outer() { return { inner() { return 1; } }; }, *gen() { yield 1; }, if() { return 2; } };\n" +
+    "class A { *stream() { yield 1; } plain() { return 3; } }\n");
+  assert.deepEqual(functions.map((f) => f.name), ["outer", "inner", "plain"]);
+});
