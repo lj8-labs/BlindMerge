@@ -38,9 +38,14 @@
 // text inside string literals, template text, regex literals or
 // comments: the shared tree-sitter front end (src/parser/parse.js)
 // first builds a code view of the source with all
-// of that blanked out, and every construct check runs against the view
-// (positions are preserved, so a construct found in the view can be
-// quoted from the original source).
+// of that blanked out (positions are preserved, so a construct found
+// in the view can be quoted from the original source). Most rules
+// now find the construct they fire on in the parse tree itself, via
+// the parser's tree queries (collectConstructs): the calls, binary
+// expressions, member reads, assignments and numbers of the live
+// body, in source order. The rules that still read the view are the
+// statement- and pattern-shaped families, and the guard helpers
+// below; they move to the tree in the second half of this port.
 //
 // Scope follows the runner's purity screen (src/runner/purity.js),
 // which is reused here unchanged rather than redefined: a function the
@@ -49,7 +54,7 @@
 // language reason — never a guessed list of assumptions.
 
 import { checkPurity, analyseSource } from "../runner/purity.js";
-import { buildCodeView, functionParseError, PARSE_ERROR_REASON } from "../parser/parse.js";
+import { buildCodeView, collectConstructs, functionParseError, PARSE_ERROR_REASON, type AssignmentConstruct, type BinaryConstruct, type CallConstruct, type MemberConstruct, type NumberConstruct } from "../parser/parse.js";
 
 // The extractor's shapes. A function context is everything the rules
 // read about one function; a finding is one rule's raw entry before
@@ -64,6 +69,18 @@ export interface FunctionContext {
   full: string;
   rawBody: string;
   rawFull: string;
+  // The function's constructs, found by the shared parser's tree
+  // queries (src/parser/parse.js, collectConstructs) and kept only
+  // where they sit in live body code: a construct whose first
+  // character the live body view has blanked (dead code) is not
+  // listed, exactly as the text checks never read it. Positions are
+  // body-relative, the same coordinates the guard helpers and
+  // literalAt use against `body` and `rawBody`.
+  calls: CallConstruct[];
+  binaries: BinaryConstruct[];
+  members: MemberConstruct[];
+  assignments: AssignmentConstruct[];
+  numbers: NumberConstruct[];
 }
 
 export interface RuleFinding {
@@ -321,6 +338,15 @@ function finishContext(source: string, view: string, start: number, name: string
   }
   const fullView = view.slice(start, bodyEnd + 1);
   const doc = docBefore(source, start);
+  // Tree queries over the whole supplied source, kept for this
+  // function's body span and only where the construct is live: the
+  // live body view blanks dead statements to spaces, so a construct
+  // whose first character is a space there can never run and is
+  // dropped, as the text checks never read it either.
+  const all = collectConstructs(source);
+  const live = (index: number): boolean =>
+    index >= bodyStart && index <= bodyEnd && bodyView[index - bodyStart] !== " ";
+  const rel = (index: number): number => index - bodyStart;
   return {
     name,
     params,
@@ -335,6 +361,30 @@ function finishContext(source: string, view: string, start: number, name: string
     full: fullView,
     rawBody: source.slice(bodyStart, bodyEnd + 1),
     rawFull: source.slice(start, bodyEnd + 1),
+    calls: all.calls.filter((call) => live(call.startIndex)).map((call) => ({
+      ...call,
+      startIndex: rel(call.startIndex),
+      calleeNameIndex: rel(call.calleeNameIndex),
+      openParenIndex: rel(call.openParenIndex),
+      argStartIndices: call.argStartIndices.map(rel),
+    })),
+    binaries: all.binaries.filter((binary) => live(binary.startIndex)).map((binary) => ({
+      ...binary,
+      startIndex: rel(binary.startIndex),
+      operatorIndex: rel(binary.operatorIndex),
+    })),
+    members: all.members.filter((member) => live(member.startIndex)).map((member) => ({
+      ...member,
+      startIndex: rel(member.startIndex),
+    })),
+    assignments: all.assignments.filter((assignment) => live(assignment.startIndex)).map((assignment) => ({
+      ...assignment,
+      startIndex: rel(assignment.startIndex),
+    })),
+    numbers: all.numbers.filter((number) => live(number.startIndex)).map((number) => ({
+      ...number,
+      startIndex: rel(number.startIndex),
+    })),
   };
 }
 
@@ -621,6 +671,30 @@ function literalAt(raw: string, index: number): string | null {
 }
 
 // ---------------------------------------------------------------------------
+// Tree-construct helpers. The ported rules find the construct they
+// fire on in the parse tree (ctx.calls, ctx.binaries and friends,
+// built by the shared parser's collectConstructs), not in the body
+// text: the grammar decides what is a call, an operand or an
+// operator, so a name that merely appears in the text — inside a
+// longer identifier, or as one side of a different expression —
+// is never read as the construct. A method call is a call whose
+// callee is a member read (x.sort(...), JSON.parse(...)); a plain
+// call is an identifier callee (parseInt(...)).
+// ---------------------------------------------------------------------------
+
+function isMethodCall(call: CallConstruct, name: string): boolean {
+  return call.calleeName === name && call.calleeObject !== null;
+}
+
+function hasMethodCall(ctx: FunctionContext, name: string): boolean {
+  return ctx.calls.some((call) => isMethodCall(call, name));
+}
+
+function hasMember(ctx: FunctionContext, property: string): boolean {
+  return ctx.members.some((member) => member.property === property);
+}
+
+// ---------------------------------------------------------------------------
 // The rule catalogue. Each rule returns entries of the shape
 // { inputClass, assumption, construct, breakingInput } or an empty
 // list. Catalogue order is the output order.
@@ -630,7 +704,10 @@ const RULES: Rule[] = [
   {
     ruleId: "json-round-trip-clone",
     detect(ctx) {
-      if (!/JSON\s*\.\s*parse\s*\(\s*JSON\s*\.\s*stringify\s*\(/.test(ctx.body)) return [];
+      const found = ctx.calls.some((call) =>
+        call.calleeObject === "JSON" && call.calleeName === "parse" &&
+        call.argCalleeObjects[0] === "JSON" && call.argCalleeNames[0] === "stringify");
+      if (!found) return [];
       const construct = "JSON.parse(JSON.stringify(...))";
       return [
         { inputClass: "date-to-string", construct, assumption: "Assumes cloned values are plain JSON data, so a Date value stays usable as a date", breakingInput: "An object holding a Date value" },
@@ -642,7 +719,7 @@ const RULES: Rule[] = [
   {
     ruleId: "map-parseint",
     detect(ctx) {
-      if (!/\.map\s*\(\s*parseInt\s*\)/.test(ctx.body)) return [];
+      if (!ctx.calls.some((call) => isMethodCall(call, "map") && call.argCount === 1 && call.argTypes[0] === "identifier" && call.argTexts[0] === "parseInt")) return [];
       const construct = ".map(parseInt)";
       return [
         { inputClass: "map-radix", construct, assumption: "Assumes a function passed to map is only ever called with the value, so parseInt never sees the index as its radix", breakingInput: "A list with two or more numeric strings" },
@@ -653,12 +730,17 @@ const RULES: Rule[] = [
   {
     ruleId: "parseint-without-radix",
     detect(ctx) {
-      if (/\.map\s*\(\s*parseInt\s*\)/.test(ctx.body)) return [];
+      if (ctx.calls.some((call) => isMethodCall(call, "map") && call.argCount === 1 && call.argTypes[0] === "identifier" && call.argTexts[0] === "parseInt")) return [];
       // A parseInt call whose argument list has no top-level comma has
       // no radix; its reading of the string still stops at the first
-      // character it cannot use in a whole number.
-      const m = ctx.body.match(/parseInt\s*\(([^()]*)\)/);
-      if (!m || m[1].includes(",")) return [];
+      // character it cannot use in a whole number. The first parseInt
+      // call whose arguments hold no nested call or grouping is the
+      // one read, as the text check read the first parenthesised
+      // argument list it could span.
+      const candidate = ctx.calls.find((call) =>
+        call.calleeName === "parseInt" &&
+        call.argTexts.every((text) => !text.includes("(") && !text.includes(")")));
+      if (!candidate || candidate.argCount !== 1) return [];
       return [
         { inputClass: "parseint-truncation", construct: "parseInt(value) with no radix", assumption: "Assumes every numeric string is a whole-number string, so parseInt reads all of it", breakingInput: "A numeric string with a fraction or exponent, such as \"1.5\" or \"1e3\"" },
       ];
@@ -700,8 +782,7 @@ const RULES: Rule[] = [
   {
     ruleId: "sort-without-comparator",
     detect(ctx) {
-      const m = ctx.body.match(/\.sort\s*\(\s*\)/);
-      if (!m) return [];
+      if (!ctx.calls.some((call) => isMethodCall(call, "sort") && call.argCount === 0)) return [];
       const construct = ".sort() with no comparator";
       if (/case|ignoring letter|alphabet/.test(ctx.docLower) && /case|ignoring/.test(ctx.docLower)) {
         return [
@@ -720,14 +801,16 @@ const RULES: Rule[] = [
     ruleId: "mutates-input",
     detect(ctx) {
       const out: RuleFinding[] = [];
+      const mutators = new Set(["sort", "splice", "push", "pop", "shift", "unshift", "reverse"]);
       for (const param of ctx.params) {
-        const pattern = new RegExp(`(?<![\\w$.\\[])${escapeRegExp(param)}\\s*\\.\\s*(sort|splice|push|pop|shift|unshift|reverse)\\s*\\(`);
-        const m = ctx.body.match(pattern);
-        if (m) {
+        const call = ctx.calls.find((candidate) =>
+          candidate.calleeObjectType === "identifier" && candidate.calleeObject === param &&
+          candidate.calleeName !== null && mutators.has(candidate.calleeName));
+        if (call) {
           out.push({
             inputClass: "mutates-input",
-            construct: `${param}.${m[1]}(...) called on the caller's value`,
-            assumption: `Assumes calling ${m[1]} on the input leaves the caller's value as it was, so the operation works on a copy`,
+            construct: `${param}.${call.calleeName}(...) called on the caller's value`,
+            assumption: `Assumes calling ${call.calleeName} on the input leaves the caller's value as it was, so the operation works on a copy`,
             breakingInput: "Any list the caller still needs in its original order or contents afterwards",
           });
           break;
@@ -739,8 +822,11 @@ const RULES: Rule[] = [
   {
     ruleId: "leap-year-modulo-four-only",
     detect(ctx) {
-      if (!/%\s*4\s*(?:===|==)\s*0/.test(ctx.body)) return [];
-      if (/%\s*100/.test(ctx.body) || /%\s*400/.test(ctx.body)) return [];
+      const modFour = ctx.binaries.some((binary) =>
+        (binary.operator === "===" || binary.operator === "==") &&
+        binary.leftOperator === "%" && binary.leftRightText === "4" && binary.rightText === "0");
+      if (!modFour) return [];
+      if (ctx.binaries.some((binary) => binary.operator === "%" && (binary.rightText === "100" || binary.rightText === "400"))) return [];
       return [
         { inputClass: "century-rule", construct: "% 4 === 0 with no % 100 or % 400 check", assumption: "Assumes divisibility by 4 is the whole leap-year rule, so century years follow the same rule as other years", breakingInput: "A century year such as 1900 or 2100" },
       ];
@@ -749,7 +835,7 @@ const RULES: Rule[] = [
   {
     ruleId: "setmonth-overflow",
     detect(ctx) {
-      if (!/\.setMonth\s*\(/.test(ctx.body)) return [];
+      if (!hasMethodCall(ctx, "setMonth")) return [];
       return [
         { inputClass: "month-end-overflow", construct: ".setMonth(...)", assumption: "Assumes every month has a day matching the current day of the month, so moving one month forward lands in the next month", breakingInput: "A date on the 31st, or the 30th or 29th when the next month is shorter" },
       ];
@@ -758,9 +844,11 @@ const RULES: Rule[] = [
   {
     ruleId: "fixed-milliseconds-per-day",
     detect(ctx) {
-      const hasConstant = /1000\s*\*\s*60\s*\*\s*60\s*\*\s*24|86400000/.test(ctx.body);
+      const hasConstant = ctx.numbers.some((number) => number.text === "86400000") ||
+        ctx.binaries.some((binary) => binary.operator === "*" &&
+          `${binary.leftText}*${binary.rightText}`.replace(/\s+/g, "") === "1000*60*60*24");
       if (!hasConstant) return [];
-      if (!/\//.test(ctx.body)) return [];
+      if (!ctx.binaries.some((binary) => binary.operator === "/")) return [];
       return [
         { inputClass: "dst-24h-assumption", construct: "elapsed time divided by a fixed 24-hour day length", assumption: "Assumes every calendar day is exactly 24 hours long, so elapsed time divided by the day length counts calendar days", breakingInput: "A span crossing a daylight-saving change, where a calendar day lasts 23 or 25 hours" },
       ];
@@ -769,7 +857,13 @@ const RULES: Rule[] = [
   {
     ruleId: "scaled-rounding",
     detect(ctx) {
-      if (!/Math\s*\.\s*round\s*\([^)]*\*\s*100[^)]*\)\s*\/\s*100/.test(ctx.body)) return [];
+      const found = ctx.binaries.some((binary) =>
+        binary.operator === "/" && binary.rightText === "100" &&
+        binary.leftCalleeObject === "Math" && binary.leftCalleeName === "round" &&
+        binary.leftArgTexts !== null && binary.leftArgTexts.length >= 1 &&
+        binary.leftArgTexts.every((text) => !text.includes(")")) &&
+        /\*\s*100/.test(binary.leftArgTexts.join(", ")));
+      if (!found) return [];
       return [
         { inputClass: "floating-point-halfway", construct: "Math.round(amount * 100) / 100", assumption: "Assumes amount * 100 lands exactly on the halfway value for amounts ending in half a unit, so rounding sees the true halfway case", breakingInput: "An amount such as 1.005 or 1.255, stored slightly under its halfway value" },
       ];
@@ -779,8 +873,8 @@ const RULES: Rule[] = [
     ruleId: "unrounded-sum",
     detect(ctx) {
       if (!/rounded to two decimal|two decimal places/.test(ctx.docLower)) return [];
-      if (/Math\s*\.\s*round|toFixed\s*\(/.test(ctx.body)) return [];
-      if (!/\.reduce\s*\(/.test(ctx.body) && !/\+=/.test(ctx.body)) return [];
+      if (ctx.members.some((member) => member.objectText === "Math" && member.property === "round") || hasMethodCall(ctx, "toFixed")) return [];
+      if (!hasMethodCall(ctx, "reduce") && !ctx.assignments.some((assignment) => assignment.operator === "+=")) return [];
       return [
         { inputClass: "unrounded-float-total", construct: "values summed and returned with no rounding step", assumption: "Assumes summing decimal values and returning the total gives the two-decimal total the contract describes, with no rounding step needed", breakingInput: "Prices whose binary float sum carries a representation error, such as 0.1 + 0.2 style values" },
       ];
@@ -839,23 +933,39 @@ const RULES: Rule[] = [
         seen.add(entry.inputClass);
         out.push(entry);
       };
+      // Divisions in the order their operator appears, the order
+      // the text check read them in. A division whose divisor is
+      // parenthesised is not read, as the text check could not span
+      // the parenthesis either.
+      const divisions = ctx.binaries
+        .filter((binary) => binary.operator === "/")
+        .sort((a, b) => a.operatorIndex - b.operatorIndex);
+      const parenthesisedDivisor = (binary: BinaryConstruct): boolean =>
+        ctx.body.slice(binary.operatorIndex + 1).trimStart().startsWith("(");
       // Division by a length: the empty case.
-      const lengthDiv = ctx.body.match(/\/\s*([A-Za-z_$][\w$]*)\s*\.\s*length\b/);
-      if (lengthDiv && !hasLengthGuardBefore(ctx.body, lengthDiv.index!, lengthDiv[1]) && !hasZeroGuardBefore(ctx.body, lengthDiv.index!, `${lengthDiv[1]}.length`)) {
-        push({ inputClass: "empty-array", construct: `division by ${lengthDiv[1]}.length`, assumption: `Assumes ${lengthDiv[1]} is never empty, so dividing by its length never divides by zero`, breakingInput: "An empty list" });
+      const lengthDiv = divisions.find((binary) =>
+        !parenthesisedDivisor(binary) && binary.rightType === "member_expression" &&
+        /^([A-Za-z_$][\w$]*)\.length$/.test(binary.rightText.replace(/\s+/g, "")));
+      const lengthRoot = lengthDiv
+        ? lengthDiv.rightText.replace(/\s+/g, "").split(".")[0]
+        : null;
+      if (lengthDiv && lengthRoot && !hasLengthGuardBefore(ctx.body, lengthDiv.operatorIndex, lengthRoot) && !hasZeroGuardBefore(ctx.body, lengthDiv.operatorIndex, `${lengthRoot}.length`)) {
+        push({ inputClass: "empty-array", construct: `division by ${lengthRoot}.length`, assumption: `Assumes ${lengthRoot} is never empty, so dividing by its length never divides by zero`, breakingInput: "An empty list" });
         // A summed total divided by the length can overflow on the
         // way: the reduce-sum shape is the covered form.
-        if (/\.reduce\s*\(/.test(ctx.body)) {
+        if (hasMethodCall(ctx, "reduce")) {
           push({ inputClass: "sum-overflow", construct: "a reduce-summed total divided by the length", assumption: "Assumes the running total stays within the finite number range while it is summed, before the division brings it back down", breakingInput: "Very large finite values, such as [1e308, 1e308], whose total overflows first" });
         }
       }
       // Division by a caller-supplied value, where the contract
       // promises a result for the zero case.
-      const paramDiv = ctx.body.match(/\/\s*([A-Za-z_$][\w$]*)\b(?!\s*\.)/);
-      if (paramDiv && ctx.params.includes(paramDiv[1])) {
-        const divisor = paramDiv[1];
+      const paramDiv = divisions.find((binary) =>
+        !parenthesisedDivisor(binary) && binary.rightType === "identifier" &&
+        ctx.params.includes(binary.rightText));
+      if (paramDiv) {
+        const divisor = paramDiv.rightText;
         const docPromisesZeroCase = /when[^.]*\bis 0\b|when[^.]*equals 0|if[^.]*\bis 0\b/.test(ctx.docLower);
-        if (docPromisesZeroCase && !hasZeroGuardBefore(ctx.body, paramDiv.index!, divisor)) {
+        if (docPromisesZeroCase && !hasZeroGuardBefore(ctx.body, paramDiv.operatorIndex, divisor)) {
           push({
             inputClass: divisor === "total" ? "zero-total" : "zero-divisor",
             construct: `division by the parameter ${divisor}`,
@@ -877,14 +987,14 @@ const RULES: Rule[] = [
         seen.add(entry.inputClass);
         out.push(entry);
       };
-      // Locate .split( calls in the code view; read the separator
+      // Locate .split calls in the parse tree; read the separator
       // literal from the raw body at the same offset.
-      const splitPattern = /\.split\s*\(/g;
-      let m;
-      while ((m = splitPattern.exec(ctx.body)) !== null) {
-        const sep = literalAt(ctx.rawBody, m.index + m[0].length);
+      for (const call of ctx.calls.filter((candidate) => isMethodCall(candidate, "split"))) {
+        const sep = literalAt(ctx.rawBody, call.openParenIndex + 1);
         if (sep === null) continue;
-        const after = ctx.body.slice(m.index, m.index + 400);
+        const dotIndex = call.calleeNameIndex - 1;
+        const afterStart = ctx.body[dotIndex] === "." ? dotIndex : call.calleeNameIndex;
+        const after = ctx.body.slice(afterStart, afterStart + 400);
         if (sep === " ") {
           if (/\.split\s*\([^)]*\)\s*\.\s*length/.test(after) ||
               /=\s*[A-Za-z_$][\w$]*(?:\s*\.\s*\w+\s*\([^)]*\))*\s*\.split\s*\([^)]*\)/.test(ctx.body) && false) {
@@ -912,7 +1022,7 @@ const RULES: Rule[] = [
             push({ inputClass: "repeated-space-empty-part", construct, assumption: "Assumes no part is ever empty, so a repeated space never makes the second part an empty string whose first character is missing", breakingInput: "Text with two spaces in a row" });
           }
         } else if (sep === "") {
-          if (/\.reverse\s*\(\s*\)/.test(ctx.body)) {
+          if (ctx.calls.some((candidate) => isMethodCall(candidate, "reverse") && candidate.argCount === 0)) {
             push({ inputClass: "surrogate-pair-reversal", construct: ".split(\"\").reverse()", assumption: "Assumes one string element is one character, so reversing the elements reverses the characters", breakingInput: "Text holding a character outside the basic multilingual plane, such as an emoji" });
           }
         } else if (sep === ",") {
@@ -944,9 +1054,9 @@ const RULES: Rule[] = [
       }
       // split on a caller-supplied word, counted by length: substring
       // counting rather than whole-word counting.
-      if (/\.split\s*\(\s*[A-Za-z_$][\w$]*\s*\)\s*\.\s*length/.test(ctx.body)) {
+      if (ctx.calls.some((call) => isMethodCall(call, "split") && call.argCount >= 1 && call.argTypes[0] === "identifier" && call.parentProperty === "length")) {
         push({ inputClass: "substring-not-whole-word", construct: ".split(word).length used as an occurrence count", assumption: "Assumes occurrences of the word only ever appear as whole words, so counting split pieces counts whole-word occurrences", breakingInput: "Text where the word appears inside another word" });
-        if (/case-insensitive/.test(ctx.docLower) && !/toLowerCase|toUpperCase/.test(ctx.body)) {
+        if (/case-insensitive/.test(ctx.docLower) && !hasMember(ctx, "toLowerCase") && !hasMember(ctx, "toUpperCase")) {
           push({ inputClass: "case-sensitive-count", construct: ".split(word) with no case folding", assumption: "Assumes occurrences always match the case of the search word, so a case-sensitive split finds them all", breakingInput: "Text where the word appears in a different letter case" });
         }
       }
@@ -956,7 +1066,7 @@ const RULES: Rule[] = [
   {
     ruleId: "indexof-lookup",
     detect(ctx) {
-      if (!/\.indexOf\s*\(/.test(ctx.body)) return [];
+      if (!hasMethodCall(ctx, "indexOf")) return [];
       return [
         { inputClass: "nan-lookup", construct: ".indexOf(...)", assumption: "Assumes indexOf can find any value that is in the list, so a present value is never reported absent", breakingInput: "A list holding NaN, searched for NaN" },
       ];
@@ -966,17 +1076,32 @@ const RULES: Rule[] = [
     ruleId: "date-field-reads",
     detect(ctx) {
       const out: RuleFinding[] = [];
-      if (/\.getMonth\s*\(\s*\)/.test(ctx.body) && !/getMonth\s*\(\s*\)\s*\+\s*1/.test(ctx.body) && !/\+\s*1\s*\+\s*[^\n;]*getMonth/.test(ctx.body)) {
+      const monthCalls = ctx.calls.filter((call) => isMethodCall(call, "getMonth"));
+      const yearCalls = ctx.calls.filter((call) => isMethodCall(call, "getFullYear"));
+      // A getMonth read is adjusted when it is the left side of a
+      // "+ 1", or when a "+ 1 +" chain earlier in its statement
+      // feeds it; both shapes are read from the tree and the
+      // statement text before the call.
+      const adjusted = monthCalls.some((call) =>
+        (call.parentOperator === "+" && call.parentSide === "left" && call.parentSiblingText === "1") ||
+        (() => {
+          const before = ctx.body.slice(0, call.calleeNameIndex);
+          const segment = before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf(";")) + 1);
+          return /\+\s*1\s*\+[^\n;]*$/.test(segment);
+        })());
+      if (monthCalls.length > 0 && !adjusted) {
         out.push({ inputClass: "zero-indexed-month", construct: ".getMonth() used with no + 1", assumption: "Assumes getMonth returns the human month number from 1 to 12, so it can be used as the month as it stands", breakingInput: "Any date, where the month comes out one behind, and month 00 for January" });
-        const yearPadded = /padStart/.test(ctx.body) &&
+        const yearPadded = hasMember(ctx, "padStart") &&
           /(?:year|fullYear)[^;]*padStart/i.test(ctx.body);
-        if (/\.getFullYear\s*\(\s*\)/.test(ctx.body) && /padStart/.test(ctx.body) && !yearPadded) {
+        if (yearCalls.length > 0 && hasMember(ctx, "padStart") && !yearPadded) {
           out.push({ inputClass: "year-not-padded", construct: "the year from getFullYear used unpadded while month and day are padded", assumption: "Assumes the year always renders as four digits on its own, so only the month and day need padding", breakingInput: "A date in a year before 1000" });
         }
       }
-      const yearDiff = /getFullYear\s*\(\s*\)\s*-/.test(ctx.body) || /-\s*[A-Za-z_$][\w$]*(?:\s*\.\s*\w+)*\s*\.?\s*getFullYear/.test(ctx.body);
-      const twoYears = (ctx.body.match(/getFullYear\s*\(\s*\)/g) || []).length >= 2;
-      if (twoYears && yearDiff && !/getMonth|getDate/.test(ctx.body.replace(/getFullYear/g, ""))) {
+      const yearDiff = ctx.binaries.some((binary) =>
+        binary.operator === "-" &&
+        (binary.leftCalleeName === "getFullYear" || binary.rightCalleeName === "getFullYear" ||
+          /(?:^|\.)getFullYear$/.test(binary.rightText.replace(/\s+/g, ""))));
+      if (yearCalls.length >= 2 && yearDiff && !hasMethodCall(ctx, "getMonth") && !hasMethodCall(ctx, "getDate")) {
         out.push({ inputClass: "birthday-boundary", construct: "age as a difference of getFullYear values with no month or day comparison", assumption: "Assumes age is just the difference between the calendar years, so this year's birthday has always already happened", breakingInput: "A person whose birthday is still ahead in the current year" });
       }
       return out;
@@ -985,8 +1110,12 @@ const RULES: Rule[] = [
   {
     ruleId: "middle-index-without-sort",
     detect(ctx) {
-      if (!/Math\s*\.\s*floor\s*\([^)]*\.length\s*\/\s*2/.test(ctx.body)) return [];
-      if (/\.sort\s*\(/.test(ctx.body)) return [];
+      const found = ctx.calls.some((call) =>
+        call.calleeObject === "Math" && call.calleeName === "floor" &&
+        call.argOperators[0] === "/" && call.argRightTexts[0] === "2" &&
+        (call.argTexts[0] ?? "").includes(".length"));
+      if (!found) return [];
+      if (hasMethodCall(ctx, "sort")) return [];
       const construct = "the element at Math.floor(length / 2) returned with no sort";
       return [
         { inputClass: "unsorted-input", construct, assumption: "Assumes the list arrives already sorted, so the middle element is the median", breakingInput: "An unsorted list, such as [3, 1, 2]" },
@@ -997,8 +1126,8 @@ const RULES: Rule[] = [
   {
     ruleId: "string-slice-truncation",
     detect(ctx) {
-      if (!/\.slice\s*\(\s*0\s*,/.test(ctx.body)) return [];
-      if (!/\.length\s*(?:<=|<)/.test(ctx.body)) return [];
+      if (!ctx.calls.some((call) => isMethodCall(call, "slice") && call.argCount >= 2 && call.argTexts[0] === "0")) return [];
+      if (!ctx.binaries.some((binary) => (binary.operator === "<" || binary.operator === "<=") && binary.leftText.replace(/\s+/g, "").endsWith(".length"))) return [];
       return [
         { inputClass: "surrogate-pair-split", construct: ".slice(0, maxLength) on text", assumption: "Assumes one string element is one character, so slicing to a length cuts between characters", breakingInput: "Text holding an emoji or another character outside the basic multilingual plane at the cut point" },
       ];
@@ -1007,8 +1136,9 @@ const RULES: Rule[] = [
   {
     ruleId: "hex-slice-offsets",
     detect(ctx) {
-      if (!/parseInt\s*\(/.test(ctx.body) || !/,\s*16\s*\)/.test(ctx.body)) return [];
-      if (!/\.slice\s*\(\s*1\s*,\s*3\s*\)/.test(ctx.body)) return [];
+      if (!ctx.calls.some((call) => call.calleeName === "parseInt")) return [];
+      if (!ctx.calls.some((call) => call.argCount >= 2 && call.argTexts[call.argCount - 1] === "16")) return [];
+      if (!ctx.calls.some((call) => isMethodCall(call, "slice") && call.argCount === 2 && call.argTexts[0] === "1" && call.argTexts[1] === "3")) return [];
       const out: RuleFinding[] = [];
       if (/or not|without|no leading/.test(ctx.docLower) || /accepts the leading/.test(ctx.docLower)) {
         out.push({ inputClass: "leading-hash-assumed", construct: ".slice(1, 3) and fixed offsets from index 1", assumption: "Assumes the text always starts with a leading \"#\", so slicing from index 1 starts at the first digit", breakingInput: "A colour with no leading \"#\", such as ff0000" });
@@ -1045,7 +1175,7 @@ const RULES: Rule[] = [
   {
     ruleId: "filter-boolean",
     detect(ctx) {
-      if (!/\.filter\s*\(\s*Boolean\s*\)/.test(ctx.body)) return [];
+      if (!ctx.calls.some((call) => isMethodCall(call, "filter") && call.argCount === 1 && call.argTypes[0] === "identifier" && call.argTexts[0] === "Boolean")) return [];
       return [
         { inputClass: "falsy-values-removed", construct: ".filter(Boolean)", assumption: "Assumes the only values to remove are the ones Boolean rejects, so 0, false and \"\" are removed along with null and undefined", breakingInput: "A list holding 0, false or \"\" alongside null and undefined" },
       ];
@@ -1058,9 +1188,10 @@ const RULES: Rule[] = [
       // fallback are caller-supplied: a stored falsy value reads as
       // absent.
       for (const param of ctx.params) {
-        const pattern = new RegExp(`${escapeRegExp(param)}\\s*\\[[^\\]]*\\]\\s*\\|\\|\\s*([A-Za-z_$][\\w$]*)`);
-        const m = ctx.body.match(pattern);
-        if (m && ctx.params.includes(m[1])) {
+        const binary = ctx.binaries.find((candidate) =>
+          candidate.operator === "||" && candidate.leftType === "subscript_expression" &&
+          candidate.leftObjectText === param);
+        if (binary && binary.rightType === "identifier" && ctx.params.includes(binary.rightText)) {
           return [
             { inputClass: "falsy-stored-value", construct: `${param}[key] || fallback`, assumption: "Assumes a stored value is never falsy, so || only ever falls back when the key is absent", breakingInput: "A stored value of 0, false or \"\"" },
           ];
@@ -1072,7 +1203,7 @@ const RULES: Rule[] = [
   {
     ruleId: "loose-equality",
     detect(ctx) {
-      if (!/(?<![=!<>])==(?!=)/.test(ctx.body)) return [];
+      if (!ctx.binaries.some((binary) => binary.operator === "==")) return [];
       if (!/same value and same type|identical|same type/.test(ctx.docLower)) return [];
       return [
         { inputClass: "loose-equality-coercion", construct: "== comparison", assumption: "Assumes == only matches values that are identical in value and type, so no coercion happens across types", breakingInput: "The string \"1\" compared with the number 1, or null compared with undefined" },
@@ -1103,8 +1234,8 @@ const RULES: Rule[] = [
   {
     ruleId: "whole-object-dedupe-key",
     detect(ctx) {
-      if (!/JSON\s*\.\s*stringify\s*\(/.test(ctx.body)) return [];
-      if (/JSON\s*\.\s*parse/.test(ctx.body)) return [];
+      if (!ctx.calls.some((call) => call.calleeObject === "JSON" && call.calleeName === "stringify")) return [];
+      if (ctx.members.some((member) => member.objectText === "JSON" && member.property === "parse")) return [];
       if (!/by (?:their |its |the )?id\b/.test(ctx.docLower)) return [];
       return [
         { inputClass: "whole-object-key-not-id", construct: "JSON.stringify(item) used as the dedupe key", assumption: "Assumes two records are duplicates exactly when their whole contents match, so keying by the whole record matches keying by id", breakingInput: "Two records sharing an id but differing in another field" },
@@ -1114,7 +1245,7 @@ const RULES: Rule[] = [
   {
     ruleId: "flat-without-depth",
     detect(ctx) {
-      if (!/\.flat\s*\(\s*\)/.test(ctx.body)) return [];
+      if (!ctx.calls.some((call) => isMethodCall(call, "flat") && call.argCount === 0)) return [];
       if (!/fully|however deep/.test(ctx.docLower)) return [];
       return [
         { inputClass: "flat-depth-one", construct: ".flat() with no depth", assumption: "Assumes nesting never goes more than one level deep, so a one-level flatten flattens everything", breakingInput: "A list nested two or more levels deep" },
@@ -1138,9 +1269,12 @@ const RULES: Rule[] = [
   {
     ruleId: "paging-slice-offset",
     detect(ctx) {
-      const m = ctx.body.match(/\.slice\s*\(\s*([A-Za-z_$][\w$]*)\s*\*\s*([A-Za-z_$][\w$]*)\s*,/);
-      if (!m) return [];
-      if (!ctx.params.includes(m[1]) || !ctx.params.includes(m[2])) return [];
+      const call = ctx.calls.find((candidate) =>
+        isMethodCall(candidate, "slice") && candidate.argCount >= 2 &&
+        candidate.argOperators[0] === "*" &&
+        candidate.argLeftTypes[0] === "identifier" && candidate.argRightTypes[0] === "identifier");
+      if (!call) return [];
+      if (!ctx.params.includes(call.argLeftTexts[0]!) || !ctx.params.includes(call.argRightTexts[0]!)) return [];
       if (!/numbered from 1|page 1 is the first/.test(ctx.docLower)) return [];
       return [
         { inputClass: "page-off-by-one", construct: ".slice(page * perPage, ...) with a 1-based page", assumption: "Assumes the 1-based page number works as a 0-based slice offset, so page 1 starts at the first item", breakingInput: "Page 1 of any list" },
@@ -1162,9 +1296,9 @@ const RULES: Rule[] = [
     ruleId: "string-replace-first-only",
     detect(ctx) {
       const out: RuleFinding[] = [];
-      const m = ctx.body.match(/\.replace\s*\(/);
-      if (m) {
-        const pattern = literalAt(ctx.rawBody, m.index! + m[0].length);
+      const call = ctx.calls.find((candidate) => isMethodCall(candidate, "replace"));
+      if (call) {
+        const pattern = literalAt(ctx.rawBody, call.openParenIndex + 1);
         if (pattern === " ") {
           out.push({ inputClass: "only-first-space-replaced", construct: ".replace(\" \", ...) with a string pattern", assumption: "Assumes replacing a string pattern replaces every occurrence, so every space is replaced, not just the first", breakingInput: "Text with two or more spaces" });
           if (/punctuation removed|punctuation/.test(ctx.docLower) && !/\[\^/.test(ctx.rawFull)) {
@@ -1190,11 +1324,11 @@ const RULES: Rule[] = [
   {
     ruleId: "permissive-email-check",
     detect(ctx) {
-      if (!/\.includes\s*\(/.test(ctx.body)) return [];
+      if (!hasMethodCall(ctx, "includes")) return [];
       if (!/exactly one/.test(ctx.docLower)) return [];
-      const includesCount = (ctx.body.match(/\.includes\s*\(/g) || []).length;
+      const includesCount = ctx.calls.filter((call) => isMethodCall(call, "includes")).length;
       if (includesCount < 2) return [];
-      if (/indexOf|split/.test(ctx.body)) return [];
+      if (hasMember(ctx, "indexOf") || hasMember(ctx, "split")) return [];
       return [
         { inputClass: "over-permissive-check", construct: "a chain of includes checks as the whole validation", assumption: "Assumes containing \"@\" and \".\" somewhere is enough to establish the shape the contract describes, so position and count never matter", breakingInput: "An address with an empty local part, a doubled \"@\", or a dot in the wrong place" },
       ];
@@ -1214,8 +1348,8 @@ const RULES: Rule[] = [
   {
     ruleId: "partial-clamp",
     detect(ctx) {
-      const hasMin = /Math\s*\.\s*min\s*\(/.test(ctx.body);
-      const hasMax = /Math\s*\.\s*max\s*\(/.test(ctx.body);
+      const hasMin = ctx.calls.some((call) => call.calleeObject === "Math" && call.calleeName === "min");
+      const hasMax = ctx.calls.some((call) => call.calleeObject === "Math" && call.calleeName === "max");
       if (hasMin && !hasMax && /range 0|from 0|minimum|at least 0|no less than 0/.test(ctx.docLower)) {
         return [
           { inputClass: "negative-value", construct: "Math.min applying an upper clamp with no lower clamp", assumption: "Assumes values never go below the bottom of the range the contract describes, so only the upper clamp is needed", breakingInput: "A negative value" },
@@ -1245,9 +1379,9 @@ const RULES: Rule[] = [
   {
     ruleId: "palindrome-without-normalisation",
     detect(ctx) {
-      if (!/\.split\s*\(/.test(ctx.body) || !/\.reverse\s*\(\s*\)/.test(ctx.body)) return [];
+      if (!hasMethodCall(ctx, "split") || !ctx.calls.some((call) => isMethodCall(call, "reverse") && call.argCount === 0)) return [];
       if (!/ignoring letter case|ignoring case/.test(ctx.docLower)) return [];
-      if (/toLowerCase|replace/.test(ctx.body)) return [];
+      if (hasMember(ctx, "toLowerCase") || hasMember(ctx, "replace")) return [];
       return [
         { inputClass: "no-normalisation", construct: "the raw text compared with its reverse", assumption: "Assumes the text arrives already normalised, so case, spaces and punctuation never affect the comparison the contract describes", breakingInput: "A phrase whose case, spaces or punctuation differ between the two directions" },
       ];
