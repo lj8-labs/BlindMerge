@@ -41,7 +41,7 @@
 
 import { extractAssumptions } from "../extractor/extract.js";
 import { buildCodeView, braceDepths, matchBrace, matchParen } from "./codeview.js";
-import { functionParseError, PARSE_ERROR_REASON } from "../parser/parse.js";
+import { functionParseError, parseJavaScript, PARSE_ERROR_REASON } from "../parser/parse.js";
 
 export const IN_SCOPE_EXTENSIONS = [".js", ".mjs", ".cjs"];
 export const MAX_FILES_WALKED = 1000;
@@ -434,10 +434,31 @@ function paramGroups(paramsText) {
 // sliceEnd, params, exportedHint, kind } where the slice is the
 // function's own source in a form the extractor accepts (a
 // declaration, or a const binding for bound/property shapes).
+//
+// Function-finding walks the shared tree-sitter parse of the file
+// (src/parser/parse.js): the grammar decides what is a function and
+// where it starts and ends, so the hand-written text scanning this
+// collection used to do is gone. The positional gates the
+// collection has always applied are kept exactly, because they are
+// part of what discovery reports: declarations, bindings and
+// export assignments must begin a line of the code view (only
+// spaces and tabs before them, comments blanked there) at brace
+// depth 0, and property and method shapes are collected only
+// outside the slices of those first three shapes. Two behaviours
+// of the text collection are preserved deliberately, for the same
+// reason:
+//   - An async arrow with a parenthesised parameter list bound to
+//     a name or an export (const f = async (x) => ..., exports.f =
+//     async (x) => ...) is not collected: the text collection's
+//     paren matching never landed on its parameter list, so those
+//     functions have never been reported. The same shape as an
+//     object property IS collected, as it was before.
+//   - A function handed back from a ternary branch (cond ? name :
+//     function ...) is collected under the branch name, the shape
+//     the text collection's property pattern produced.
 function collectCandidates(source, view, depths) {
   const candidates = [];
   const seenStarts = new Set();
-  let m;
 
   const push = (candidate) => {
     if (seenStarts.has(candidate.start)) return;
@@ -445,177 +466,300 @@ function collectCandidates(source, view, depths) {
     candidates.push(candidate);
   };
 
-  // A. Function declarations, optionally exported / async.
-  const decl = new RegExp(
-    `(?:^|\\n)([ \\t]*)(export\\s+)?(default\\s+)?(async\\s+)?function\\s*\\*?\\s*(${IDENT})\\s*\\(`, "g");
-  while ((m = decl.exec(view)) !== null) {
-    const start = m.index + m[0].indexOf("function") - (m[3] ? "default ".length : 0) -
-      (m[2] ? "export ".length : 0) - (m[4] ? "async ".length : 0);
-    const defStart = m.index + (m[0].startsWith("\n") ? 1 : 0) + m[1].length;
-    if (depths[defStart] !== 0) continue;
-    const parenIdx = m.index + m[0].length - 1;
-    const parenEnd = matchParen(view, parenIdx);
-    if (parenEnd === -1) continue;
-    let braceIdx = parenEnd + 1;
-    while (braceIdx < view.length && /\s/.test(view[braceIdx])) braceIdx += 1;
-    if (view[braceIdx] !== "{") continue;
-    const fnIdx = m.index + m[0].indexOf("function");
-    const sliceStartA = m[4] ? m.index + m[0].indexOf("async") : fnIdx;
-    push({
-      name: m[5], start: defStart, kind: "declaration",
-      sliceStart: sliceStartA, sliceEnd: bodyEnd(view, braceIdx),
-      params: paramNames(view.slice(parenIdx + 1, parenEnd)),
-      exportedHint: Boolean(m[2]),
-    });
-  }
-
-  // B. Variable bindings of a function or arrow expression,
-  // optionally exported (ES modules).
-  const bound = new RegExp(
-    `(?:^|\\n)([ \\t]*)(export\\s+)?(const|let|var)\\s+(${IDENT})\\s*=\\s*(async\\s+)?(function\\s*(?:${IDENT}\\s*)?\\(|\\(|${IDENT}\\s*=>)`, "g");
-  while ((m = bound.exec(view)) !== null) {
-    const defStart = m.index + (m[0].startsWith("\n") ? 1 : 0) + m[1].length;
-    if (depths[defStart] !== 0) continue;
-    const valueStart = m.index + m[0].length - m[6].length;
-    let sliceEnd;
-    let params;
-    if (m[6].startsWith("function")) {
-      const parenIdx = view.indexOf("(", valueStart);
-      const parenEnd = matchParen(view, parenIdx);
-      if (parenEnd === -1) continue;
-      let braceIdx = parenEnd + 1;
-      while (braceIdx < view.length && /\s/.test(view[braceIdx])) braceIdx += 1;
-      if (view[braceIdx] !== "{") continue;
-      sliceEnd = bodyEnd(view, braceIdx);
-      params = paramNames(view.slice(parenIdx + 1, parenEnd));
-    } else if (m[6].startsWith("(")) {
-      const parenIdx = valueStart + (m[5] ? "async ".length : 0);
-      const parenEnd = matchParen(view, parenIdx);
-      if (parenEnd === -1) continue;
-      let arrowIdx = parenEnd + 1;
-      while (arrowIdx < view.length && /\s/.test(view[arrowIdx])) arrowIdx += 1;
-      if (!view.startsWith("=>", arrowIdx)) continue;
-      sliceEnd = arrowBodyEnd(view, arrowIdx + 2);
-      params = paramNames(view.slice(parenIdx + 1, parenEnd));
-    } else {
-      // Single-parameter arrow: name = x => ...
-      const single = m[6].match(new RegExp(`^(${IDENT})`))[1];
-      sliceEnd = arrowBodyEnd(view, m.index + m[0].length);
-      params = [single];
+  // Only spaces and tabs precede idx on its line of the code view.
+  const atLineStart = (idx) => {
+    const lineStart = view.lastIndexOf("\n", idx - 1) + 1;
+    for (let k = lineStart; k < idx; k += 1) {
+      if (view[k] !== " " && view[k] !== "\t") return false;
     }
-    push({
-      name: m[4], start: defStart, kind: "bound",
-      sliceStart: defStart + (m[2] ? "export ".length : 0), sliceEnd,
-      params, exportedHint: Boolean(m[2]),
-    });
-  }
+    return true;
+  };
 
-  // C. exports.name = <function/arrow> (CommonJS property export).
-  const dotFn = new RegExp(
-    `(?:^|\\n)([ \\t]*)(?:exports|module\\s*\\.\\s*exports)\\s*\\.\\s*(${IDENT})\\s*=\\s*(async\\s+)?(function\\s*(?:${IDENT}\\s*)?\\(|\\(|${IDENT}\\s*=>)`, "g");
-  while ((m = dotFn.exec(view)) !== null) {
-    const defStart = m.index + (m[0].startsWith("\n") ? 1 : 0) + m[1].length;
-    if (depths[defStart] !== 0) continue;
-    const valueStart = m.index + m[0].length - m[4].length;
-    let sliceEnd;
-    let params;
-    if (m[4].startsWith("function")) {
-      const parenIdx = view.indexOf("(", valueStart);
-      const parenEnd = matchParen(view, parenIdx);
-      if (parenEnd === -1) continue;
-      let braceIdx = parenEnd + 1;
-      while (braceIdx < view.length && /\s/.test(view[braceIdx])) braceIdx += 1;
-      if (view[braceIdx] !== "{") continue;
-      sliceEnd = bodyEnd(view, braceIdx);
-      params = paramNames(view.slice(parenIdx + 1, parenEnd));
-    } else if (m[4].startsWith("(")) {
-      const parenIdx = valueStart + (m[3] ? "async ".length : 0);
-      const parenEnd = matchParen(view, parenIdx);
-      if (parenEnd === -1) continue;
-      let arrowIdx = parenEnd + 1;
-      while (arrowIdx < view.length && /\s/.test(view[arrowIdx])) arrowIdx += 1;
-      if (!view.startsWith("=>", arrowIdx)) continue;
-      sliceEnd = arrowBodyEnd(view, arrowIdx + 2);
-      params = paramNames(view.slice(parenIdx + 1, parenEnd));
-    } else {
-      const single = m[4].match(new RegExp(`^(${IDENT})`))[1];
-      sliceEnd = arrowBodyEnd(view, m.index + m[0].length);
-      params = [single];
+  // True when a function-shaped node carries an async prefix (an
+  // "async" token before its parameter list).
+  const hasAsyncPrefix = (node) => {
+    for (let i = 0; i < node.childCount; i += 1) {
+      const child = node.child(i);
+      if (child.type === "async") return true;
+      if (child.type === "function" || child.type === "formal_parameters" ||
+        child.type === "identifier" || child.type === "statement_block") return false;
     }
-    // The extractor accepts a binding, so the slice is rebuilt as one
-    // in classifyFunction; sliceStart marks the value for that.
-    push({
-      name: m[2], start: defStart, kind: "export-assignment",
-      sliceStart: valueStart, sliceEnd, params, exportedHint: true,
-      rebuildAsBinding: true, async: Boolean(m[3]),
-    });
-  }
+    return false;
+  };
 
-  // D. Object-property functions and method shorthand (including
-  // class methods), outside any function body found above.
-  const ranges = candidates.map((c) => ({ start: c.sliceStart, end: c.sliceEnd }));
-  const insideFunction = (idx) => ranges.some((r) => idx > r.start && idx < r.end);
-
-  const property = new RegExp(
-    `(${IDENT})\\s*:\\s*(async\\s+)?(function\\s*(?:${IDENT}\\s*)?\\(|\\()`, "g");
-  while ((m = property.exec(view)) !== null) {
-    const start = m.index;
-    if (insideFunction(start)) continue;
-    // Must sit inside an object literal: the nearest unmatched "{"
-    // before it is at depth >= 1 and this entry is not a label or a
-    // ternary branch — the ":" shape with a function value is the
-    // object-property form in practice for the code this targets.
-    if (depths[start] < 1) continue;
-    let sliceEnd;
-    let params;
-    if (m[3].startsWith("function")) {
-      const parenIdx = m.index + m[0].indexOf("(");
-      const parenEnd = matchParen(view, parenIdx);
-      if (parenEnd === -1) continue;
-      let braceIdx = parenEnd + 1;
-      while (braceIdx < view.length && /\s/.test(view[braceIdx])) braceIdx += 1;
-      if (view[braceIdx] !== "{") continue;
-      sliceEnd = bodyEnd(view, braceIdx);
-      params = paramNames(view.slice(parenIdx + 1, parenEnd));
-    } else {
-      const parenIdx = m.index + m[0].length - 1;
-      const parenEnd = matchParen(view, parenIdx);
-      if (parenEnd === -1) continue;
-      let arrowIdx = parenEnd + 1;
-      while (arrowIdx < view.length && /\s/.test(view[arrowIdx])) arrowIdx += 1;
-      if (!view.startsWith("=>", arrowIdx)) continue;
-      sliceEnd = arrowBodyEnd(view, arrowIdx + 2);
-      params = paramNames(view.slice(parenIdx + 1, parenEnd));
+  // The index of a function node's "function" keyword. The slice of
+  // a rebuilt binding starts there; the async prefix, when present,
+  // is re-added by extractorSourceFor from candidate.async.
+  const functionKeywordStart = (node) => {
+    for (let i = 0; i < node.childCount; i += 1) {
+      const child = node.child(i);
+      if (child.type === "function") return child.startIndex;
     }
-    push({
-      name: m[1], start, kind: "property",
-      sliceStart: m.index + m[0].length - m[3].length,
-      sliceEnd, params, exportedHint: false, rebuildAsBinding: true,
-      async: Boolean(m[2]),
-    });
-  }
+    return node.startIndex;
+  };
+
+  // Parameter names read from the view text between the parentheses
+  // of a formal parameter list, exactly as the collection has
+  // always read them (the view blanks literal contents, so a comma
+  // inside a default value's string is never a separator).
+  const formalParams = (paramsNode) =>
+    paramNames(view.slice(paramsNode.startIndex + 1, paramsNode.endIndex - 1));
+
+  // The candidate for a function expression or arrow function
+  // handed over as a property value (an object pair, or a ternary
+  // branch under the branch's name), or null when the shape is not
+  // collected: generator expressions never are, and an arrow with a
+  // lone unparenthesised parameter is not collected in this
+  // position either.
+  const propertyValueCandidate = (value, name, start) => {
+    if (value.type === "function_expression") {
+      const paramsNode = value.childForFieldName("parameters");
+      const bodyNode = value.childForFieldName("body");
+      if (!paramsNode || !bodyNode) return null;
+      return {
+        name, start, kind: "property",
+        sliceStart: functionKeywordStart(value), sliceEnd: bodyNode.endIndex,
+        params: formalParams(paramsNode),
+        exportedHint: false, rebuildAsBinding: true,
+        async: hasAsyncPrefix(value),
+      };
+    }
+    if (value.type === "arrow_function") {
+      const paramsNode = value.childForFieldName("parameters");
+      const bodyNode = value.childForFieldName("body");
+      if (!paramsNode || !bodyNode) return null;
+      return {
+        name, start, kind: "property",
+        sliceStart: paramsNode.startIndex,
+        sliceEnd: arrowBodyEnd(view, bodyNode.startIndex),
+        params: formalParams(paramsNode),
+        exportedHint: false, rebuildAsBinding: true,
+        async: hasAsyncPrefix(value),
+      };
+    }
+    return null;
+  };
+
+  const declarations = [];
+  const bound = [];
+  const exportAssigned = [];
+  const properties = [];
+  const methods = [];
 
   const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "with",
     "function", "return", "typeof", "new", "else", "do"]);
-  const method = new RegExp(`(?:^|[{,};])\\s*(?:get\\s+|set\\s+|static\\s+|async\\s+)*(${IDENT})\\s*\\(`, "g");
-  while ((m = method.exec(view)) !== null) {
-    const nameIdx = m.index + m[0].indexOf(m[1]);
-    if (KEYWORDS.has(m[1])) continue;
-    if (insideFunction(nameIdx)) continue;
-    if (depths[nameIdx] < 1) continue;
-    if (seenStarts.has(nameIdx)) continue;
-    const parenIdx = m.index + m[0].length - 1;
-    const parenEnd = matchParen(view, parenIdx);
-    if (parenEnd === -1) continue;
-    let braceIdx = parenEnd + 1;
-    while (braceIdx < view.length && /\s/.test(view[braceIdx])) braceIdx += 1;
-    if (view[braceIdx] !== "{") continue;
-    push({
-      name: m[1], start: nameIdx, kind: "method",
-      sliceStart: nameIdx, sliceEnd: bodyEnd(view, braceIdx),
-      params: paramNames(view.slice(parenIdx + 1, parenEnd)),
-      exportedHint: false, rebuildAsBinding: true, methodShorthand: true,
-    });
+
+  const tree = parseJavaScript(source);
+  const stack = [tree.rootNode];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    for (let i = node.childCount - 1; i >= 0; i -= 1) {
+      stack.push(node.child(i));
+    }
+
+    if (node.type === "function_declaration" || node.type === "generator_function_declaration") {
+      // A. Function declarations, optionally exported / async.
+      const nameNode = node.childForFieldName("name");
+      const paramsNode = node.childForFieldName("parameters");
+      const bodyNode = node.childForFieldName("body");
+      if (!nameNode || !paramsNode || !bodyNode) continue;
+      const statement = node.parent && node.parent.type === "export_statement"
+        ? node.parent : node;
+      const defStart = statement.startIndex;
+      if (!atLineStart(defStart) || depths[defStart] !== 0) continue;
+      declarations.push({
+        name: nameNode.text, start: defStart, kind: "declaration",
+        sliceStart: node.startIndex, sliceEnd: bodyNode.endIndex,
+        params: formalParams(paramsNode),
+        exportedHint: statement !== node,
+      });
+    } else if (node.type === "lexical_declaration" || node.type === "variable_declaration") {
+      // B. Variable bindings of a function or arrow expression,
+      // optionally exported (ES modules). Only the first declarator
+      // can carry the binding: the text collection matched it
+      // directly after the keyword.
+      const statement = node.parent && node.parent.type === "export_statement"
+        ? node.parent : node;
+      const defStart = statement.startIndex;
+      if (!atLineStart(defStart) || depths[defStart] !== 0) continue;
+      let declarator = null;
+      for (let i = 0; i < node.childCount; i += 1) {
+        if (node.child(i).type === "variable_declarator") { declarator = node.child(i); break; }
+      }
+      if (!declarator) continue;
+      const nameNode = declarator.childForFieldName("name");
+      const value = declarator.childForFieldName("value");
+      if (!nameNode || nameNode.type !== "identifier" || !value) continue;
+      const base = {
+        name: nameNode.text, start: defStart, kind: "bound",
+        sliceStart: defStart + (statement !== node ? "export ".length : 0),
+        exportedHint: statement !== node,
+      };
+      if (value.type === "function_expression") {
+        const paramsNode = value.childForFieldName("parameters");
+        const bodyNode = value.childForFieldName("body");
+        if (!paramsNode || !bodyNode) continue;
+        bound.push({ ...base, sliceEnd: bodyNode.endIndex, params: formalParams(paramsNode) });
+      } else if (value.type === "arrow_function") {
+        const paramsNode = value.childForFieldName("parameters");
+        const bodyNode = value.childForFieldName("body");
+        if (!bodyNode) continue;
+        if (paramsNode) {
+          // Preserved behaviour (see the header): an async arrow
+          // with a parenthesised parameter list is not collected
+          // in binding position.
+          if (hasAsyncPrefix(value)) continue;
+          bound.push({
+            ...base, sliceEnd: arrowBodyEnd(view, bodyNode.startIndex),
+            params: formalParams(paramsNode),
+          });
+        } else {
+          const single = value.childForFieldName("parameter");
+          if (!single) continue;
+          bound.push({
+            ...base, sliceEnd: arrowBodyEnd(view, bodyNode.startIndex),
+            params: [single.text],
+          });
+        }
+      }
+    } else if (node.type === "assignment_expression") {
+      // C. exports.name = <function/arrow> (CommonJS property
+      // export). The line and depth gates are applied to the start
+      // of the exports expression, which is what keeps a nested or
+      // mid-line assignment (a chain, a parenthesised statement, a
+      // later entry in a comma sequence) from being collected, as
+      // before.
+      const left = node.childForFieldName("left");
+      if (!left || left.type !== "member_expression") continue;
+      let plainAssign = false;
+      for (let i = 0; i < node.childCount; i += 1) {
+        if (node.child(i).type === "=") { plainAssign = true; break; }
+      }
+      if (!plainAssign) continue;
+      const object = left.childForFieldName("object");
+      const property = left.childForFieldName("property");
+      if (!object || !property || property.type !== "property_identifier") continue;
+      const isExportsObject =
+        (object.type === "identifier" && object.text === "exports") ||
+        (object.type === "member_expression" &&
+          object.childForFieldName("object") !== null &&
+          object.childForFieldName("object").type === "identifier" &&
+          object.childForFieldName("object").text === "module" &&
+          object.childForFieldName("property") !== null &&
+          object.childForFieldName("property").type === "property_identifier" &&
+          object.childForFieldName("property").text === "exports");
+      if (!isExportsObject) continue;
+      const defStart = left.startIndex;
+      if (!atLineStart(defStart) || depths[defStart] !== 0) continue;
+      const value = node.childForFieldName("right");
+      if (!value) continue;
+      const base = {
+        name: property.text, start: defStart, kind: "export-assignment",
+        exportedHint: true, rebuildAsBinding: true,
+      };
+      if (value.type === "function_expression") {
+        const paramsNode = value.childForFieldName("parameters");
+        const bodyNode = value.childForFieldName("body");
+        if (!paramsNode || !bodyNode) continue;
+        exportAssigned.push({
+          ...base, sliceStart: functionKeywordStart(value),
+          sliceEnd: bodyNode.endIndex, params: formalParams(paramsNode),
+          async: hasAsyncPrefix(value),
+        });
+      } else if (value.type === "arrow_function") {
+        const paramsNode = value.childForFieldName("parameters");
+        const bodyNode = value.childForFieldName("body");
+        if (!bodyNode) continue;
+        const isAsync = hasAsyncPrefix(value);
+        // Preserved behaviour (see the header): an async arrow
+        // with a parenthesised parameter list is not collected in
+        // export-assignment position either.
+        if (paramsNode && isAsync) continue;
+        if (paramsNode) {
+          exportAssigned.push({
+            ...base, sliceStart: paramsNode.startIndex,
+            sliceEnd: arrowBodyEnd(view, bodyNode.startIndex),
+            params: formalParams(paramsNode), async: isAsync,
+          });
+        } else {
+          const single = value.childForFieldName("parameter");
+          if (!single) continue;
+          exportAssigned.push({
+            ...base, sliceStart: single.startIndex,
+            sliceEnd: arrowBodyEnd(view, bodyNode.startIndex),
+            params: [single.text], async: isAsync,
+          });
+        }
+      }
+    } else if (node.type === "pair") {
+      // D. Object-property functions. Collected here and filtered
+      // below, once the A/B/C slices are known.
+      const key = node.childForFieldName("key");
+      const value = node.childForFieldName("value");
+      if (!key || key.type !== "property_identifier" || !value) continue;
+      const candidate = propertyValueCandidate(value, key.text, key.startIndex);
+      if (candidate) properties.push(candidate);
+    } else if (node.type === "ternary_expression") {
+      // D. A function handed back from a ternary branch, under the
+      // branch name (see the header).
+      const consequence = node.childForFieldName("consequence");
+      if (!consequence || consequence.type !== "identifier") continue;
+      let alternate = null;
+      let pastColon = false;
+      for (let i = 0; i < node.childCount; i += 1) {
+        const child = node.child(i);
+        if (child.type === ":") { pastColon = true; continue; }
+        if (pastColon && (child.type === "function_expression" || child.type === "arrow_function")) {
+          alternate = child;
+          break;
+        }
+      }
+      if (!alternate) continue;
+      const candidate = propertyValueCandidate(alternate, consequence.text, consequence.startIndex);
+      if (candidate) properties.push(candidate);
+    } else if (node.type === "method_definition") {
+      // D. Method shorthand in objects and classes, including
+      // getters, setters, static and async methods. Generator
+      // methods are not collected, as before.
+      const nameNode = node.childForFieldName("name");
+      if (!nameNode || nameNode.type !== "property_identifier") continue;
+      if (KEYWORDS.has(nameNode.text)) continue;
+      let generator = false;
+      for (let i = 0; i < node.childCount; i += 1) {
+        if (node.child(i).type === "*") { generator = true; break; }
+      }
+      if (generator) continue;
+      const paramsNode = node.childForFieldName("parameters");
+      const bodyNode = node.childForFieldName("body");
+      if (!paramsNode || !bodyNode) continue;
+      methods.push({
+        name: nameNode.text, start: nameNode.startIndex, kind: "method",
+        sliceStart: nameNode.startIndex, sliceEnd: bodyNode.endIndex,
+        params: formalParams(paramsNode),
+        exportedHint: false, rebuildAsBinding: true, methodShorthand: true,
+      });
+    }
+  }
+
+  // Property and method shapes are only collected outside any
+  // function body found above (the A/B/C slices), and inside at
+  // least one level of braces.
+  const ranges = [...declarations, ...bound, ...exportAssigned]
+    .map((c) => ({ start: c.sliceStart, end: c.sliceEnd }));
+  const insideFunction = (idx) => ranges.some((r) => idx > r.start && idx < r.end);
+
+  for (const candidate of declarations) push(candidate);
+  for (const candidate of bound) push(candidate);
+  for (const candidate of exportAssigned) push(candidate);
+  for (const candidate of properties) {
+    if (depths[candidate.start] < 1) continue;
+    if (insideFunction(candidate.start)) continue;
+    push(candidate);
+  }
+  for (const candidate of methods) {
+    if (depths[candidate.start] < 1) continue;
+    if (insideFunction(candidate.start)) continue;
+    push(candidate);
   }
 
   candidates.sort((a, b) => a.start - b.start);
