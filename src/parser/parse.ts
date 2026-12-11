@@ -37,9 +37,9 @@
 import Parser from "tree-sitter";
 import JavaScript from "tree-sitter-javascript";
 
-let sharedParser = null;
+let sharedParser: Parser | null = null;
 
-function getParser() {
+function getParser(): Parser {
   if (sharedParser === null) {
     sharedParser = new Parser();
     sharedParser.setLanguage(JavaScript as any);
@@ -50,24 +50,24 @@ function getParser() {
 // Parse one JavaScript source text and return the tree-sitter tree.
 // The caller owns nothing to release in the binding version in use;
 // trees are garbage-collected with their nodes.
-export function parseJavaScript(source) {
+export function parseJavaScript(source: string): Parser.Tree {
   return getParser().parse(source);
 }
 
 // Every descendant of `node` (including itself), in source order.
-function walk(node, visit) {
-  const stack = [node];
+function walk(node: Parser.SyntaxNode, visit: (node: Parser.SyntaxNode) => void): void {
+  const stack: Parser.SyntaxNode[] = [node];
   while (stack.length > 0) {
-    const current = stack.pop();
+    const current = stack.pop()!;
     visit(current);
     for (let i = current.childCount - 1; i >= 0; i -= 1) {
-      stack.push(current.child(i));
+      stack.push(current.child(i)!);
     }
   }
 }
 
 // True when the subtree rooted at `node` contains an ERROR node.
-export function subtreeHasError(node) {
+export function subtreeHasError(node: Parser.SyntaxNode): boolean {
   let found = false;
   walk(node, (current) => {
     if (current.type === "ERROR" || current.isMissing) found = true;
@@ -87,8 +87,8 @@ const FUNCTION_NODE_TYPES = new Set([
 
 // The first function node in a parsed source, in source order, or
 // null when the source holds no function at all.
-export function firstFunctionNode(root) {
-  let result = null;
+export function firstFunctionNode(root: Parser.SyntaxNode): Parser.SyntaxNode | null {
+  let result: Parser.SyntaxNode | null = null;
   walk(root, (current) => {
     if (result === null && FUNCTION_NODE_TYPES.has(current.type)) {
       result = current;
@@ -104,7 +104,7 @@ export function firstFunctionNode(root) {
 export const PARSE_ERROR_REASON =
   "It contains code that could not be parsed cleanly, so it was turned away rather than guessed at.";
 
-export function functionParseError(source) {
+export function functionParseError(source: string): string | null {
   if (typeof source !== "string" || source.trim() === "") return null;
   const tree = parseJavaScript(source);
   const fn = firstFunctionNode(tree.rootNode);
@@ -123,9 +123,9 @@ export function functionParseError(source) {
 // and newlines preserved and template interpolations kept as code.
 // Built from the parse tree: the grammar decides what is literal
 // text, so no lexical guessing remains in the engine.
-export function buildCodeView(source) {
+export function buildCodeView(source: string): string {
   const chars = source.split("");
-  const blank = (from, to) => {
+  const blank = (from: number, to: number): void => {
     for (let k = from; k < to; k += 1) {
       if (chars[k] !== "\n" && chars[k] !== "\r") chars[k] = " ";
     }
@@ -149,9 +149,9 @@ export function buildCodeView(source) {
 // terminator that ends a line comment, which sits outside the
 // comment node's range). Built from the parse tree, so comment-like
 // text inside a literal is never treated as a comment.
-export function stripComments(source) {
+export function stripComments(source: string): string {
   const tree = parseJavaScript(source);
-  const ranges = [];
+  const ranges: Array<[number, number]> = [];
   walk(tree.rootNode, (node) => {
     if (node.type === "comment") ranges.push([node.startIndex, node.endIndex]);
   });

@@ -123,7 +123,7 @@ function parseParams(source) {
         const m = part.trim().match(/^(?:\.\.\.)?([A-Za-z_$][\w$]*)/);
         return m ? m[1] : null;
     })
-        .filter(Boolean);
+        .filter((name) => name !== null);
 }
 const STRING_METHODS = [
     "split", "charAt", "trim", "trimStart", "trimEnd", "toLowerCase",
@@ -366,11 +366,12 @@ function unicodeVersionOf(value) {
     if (Array.isArray(value))
         return value.map(unicodeVersionOf);
     if (value !== null && typeof value === "object") {
+        const record = value;
         const out = {};
         let changed = false;
-        for (const key of Object.keys(value)) {
-            const next = unicodeVersionOf(value[key]);
-            if (next !== value[key])
+        for (const key of Object.keys(record)) {
+            const next = unicodeVersionOf(record[key]);
+            if (next !== record[key])
                 changed = true;
             out[key] = next;
         }
@@ -490,8 +491,15 @@ function makeContext(descriptors) {
         primary(entry, roles) {
             // The parameter the construct names, else the first parameter
             // with one of the preferred roles, else the first parameter.
+            // String() is load bearing here, not tidiness: builders with
+            // no construct of their own pass an entry without one, and the
+            // name loop then tests against the string "undefined", which
+            // is what RegExp.test's own coercion did with the missing
+            // value before the strict typing. A parameter literally named
+            // undefined is selected by that test, and the generated
+            // battery depends on it.
             for (const descriptor of descriptors) {
-                if (new RegExp(`\\b${escapeRegExp(descriptor.name)}\\b`).test(entry.construct)) {
+                if (new RegExp(`\\b${escapeRegExp(descriptor.name)}\\b`).test(String(entry.construct))) {
                     return descriptors.indexOf(descriptor);
                 }
             }
@@ -761,6 +769,8 @@ function fallbackArgs(ctx, entry) {
     if (ctx.descriptors.length === 0)
         return [];
     const i = ctx.primary(entry, ["array", "string", "number", "object", "date"]);
+    // primary cannot return null here: the descriptors are non-empty
+    // (checked above), and its last resort is index 0.
     const descriptor = ctx.descriptors[i];
     const text = entry.breakingInput.toLowerCase();
     let value;

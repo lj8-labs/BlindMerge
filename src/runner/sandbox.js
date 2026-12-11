@@ -35,11 +35,13 @@ function valuesMatch(actual, expected) {
         return false;
     if (Array.isArray(actual) !== Array.isArray(expected))
         return false;
-    const actualKeys = Object.keys(actual);
-    const expectedKeys = Object.keys(expected);
+    const actualRecord = actual;
+    const expectedRecord = expected;
+    const actualKeys = Object.keys(actualRecord);
+    const expectedKeys = Object.keys(expectedRecord);
     if (actualKeys.length !== expectedKeys.length)
         return false;
-    return expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(actual, key) && valuesMatch(actual[key], expected[key]));
+    return expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(actualRecord, key) && valuesMatch(actualRecord[key], expectedRecord[key]));
 }
 function runInWorker({ source, kind, name, args, timeoutMs, memoryLimitMb }) {
     return new Promise((resolve) => {

@@ -49,6 +49,25 @@
 
 import { stripComments } from "../parser/parse.js";
 
+// The shapes the screen reads and returns. A source the runner accepts
+// has one of three shapes; the screen's answer is a discriminated
+// union, so a caller holding an ok result has the name and kind, and a
+// caller holding a turned-away result has the code and the reason.
+export type SourceKind = "declaration" | "bound" | "expression";
+
+export type SourceAnalysis =
+  | { ok: true; name: string; kind: SourceKind }
+  | { ok: false; code: string; reason: string };
+
+// What checkPurity returns: the analysis itself when the shape is
+// unsupported, its own refusal for an async or generator function or
+// a rule hit, or the name and kind when the function passes. A refusal
+// carries no name or kind (name is read as undefined there, which the
+// runner's rejected-result shape relies on).
+export type PurityResult =
+  | { ok: true; name: string; kind: SourceKind; code?: undefined; reason?: undefined }
+  | { ok: false; code: string; reason: string; name?: undefined; kind?: undefined };
+
 // Pure Math members and constants: the only forms in which Math may
 // appear. The pure forms are a pure member reached by dot or by a
 // string-literal bracket key (Math.floor, Math['floor']), a pure
@@ -79,7 +98,7 @@ const PURE_MATH_DESTRUCTURING = new RegExp(
 
 // The source with every pure-member destructuring of Math removed, so
 // the randomness rule only judges the Math uses that remain.
-function withoutPureMathDestructuring(source) {
+function withoutPureMathDestructuring(source: string): string {
   return source.replace(PURE_MATH_DESTRUCTURING, "0");
 }
 
@@ -95,7 +114,7 @@ function withoutPureMathDestructuring(source) {
 // screen used to carry its own hand-written comment scanner; the
 // parse now decides what is a comment.
 
-const RULES = [
+const RULES: Array<{ code: string; pattern: RegExp; reason: string }> = [
   {
     code: "uses-randomness",
     // Math in any form other than a pure member or constant (see
@@ -185,7 +204,7 @@ const RULES = [
 //   const add = function (a, b) { ... }
 //   (a, b) => ...            (anonymous expression; display name "fn")
 //   a => ...                 (anonymous expression; display name "fn")
-export function analyseSource(source) {
+export function analyseSource(source: string): SourceAnalysis {
   if (typeof source !== "string" || source.trim() === "") {
     return { ok: false, code: "empty-source", reason: "No function was supplied." };
   }
@@ -243,7 +262,7 @@ const GENERATOR_SHAPE = /\bfunction\s*\*/;
 // Async functions are turned away: a promise result cannot be judged
 // synchronously by the runner, and timers/microtasks sit outside the
 // hard limits the sandbox enforces.
-export function checkPurity(source) {
+export function checkPurity(source: string): PurityResult {
   // Every check runs against the comment-normalised view, never the
   // raw source: a comment is whitespace, so it must not be able to
   // hide any screened construct from any rule. The shape is read from

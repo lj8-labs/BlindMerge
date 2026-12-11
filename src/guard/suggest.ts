@@ -64,9 +64,94 @@
 // copy of a testable function stays testable.
 
 import { extractAssumptions } from "../extractor/extract.js";
+import type { Assumption, ExtractionResult } from "../extractor/extract.js";
 import { runBattery } from "../battery/generate.js";
+import type { Battery, BatteryCase, GenerateOptions } from "../battery/generate.js";
 import { runCases } from "../runner/sandbox.js";
+import type { FunctionResult, RunnerRow, RunOptions } from "../runner/sandbox.js";
 import { argsToJson } from "../runner/serialize.js";
+
+// The suggester's shapes. The guard context is what a guard builder
+// reads about the function: its parameters with their inferred
+// roles, the doc's stated range where there is one, and the lookups
+// over them. A suggestion pairs one broken assumption with the guard
+// line for it; an entry without one carries the reason instead.
+export type GuardParamRole = "date" | "string" | "array" | "object" | "number" | "unknown";
+
+export interface GuardContext {
+  source: string;
+  docLower: string;
+  params: string[];
+  roles: Map<string, GuardParamRole>;
+  range: { low: string; high: string } | null;
+  fallback: (defaultValue: string) => string;
+  byRole: (role: GuardParamRole) => string | null;
+  byRoles: (list: GuardParamRole[]) => string | null;
+  primary: (entry: Assumption | null | undefined, rolesPreferred?: GuardParamRole[]) => string | null;
+  otherThan: (name: string) => string | null;
+}
+
+export interface GuardSuggestion {
+  assumptionId: string | null;
+  assumption: string;
+  inputClass: string | null;
+  kind: "targeted" | "standard" | "custom";
+  guard: string;
+}
+
+export interface Unsuggested {
+  assumptionId: string | null;
+  assumption: string;
+  inputClass: string | null;
+  reason: string;
+}
+
+export interface SuggestResult {
+  functionName: string | null;
+  testable: boolean;
+  status: string;
+  rejectionReason: string | null;
+  suggestions: GuardSuggestion[];
+  withoutSuggestion: Unsuggested[];
+  counts: { broke: number; suggested: number; withoutSuggestion: number };
+}
+
+export interface SuggestOptions {
+  extraction?: ExtractionResult;
+  battery?: Battery;
+}
+
+export interface SkippedGuard {
+  assumptionId: string | null;
+  reason: string;
+}
+
+export interface GuardedSource {
+  guardedSource: string | null;
+  applied: Array<string | null>;
+  skipped: SkippedGuard[];
+}
+
+export interface GuardVerification {
+  assumptionId: string | null;
+  before: "held" | "broke";
+  after: "held" | "broke";
+  combinedAfter: "held" | "broke";
+  flipped: boolean;
+}
+
+export interface VerifyOptions {
+  result?: FunctionResult;
+  runner?: RunOptions;
+}
+
+export interface VerifyResult {
+  guardedSource: string | null;
+  result: FunctionResult | null;
+  identicalCases: boolean;
+  skipped: SkippedGuard[];
+  verifications: GuardVerification[];
+}
 
 // ---------------------------------------------------------------------------
 // Source reading: parameters, roles, doc comment, contract values.
@@ -74,11 +159,11 @@ import { argsToJson } from "../runner/serialize.js";
 // module depends only on the other modules' public surfaces.)
 // ---------------------------------------------------------------------------
 
-function escapeRegExp(text) {
+function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function parseParams(source) {
+function parseParams(source: string): string[] {
   const text = source.trim();
   const definition = text.match(
     /function\s+[A-Za-z_$][\w$]*\s*\(|(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?(?:function\s*(?:[A-Za-z_$][\w$]*)?\s*)?\(|(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?[A-Za-z_$][\w$]*\s*=>|^(?:async\s+)?(?:function\s*(?:[A-Za-z_$][\w$]*)?\s*)?\(|^(?:async\s+)?[A-Za-z_$][\w$]*\s*=>/,
@@ -104,7 +189,7 @@ function parseParams(source) {
     }
   }
   if (close === -1) return [];
-  const parts = [];
+  const parts: string[] = [];
   let inner = 0;
   let current = "";
   for (const ch of text.slice(open + 1, close)) {
@@ -119,18 +204,18 @@ function parseParams(source) {
       const m = part.trim().match(/^(?:\.\.\.)?([A-Za-z_$][\w$]*)/);
       return m ? m[1] : null;
     })
-    .filter(Boolean);
+    .filter((name): name is string => name !== null);
 }
 
 // The doc comment at the head of the source: the block comment or run
 // of line comments before the function itself.
-function docOf(source) {
+function docOf(source: string): string {
   const text = source.trimStart();
   if (text.startsWith("/*")) {
     const end = text.indexOf("*/");
     if (end !== -1) return text.slice(0, end + 2);
   }
-  const lines = [];
+  const lines: string[] = [];
   for (const line of text.split("\n")) {
     const trimmed = line.trim();
     if (trimmed.startsWith("//")) lines.push(trimmed.replace(/^\/\/\s?/, ""));
@@ -142,7 +227,7 @@ function docOf(source) {
 // The fallback value the contract itself states, if it states one:
 // the value a guard should hand back for the shape it intercepts.
 // Read in a fixed order; null when the doc states none.
-function docFallback(docLower) {
+function docFallback(docLower: string): string | null {
   if (/returns?\s+0\b/.test(docLower)) return "0";
   if (/returns?\s+false\b/.test(docLower)) return "false";
   if (/returns?\s+true\b/.test(docLower)) return "true";
@@ -154,7 +239,7 @@ function docFallback(docLower) {
 }
 
 // A numeric range stated in the doc, such as "range 0 to 100".
-function docRange(docLower) {
+function docRange(docLower: string): { low: string; high: string } | null {
   const m = docLower.match(/(\d+(?:\.\d+)?)\s*(?:to|-|–)\s*(\d+(?:\.\d+)?)/);
   return m ? { low: m[1], high: m[2] } : null;
 }
@@ -178,7 +263,7 @@ const KNOWN_METHODS = new Set([
   "keys", "values", "entries",
 ]);
 
-function callsMethod(source, param, methods) {
+function callsMethod(source: string, param: string, methods: string[]): boolean {
   const p = escapeRegExp(param);
   return methods.some((method) =>
     new RegExp(`(?<![\\w$.])${p}\\s*\\.\\s*${method}\\s*\\(`).test(source));
@@ -186,7 +271,7 @@ function callsMethod(source, param, methods) {
 
 // What kind of value a parameter is fed, read the way the battery
 // reads it: from how the body uses it, then from its name.
-function inferRole(source, docLower, param) {
+function inferRole(source: string, docLower: string, param: string): GuardParamRole {
   const p = escapeRegExp(param);
   const lower = param.toLowerCase();
   if (callsMethod(source, param, DATE_METHODS)) return "date";
@@ -214,7 +299,7 @@ function inferRole(source, docLower, param) {
   return "unknown";
 }
 
-function makeContext(source) {
+function makeContext(source: string): GuardContext {
   const doc = docOf(source);
   const docLower = doc.replace(/\s+/g, " ").toLowerCase();
   const params = parseParams(source);
@@ -268,7 +353,7 @@ function makeContext(source) {
 // from the function itself, read by the context above.
 // ---------------------------------------------------------------------------
 
-const GUARDS = {
+const GUARDS: Record<string, (ctx: GuardContext, entry: Assumption) => string | null> = {
   "date-to-string": (ctx, entry) => {
     const o = ctx.primary(entry, ["object"]);
     return o ? `if (${o} && Object.values(${o}).some((v) => v && typeof v === "object" && typeof v.getTime === "function")) return undefined;` : null;
@@ -597,7 +682,7 @@ const GUARDS = {
 
 // Classes with no guard: the fix is a change to the computation
 // itself, not an early exit, so no one-line guard addresses them.
-const NO_GUARD = {
+const NO_GUARD: Record<string, string> = {
   "zero-indexed-month": "the month number itself must gain one in the computation; an early exit cannot supply it",
   "year-not-padded": "the year itself must be padded where it is rendered; an early exit cannot supply it",
   "minutes-not-padded": "the minutes themselves must be padded where they are rendered; an early exit cannot supply them",
@@ -605,16 +690,16 @@ const NO_GUARD = {
 };
 
 // The input classes with a guard builder above, sorted.
-export function coveredGuardClasses() {
+export function coveredGuardClasses(): string[] {
   return Object.keys(GUARDS).sort();
 }
 
 // The input classes deliberately offered no guard, sorted.
-export function noGuardClasses() {
+export function noGuardClasses(): string[] {
   return Object.keys(NO_GUARD).sort();
 }
 
-export function noGuardReason(inputClass) {
+export function noGuardReason(inputClass: string): string | null {
   return NO_GUARD[inputClass] ?? null;
 }
 
@@ -635,7 +720,7 @@ export function noGuardReason(inputClass) {
 // this returns null and the row is reported as having no guard,
 // never a guessed condition such as `=== 0` that cannot match the
 // input that broke.
-function guardForProbe(param, probe, value) {
+function guardForProbe(param: string, probe: string, value: unknown): string | null {
   switch (probe) {
     case "null":
       // The probe kind itself is the condition: the breaking value
@@ -688,7 +773,7 @@ function guardForProbe(param, probe, value) {
   }
 }
 
-function guardForCustom(ctx, args) {
+function guardForCustom(ctx: GuardContext, args: unknown): string | null {
   if (!Array.isArray(args)) return null;
   for (let k = 0; k < args.length; k += 1) {
     const param = ctx.params[k];
@@ -706,11 +791,11 @@ function guardForCustom(ctx, args) {
 // The suggestion as one display line: the guard itself, stating the
 // assumption it guards. This is the form a reader pastes; the guard
 // field alone is the form verification inserts.
-export function guardLine(suggestion) {
+export function guardLine(suggestion: GuardSuggestion): string {
   return `${suggestion.guard} // Guards: ${suggestion.assumption}`;
 }
 
-function cantSuggest(functionName, reason) {
+function cantSuggest(functionName: string | null | undefined, reason: string | null | undefined): SuggestResult {
   return {
     functionName: functionName ?? null,
     testable: false,
@@ -737,7 +822,7 @@ function cantSuggest(functionName, reason) {
 // At most one suggestion is offered per broke assumption, however
 // many rows tested it. The result is deterministic: broke groups are
 // visited in the order their first row appears in the result.
-export function suggestForResult(source, result, options: any = {}) {
+export function suggestForResult(source: string, result: FunctionResult, options: SuggestOptions = {}): SuggestResult {
   if (!result || typeof result !== "object" || !Array.isArray(result.rows)) {
     throw new TypeError("result must be a runner result");
   }
@@ -746,14 +831,15 @@ export function suggestForResult(source, result, options: any = {}) {
   if (!extraction.testable) return cantSuggest(extraction.functionName, extraction.rejectionReason);
 
   const ctx = makeContext(source);
-  const caseById = new Map<any, any>();
+  const caseById = new Map<string, BatteryCase>();
   if (options.battery && Array.isArray(options.battery.cases)) {
     for (const testCase of options.battery.cases) caseById.set(testCase.id, testCase);
   }
-  const entryById = new Map<any, any>(extraction.assumptions.map((entry) => [entry.id, entry]));
+  const entryById = new Map<string, Assumption>(extraction.assumptions.map((entry) => [entry.id, entry]));
 
-  const groups = [];
-  const groupByKey = new Map();
+  interface RowGroup { id: string | null; assumption: string; rows: RunnerRow[] }
+  const groups: RowGroup[] = [];
+  const groupByKey = new Map<string, RowGroup>();
   for (const row of result.rows) {
     const key = row.caseId ?? row.assumption;
     let group = groupByKey.get(key);
@@ -768,14 +854,14 @@ export function suggestForResult(source, result, options: any = {}) {
     (group) => group.rows.some((row) => row.status !== "held"),
   );
 
-  const suggestions = [];
-  const withoutSuggestion = [];
+  const suggestions: GuardSuggestion[] = [];
+  const withoutSuggestion: Unsuggested[] = [];
   for (const group of brokeGroups) {
     const testCase = group.id ? caseById.get(group.id) : undefined;
     const entry = group.id ? entryById.get(group.id) : undefined;
     const inputClass = testCase?.inputClass ?? entry?.inputClass ?? null;
     const assumption = group.assumption || entry?.assumption || "";
-    const noGuard = (reason) => withoutSuggestion.push({
+    const noGuard = (reason: string) => withoutSuggestion.push({
       assumptionId: group.id, assumption, inputClass, reason,
     });
 
@@ -843,7 +929,7 @@ export function suggestForResult(source, result, options: any = {}) {
 }
 
 // Run the battery and suggest guards for its result.
-export async function suggestGuards(source, options: any = {}) {
+export async function suggestGuards(source: string, options: GenerateOptions = {}): Promise<SuggestResult> {
   const { battery, result } = await runBattery(source, options);
   return suggestForResult(source, result, {
     battery,
@@ -855,7 +941,7 @@ export async function suggestGuards(source, options: any = {}) {
 // Public surface: the guarded copy and verification.
 // ---------------------------------------------------------------------------
 
-function matchBracket(text, open) {
+function matchBracket(text: string, open: number): number {
   const openCh = text[open];
   const closeCh = openCh === "(" ? ")" : openCh === "{" ? "}" : "]";
   let depth = 0;
@@ -872,14 +958,14 @@ function matchBracket(text, open) {
 // The index of the opening brace of the function's body, or -1 when
 // the source has no block body (an expression-bodied arrow has
 // nowhere to put a guard line).
-function findBodyBrace(source) {
+function findBodyBrace(source: string): number {
   const text = source.trimStart();
   const offset = source.length - text.length;
   const definition = text.match(
     /function\s+[A-Za-z_$][\w$]*\s*\(|(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?(?:function\s*(?:[A-Za-z_$][\w$]*)?\s*)?\(|(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?\(|^(?:async\s+)?(?:function\s*(?:[A-Za-z_$][\w$]*)?\s*)?\(/,
   );
   if (definition) {
-    const open = text.indexOf("(", definition.index);
+    const open = text.indexOf("(", definition.index!);
     const close = matchBracket(text, open);
     if (close === -1) return -1;
     let cursor = close + 1;
@@ -903,10 +989,10 @@ function findBodyBrace(source) {
 // altered and nothing is written anywhere. Suggestions whose guard
 // is not a single line, and every suggestion when the function has
 // no block body, are reported as skipped with the reason.
-export function buildGuardedSource(source, suggestions) {
+export function buildGuardedSource(source: string, suggestions: GuardSuggestion[]): GuardedSource {
   if (!Array.isArray(suggestions)) throw new TypeError("suggestions must be a list");
-  const skipped = [];
-  const usable = [];
+  const skipped: SkippedGuard[] = [];
+  const usable: GuardSuggestion[] = [];
   for (const suggestion of suggestions) {
     if (!suggestion.guard || suggestion.guard.includes("\n")) {
       skipped.push({
@@ -944,7 +1030,7 @@ export function buildGuardedSource(source, suggestions) {
   };
 }
 
-function groupStatus(result, assumptionId) {
+function groupStatus(result: FunctionResult | null, assumptionId: string | null): "held" | "broke" {
   if (!result || result.rejected) return "broke";
   const rows = result.rows.filter(
     (row) => (row.caseId ?? row.assumption) === assumptionId,
@@ -988,7 +1074,12 @@ function groupStatus(result, assumptionId) {
 //           caller already has it; without it, the original source
 //           is run against the cases first
 //   runner  sandbox limits passed through to every run
-export async function verifyGuards(source, suggestions, cases, options: any = {}) {
+export async function verifyGuards(
+  source: string,
+  suggestions: GuardSuggestion[],
+  cases: BatteryCase[],
+  options: VerifyOptions = {},
+): Promise<VerifyResult> {
   if (!Array.isArray(cases)) throw new TypeError("cases must be a list");
   const signature = () => JSON.stringify(
     cases.map((testCase) => [testCase.id ?? null, argsToJson(testCase.args || [])]),
@@ -1013,10 +1104,10 @@ export async function verifyGuards(source, suggestions, cases, options: any = {}
   }
   const after = await runCases(built.guardedSource, cases, options.runner ?? {});
   const skippedIds = new Set(built.skipped.map((entry) => entry.assumptionId));
-  const combinedStatus = (suggestion) => (skippedIds.has(suggestion.assumptionId)
+  const combinedStatus = (suggestion: GuardSuggestion) => (skippedIds.has(suggestion.assumptionId)
     ? groupStatus(before, suggestion.assumptionId)
     : groupStatus(after, suggestion.assumptionId));
-  const verifications = [];
+  const verifications: GuardVerification[] = [];
   for (const suggestion of suggestions) {
     const beforeStatus = groupStatus(before, suggestion.assumptionId);
     let afterStatus = beforeStatus;
@@ -1053,7 +1144,7 @@ export async function verifyGuards(source, suggestions, cases, options: any = {}
 // combined copy run as supplementary data). Returns every stage,
 // so a caller can render the wall from the original result and the
 // verdicts from the verification without re-deriving anything.
-export async function runWithGuards(source, options: any = {}) {
+export async function runWithGuards(source: string, options: GenerateOptions = {}) {
   const { battery, result } = await runBattery(source, options);
   const suggestionResult = suggestForResult(source, result, {
     battery,

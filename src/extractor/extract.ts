@@ -51,6 +51,67 @@
 import { checkPurity, analyseSource } from "../runner/purity.js";
 import { buildCodeView, functionParseError, PARSE_ERROR_REASON } from "../parser/parse.js";
 
+// The extractor's shapes. A function context is everything the rules
+// read about one function; a finding is one rule's raw entry before
+// runRules stamps it with the function's name and rule id; an
+// assumption is the finished entry the battery consumes.
+export interface FunctionContext {
+  name: string;
+  params: string[];
+  doc: string;
+  docLower: string;
+  body: string;
+  full: string;
+  rawBody: string;
+  rawFull: string;
+}
+
+export interface RuleFinding {
+  inputClass: string;
+  construct: string;
+  assumption: string;
+  breakingInput: string;
+}
+
+export interface Rule {
+  ruleId: string;
+  detect: (ctx: FunctionContext) => RuleFinding[];
+}
+
+export interface Assumption {
+  id: string;
+  function: string;
+  ruleId: string;
+  inputClass: string;
+  assumption: string;
+  construct: string;
+  breakingInput: string;
+  caseTemplate: { id: string; assumption: string };
+}
+
+export type ExtractionResult =
+  | {
+      functionName: string;
+      testable: true;
+      status: string;
+      rejectionCode: null;
+      rejectionReason: null;
+      assumptions: Assumption[];
+    }
+  | {
+      functionName: string | null;
+      testable: false;
+      status: string;
+      rejectionCode: string | null;
+      rejectionReason: string | null;
+      assumptions: Assumption[];
+    };
+
+// The polarity of a guard atom: "safe" when the atom being true means
+// the construct cannot break, "unsafe" when it means it can, null
+// when the condition holds no atom for the target.
+type GuardPolarity = "safe" | "unsafe" | null;
+
 // ---------------------------------------------------------------------------
 // Code view: the shared tree-sitter view from src/parser/parse.js,
 // imported below. It blanks comments, string contents, template text
@@ -66,12 +127,12 @@ import { buildCodeView, functionParseError, PARSE_ERROR_REASON } from "../parser
 // Small structural helpers over the code view.
 // ---------------------------------------------------------------------------
 
-function escapeRegExp(text) {
+function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 // Matching close bracket for the bracket at `open` in the view.
-function matchBracket(view, open) {
+function matchBracket(view: string, open: number): number {
   const openCh = view[open];
   const closeCh = openCh === "(" ? ")" : openCh === "{" ? "}" : "]";
   let depth = 0;
@@ -87,8 +148,8 @@ function matchBracket(view, open) {
 
 // Split a parameter list on top-level commas; keep plain identifiers
 // only (defaults and patterns still yield their leading identifier).
-function parseParams(text) {
-  const parts = [];
+function parseParams(text: string): string[] {
+  const parts: string[] = [];
   let depth = 0;
   let current = "";
   for (const ch of text) {
@@ -103,13 +164,13 @@ function parseParams(text) {
       const m = part.trim().match(/^(?:\.\.\.)?([A-Za-z_$][\w$]*)/);
       return m ? m[1] : null;
     })
-    .filter(Boolean);
+    .filter((name): name is string => name !== null);
 }
 
 // The doc comment immediately before a position: a block comment that
 // ends within a few blank lines of the start, or the run of line
 // comments directly above it. Read from the original source.
-function docBefore(source, start) {
+function docBefore(source: string, start: number): string {
   const before = source.slice(0, start);
   // The nearest block comment that ends just before the start: find
   // the last close, then the last open before it, and require only
@@ -122,7 +183,7 @@ function docBefore(source, start) {
         .replace(/\/\*|\*\//g, " ").replace(/^\s*\*/gm, " ");
     }
   }
-  const lines = [];
+  const lines: string[] = [];
   const rawLines = before.split("\n");
   for (let k = rawLines.length - 1; k >= 0; k -= 1) {
     const line = rawLines[k].trim();
@@ -140,7 +201,7 @@ function docBefore(source, start) {
 // other (for example `x === null || x === undefined` followed by
 // `x !== null && x !== undefined` — the complement swaps the
 // comparisons and the connectives together).
-function complementOf(cond) {
+function complementOf(cond: string): string {
   return cond
     .replace(/===/g, "\u0001").replace(/!==/g, "\u0002")
     .replace(/\|\|/g, "\u0003").replace(/&&/g, "\u0004")
@@ -148,7 +209,7 @@ function complementOf(cond) {
     .replace(/\u0003/g, "&&").replace(/\u0004/g, "||");
 }
 
-function liveBodyView(view, bodyStart, bodyEnd) {
+function liveBodyView(view: string, bodyStart: number, bodyEnd: number): string {
   const whole = view.slice(bodyStart, bodyEnd + 1);
   // Work on the inner content: the body's own braces would otherwise
   // keep every statement below the top level this scan looks at. The
@@ -160,7 +221,7 @@ function liveBodyView(view, bodyStart, bodyEnd) {
   const body = inner;
   // Top-level statement spans, split on semicolons at depth 0 and on
   // closing braces that end a block at depth 0.
-  const statements = [];
+  const statements: Array<[number, number]> = [];
   let depth = 0;
   let stmtStart = 0;
   for (let k = 0; k < body.length; k += 1) {
@@ -175,7 +236,7 @@ function liveBodyView(view, bodyStart, bodyEnd) {
   if (stmtStart < body.length) statements.push([stmtStart, body.length]);
 
   let deadFrom = -1;
-  const guardConditions = [];
+  const guardConditions: string[] = [];
   for (const [from, to] of statements) {
     const text = body.slice(from, to).trim();
     if (text === "") continue;
@@ -206,10 +267,10 @@ function liveBodyView(view, bodyStart, bodyEnd) {
 
 // Extract the pieces the rules read for one function whose declaration
 // or binding starts at `start` in the original source.
-function functionContext(source, start) {
+function functionContext(source: string, start: number): FunctionContext | null {
   const view = buildCodeView(source);
   const text = view.slice(start);
-  let name = null;
+  let name: string | null = null;
   let paramsOpen = -1;
 
   const decl = text.match(/^function\s+([A-Za-z_$][\w$]*)\s*\(/);
@@ -226,7 +287,7 @@ function functionContext(source, start) {
     name = "fn";
     paramsOpen = start + text.indexOf("(");
   } else if (/^(?:async\s+)?[A-Za-z_$][\w$]*\s*=>/.test(text)) {
-    const m = text.match(/^(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/);
+    const m = text.match(/^(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/)!;
     name = "fn";
     return finishContext(source, view, start, name, [m[1]], start + m[0].length);
   } else {
@@ -234,10 +295,10 @@ function functionContext(source, start) {
   }
   const paramsClose = matchBracket(view, paramsOpen);
   const params = parseParams(view.slice(paramsOpen + 1, paramsClose));
-  return finishContext(source, view, start, name, params, paramsClose + 1);
+  return finishContext(source, view, start, name!, params, paramsClose + 1);
 }
 
-function finishContext(source, view, start, name, params, afterParams) {
+function finishContext(source: string, view: string, start: number, name: string, params: string[], afterParams: number): FunctionContext {
   // Skip whitespace and a possible arrow, then find the body span.
   let cursor = afterParams;
   while (cursor < view.length && /\s/.test(view[cursor])) cursor += 1;
@@ -245,9 +306,9 @@ function finishContext(source, view, start, name, params, afterParams) {
     cursor += 2;
     while (cursor < view.length && /\s/.test(view[cursor])) cursor += 1;
   }
-  let bodyStart;
-  let bodyEnd;
-  let bodyView;
+  let bodyStart: number;
+  let bodyEnd: number;
+  let bodyView: string;
   if (view[cursor] === "{") {
     bodyStart = cursor;
     bodyEnd = matchBracket(view, cursor);
@@ -287,14 +348,14 @@ function finishContext(source, view, start, name, params, afterParams) {
 // polarity — "safe" when the atom being true means the divisor is
 // non-zero, "unsafe" when the atom being true means it is zero —
 // or null when the condition holds no zero-guard atom for it.
-function zeroGuardPolarity(cond, divisor) {
+function zeroGuardPolarity(cond: string, divisor: string): GuardPolarity {
   const d = escapeRegExp(divisor.trim());
   if (new RegExp(`(?:${d}\\s*(?:===|==)\\s*0|0\\s*(?:===|==)\\s*${d}|!\\s*${d}\\b)`).test(cond)) return "unsafe";
   if (new RegExp(`(?:${d}\\s*(?:!==|!=)\\s*0|${d}\\s*>\\s*0)`).test(cond)) return "safe";
   return null;
 }
 
-function lengthGuardPolarity(cond, arrayExpr) {
+function lengthGuardPolarity(cond: string, arrayExpr: string): GuardPolarity {
   const a = escapeRegExp(arrayExpr.trim());
   const m = cond.match(new RegExp(`${a}\\s*\\.\\s*length\\s*(===|==|!==|!=|>=|<=|>|<)\\s*(\\d+)`));
   if (m) {
@@ -314,14 +375,14 @@ function lengthGuardPolarity(cond, arrayExpr) {
 
 // Does a condition contain a ternary `?` operator, as opposed to an
 // optional chain (`?.`) or a nullish coalescing (`??`)?
-function hasTernaryOperator(cond) {
+function hasTernaryOperator(cond: string): boolean {
   return cond.replace(/\?\./g, " ").replace(/\?\?/g, " ").includes("?");
 }
 
 // Split a statement list on top-level semicolons and on closing
 // braces that end a block at the top level.
-function splitTopLevelStatements(text) {
-  const statements = [];
+function splitTopLevelStatements(text: string): string[] {
+  const statements: string[] = [];
   let depth = 0;
   let start = 0;
   for (let k = 0; k < text.length; k += 1) {
@@ -347,7 +408,7 @@ function splitTopLevelStatements(text) {
 // a statement that is itself a return/throw, or a bare block whose
 // own statements do? A return nested inside an inner if, loop or
 // callback does not count: the branch can fall through past it.
-function statementsExitUnconditionally(statements) {
+function statementsExitUnconditionally(statements: string[]): boolean {
   for (const stmt of statements) {
     const text = stmt.trim();
     if (text === "" || text === ";") continue;
@@ -361,7 +422,7 @@ function statementsExitUnconditionally(statements) {
 
 // Does a guard clause's branch, spanning [cursor, branchEnd] in the
 // body, exit unconditionally whenever the branch is entered?
-function branchExitsUnconditionally(body, cursor, branchEnd) {
+function branchExitsUnconditionally(body: string, cursor: number, branchEnd: number): boolean {
   const branch = body.slice(cursor, branchEnd + 1);
   const inner = branch.trim().startsWith("{")
     ? branch.slice(branch.indexOf("{") + 1, branch.lastIndexOf("}"))
@@ -377,7 +438,7 @@ function branchExitsUnconditionally(body, cursor, branchEnd) {
 // false. A construct only counts as guarded by a chain or ternary
 // branch when it sits before this boundary: anything past it is a
 // separate argument, declarator or branch, evaluated on its own.
-function expressionBoundary(body, from, stopAtOrOr) {
+function expressionBoundary(body: string, from: number, stopAtOrOr: boolean): number {
   let depth = 0;
   for (let k = from; k < body.length; k += 1) {
     const ch = body[k];
@@ -411,10 +472,10 @@ function expressionBoundary(body, from, stopAtOrOr) {
 //     condition is the atom with safe polarity, or inside the `else`
 //     of an `if` whose whole condition is the atom with unsafe
 //     polarity.
-function guardControls(body, constructIndex, polarityOf) {
+function guardControls(body: string, constructIndex: number, polarityOf: (cond: string) => GuardPolarity): boolean {
   // Keyword conditions: if / while with a parenthesised condition.
   const kwPattern = /\b(?:if|while)\s*\(/g;
-  let km;
+  let km: RegExpExecArray | null;
   while ((km = kwPattern.exec(body)) !== null) {
     const open = km.index + km[0].length - 1;
     const close = matchBracket(body, open);
@@ -423,7 +484,7 @@ function guardControls(body, constructIndex, polarityOf) {
     if (!polarity) continue;
     let cursor = close + 1;
     while (cursor < body.length && /\s/.test(body[cursor])) cursor += 1;
-    let branchEnd;
+    let branchEnd: number;
     if (body[cursor] === "{") branchEnd = matchBracket(body, cursor);
     else {
       const semi = body.indexOf(";", cursor);
@@ -456,7 +517,7 @@ function guardControls(body, constructIndex, polarityOf) {
     if (!isWhile && body.startsWith("else", elseAt) && !/[\w$]/.test(body[elseAt + 4] || "")) {
       let eCursor = elseAt + 4;
       while (eCursor < body.length && /\s/.test(body[eCursor])) eCursor += 1;
-      let eEnd;
+      let eEnd: number;
       if (body[eCursor] === "{") eEnd = matchBracket(body, eCursor);
       else {
         const semi = body.indexOf(";", eCursor);
@@ -469,7 +530,7 @@ function guardControls(body, constructIndex, polarityOf) {
   // Ternaries and short-circuit chains: find guard atoms and read
   // the operator that follows each one.
   const atomPattern = /(?:[A-Za-z_$][\w$]*(?:\s*\.\s*length)?\s*(?:===|==|!==|!=|>=|<=|>|<)\s*\d+|0\s*(?:===|==)\s*[A-Za-z_$][\w$]*|!\s*[A-Za-z_$][\w$]*(?:\s*\.\s*length)?\b)/g;
-  let am;
+  let am: RegExpExecArray | null;
   while ((am = atomPattern.exec(body)) !== null) {
     const polarity = polarityOf(am[0]);
     if (!polarity) continue;
@@ -530,21 +591,21 @@ function guardControls(body, constructIndex, polarityOf) {
   return false;
 }
 
-function hasZeroGuardBefore(body, constructIndex, divisor) {
-  return guardControls(body, constructIndex, (cond) => zeroGuardPolarity(cond, divisor));
+function hasZeroGuardBefore(body: string, constructIndex: number, divisor: string): boolean {
+  return guardControls(body, constructIndex, (cond: string) => zeroGuardPolarity(cond, divisor));
 }
 
-function hasLengthGuardBefore(body, constructIndex, arrayExpr) {
-  return guardControls(body, constructIndex, (cond) => lengthGuardPolarity(cond, arrayExpr));
+function hasLengthGuardBefore(body: string, constructIndex: number, arrayExpr: string): boolean {
+  return guardControls(body, constructIndex, (cond: string) => lengthGuardPolarity(cond, arrayExpr));
 }
 
-function hasLengthGuard(body, arrayExpr) {
+function hasLengthGuard(body: string, arrayExpr: string): boolean {
   const a = escapeRegExp(arrayExpr.trim());
   return new RegExp(`${a}\\s*\\.\\s*length\\s*(?:===|==|!==|!=|>=|<=|>|<)`).test(body) ||
     new RegExp(`!\\s*${a}\\s*\\.\\s*length`).test(body);
 }
 
-function hasNullGuard(body, prefix) {
+function hasNullGuard(body: string, prefix: string): boolean {
   const p = escapeRegExp(prefix.trim());
   return new RegExp(
     `(?:${p}\\s*(?:===|==)\\s*(?:null|undefined)|${p}\\s*!==\\s*(?:null|undefined)|${p}\\s*!=\\s*(?:null|undefined)|!\\s*${p}\\b|${p}\\s*&&|${p}\\s*\\?\\?)`,
@@ -553,7 +614,7 @@ function hasNullGuard(body, prefix) {
 
 // The string literal that starts at or near `index` in the raw source
 // (used to read split/replace separators the code view has blanked).
-function literalAt(raw, index) {
+function literalAt(raw: string, index: number): string | null {
   const m = raw.slice(index, index + 40).match(/^\s*(['"])((?:\\.|(?!\1)[^\\])*)\1/);
   if (!m) return null;
   return m[2].replace(/\\(.)/g, "$1");
@@ -565,7 +626,7 @@ function literalAt(raw, index) {
 // list. Catalogue order is the output order.
 // ---------------------------------------------------------------------------
 
-const RULES = [
+const RULES: Rule[] = [
   {
     ruleId: "json-round-trip-clone",
     detect(ctx) {
@@ -658,7 +719,7 @@ const RULES = [
   {
     ruleId: "mutates-input",
     detect(ctx) {
-      const out = [];
+      const out: RuleFinding[] = [];
       for (const param of ctx.params) {
         const pattern = new RegExp(`(?<![\\w$.\\[])${escapeRegExp(param)}\\s*\\.\\s*(sort|splice|push|pop|shift|unshift|reverse)\\s*\\(`);
         const m = ctx.body.match(pattern);
@@ -728,7 +789,7 @@ const RULES = [
   {
     ruleId: "deep-dereference-without-guard",
     detect(ctx) {
-      const out = [];
+      const out: RuleFinding[] = [];
       // A chain of at least two links; each link's separator is a
       // plain dot or an optional-chain `?.`. A `?.` link guards
       // exactly the read it introduces; a plain link does not, so a
@@ -771,16 +832,16 @@ const RULES = [
   {
     ruleId: "division",
     detect(ctx) {
-      const out = [];
-      const seen = new Set();
-      const push = (entry) => {
+      const out: RuleFinding[] = [];
+      const seen = new Set<string>();
+      const push = (entry: RuleFinding): void => {
         if (seen.has(entry.inputClass)) return;
         seen.add(entry.inputClass);
         out.push(entry);
       };
       // Division by a length: the empty case.
       const lengthDiv = ctx.body.match(/\/\s*([A-Za-z_$][\w$]*)\s*\.\s*length\b/);
-      if (lengthDiv && !hasLengthGuardBefore(ctx.body, lengthDiv.index, lengthDiv[1]) && !hasZeroGuardBefore(ctx.body, lengthDiv.index, `${lengthDiv[1]}.length`)) {
+      if (lengthDiv && !hasLengthGuardBefore(ctx.body, lengthDiv.index!, lengthDiv[1]) && !hasZeroGuardBefore(ctx.body, lengthDiv.index!, `${lengthDiv[1]}.length`)) {
         push({ inputClass: "empty-array", construct: `division by ${lengthDiv[1]}.length`, assumption: `Assumes ${lengthDiv[1]} is never empty, so dividing by its length never divides by zero`, breakingInput: "An empty list" });
         // A summed total divided by the length can overflow on the
         // way: the reduce-sum shape is the covered form.
@@ -794,7 +855,7 @@ const RULES = [
       if (paramDiv && ctx.params.includes(paramDiv[1])) {
         const divisor = paramDiv[1];
         const docPromisesZeroCase = /when[^.]*\bis 0\b|when[^.]*equals 0|if[^.]*\bis 0\b/.test(ctx.docLower);
-        if (docPromisesZeroCase && !hasZeroGuardBefore(ctx.body, paramDiv.index, divisor)) {
+        if (docPromisesZeroCase && !hasZeroGuardBefore(ctx.body, paramDiv.index!, divisor)) {
           push({
             inputClass: divisor === "total" ? "zero-total" : "zero-divisor",
             construct: `division by the parameter ${divisor}`,
@@ -809,9 +870,9 @@ const RULES = [
   {
     ruleId: "split-constructs",
     detect(ctx) {
-      const out = [];
-      const seen = new Set();
-      const push = (entry) => {
+      const out: RuleFinding[] = [];
+      const seen = new Set<string>();
+      const push = (entry: RuleFinding): void => {
         if (seen.has(entry.inputClass)) return;
         seen.add(entry.inputClass);
         out.push(entry);
@@ -904,7 +965,7 @@ const RULES = [
   {
     ruleId: "date-field-reads",
     detect(ctx) {
-      const out = [];
+      const out: RuleFinding[] = [];
       if (/\.getMonth\s*\(\s*\)/.test(ctx.body) && !/getMonth\s*\(\s*\)\s*\+\s*1/.test(ctx.body) && !/\+\s*1\s*\+\s*[^\n;]*getMonth/.test(ctx.body)) {
         out.push({ inputClass: "zero-indexed-month", construct: ".getMonth() used with no + 1", assumption: "Assumes getMonth returns the human month number from 1 to 12, so it can be used as the month as it stands", breakingInput: "Any date, where the month comes out one behind, and month 00 for January" });
         const yearPadded = /padStart/.test(ctx.body) &&
@@ -948,7 +1009,7 @@ const RULES = [
     detect(ctx) {
       if (!/parseInt\s*\(/.test(ctx.body) || !/,\s*16\s*\)/.test(ctx.body)) return [];
       if (!/\.slice\s*\(\s*1\s*,\s*3\s*\)/.test(ctx.body)) return [];
-      const out = [];
+      const out: RuleFinding[] = [];
       if (/or not|without|no leading/.test(ctx.docLower) || /accepts the leading/.test(ctx.docLower)) {
         out.push({ inputClass: "leading-hash-assumed", construct: ".slice(1, 3) and fixed offsets from index 1", assumption: "Assumes the text always starts with a leading \"#\", so slicing from index 1 starts at the first digit", breakingInput: "A colour with no leading \"#\", such as ff0000" });
       }
@@ -961,7 +1022,7 @@ const RULES = [
   {
     ruleId: "modulo-shapes",
     detect(ctx) {
-      const out = [];
+      const out: RuleFinding[] = [];
       if (/%\s*2\s*(?:===|==)\s*1/.test(ctx.body)) {
         out.push({ inputClass: "negative-modulo", construct: "% 2 === 1", assumption: "Assumes the remainder of an odd number divided by 2 is always 1, whatever the sign", breakingInput: "A negative odd number, such as -3" });
       }
@@ -1100,10 +1161,10 @@ const RULES = [
   {
     ruleId: "string-replace-first-only",
     detect(ctx) {
-      const out = [];
+      const out: RuleFinding[] = [];
       const m = ctx.body.match(/\.replace\s*\(/);
       if (m) {
-        const pattern = literalAt(ctx.rawBody, m.index + m[0].length);
+        const pattern = literalAt(ctx.rawBody, m.index! + m[0].length);
         if (pattern === " ") {
           out.push({ inputClass: "only-first-space-replaced", construct: ".replace(\" \", ...) with a string pattern", assumption: "Assumes replacing a string pattern replaces every occurrence, so every space is replaced, not just the first", breakingInput: "Text with two or more spaces" });
           if (/punctuation removed|punctuation/.test(ctx.docLower) && !/\[\^/.test(ctx.rawFull)) {
@@ -1198,7 +1259,16 @@ const RULES = [
 // Public surface.
 // ---------------------------------------------------------------------------
 
-function cantTest(functionName, screen) {
+// The screen-shaped part of a turned-away result: cantTest reads the
+// code and reason (and falls back to the name) from whatever screen
+// or screen-shaped refusal it is handed.
+interface ScreenInfo {
+  name?: string | null;
+  code?: string | null;
+  reason?: string | null;
+}
+
+function cantTest(functionName: string | null | undefined, screen: ScreenInfo): ExtractionResult {
   return {
     functionName: functionName ?? screen.name ?? null,
     testable: false,
@@ -1209,9 +1279,9 @@ function cantTest(functionName, screen) {
   };
 }
 
-function runRules(ctx) {
-  const entries = [];
-  const seen = new Set();
+function runRules(ctx: FunctionContext): Assumption[] {
+  const entries: Assumption[] = [];
+  const seen = new Set<string>();
   for (const rule of RULES) {
     for (const found of rule.detect(ctx)) {
       if (seen.has(found.inputClass)) continue;
@@ -1240,7 +1310,7 @@ function runRules(ctx) {
 // Extract the assumptions of one function. The source shapes match the
 // runner's: a declaration, a bound function or arrow, or a bare
 // function or arrow expression.
-export function extractAssumptions(source) {
+export function extractAssumptions(source: string): ExtractionResult {
   const screen = checkPurity(source);
   if (!screen.ok) return cantTest(screen.name ?? null, screen);
   // Parse-error policy: a function whose parse subtree contains an
@@ -1267,11 +1337,11 @@ export function extractAssumptions(source) {
 // Extract every top-level function in a module source, in source
 // order. Non-function top-level statements (exports and the like) are
 // skipped; each function is screened and read on its own.
-export function extractAll(source) {
+export function extractAll(source: string): ExtractionResult[] {
   const view = buildCodeView(source);
-  const results = [];
+  const results: ExtractionResult[] = [];
   const pattern = /(?:^|\n)\s*(function\s+[A-Za-z_$][\w$]*\s*\(|(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>))/g;
-  let m;
+  let m: RegExpExecArray | null;
   while ((m = pattern.exec(view)) !== null) {
     const start = m.index + m[0].length - m[1].length;
     // Top level only: a binding nested inside another function is
@@ -1311,9 +1381,11 @@ export function extractAll(source) {
 
 // Flatten extraction results into the claim shape the precision
 // harness scores: one { function, inputClass } per assumption.
-export function toHarnessClaims(results) {
+export function toHarnessClaims(
+  results: ExtractionResult | ExtractionResult[],
+): Array<{ function: string; inputClass: string }> {
   const list = Array.isArray(results) ? results : [results];
-  const claims = [];
+  const claims: Array<{ function: string; inputClass: string }> = [];
   for (const result of list) {
     if (!result || !result.testable) continue;
     for (const entry of result.assumptions) {

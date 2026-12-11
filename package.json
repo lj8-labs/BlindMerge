@@ -10,7 +10,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node --version",
     "test": "node --test test/runner.test.js test/extractor.test.js test/battery.test.js test/discovery.test.js test/connect.test.js test/scan.test.js test/guard.test.js test/wall.test.js test/pr.test.js test/hosted.test.js test/metrics.test.js test/app-token.test.js test/installation.test.js test/webhook.test.js test/parser.test.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.core.json"
   },
   "type": "module",
   "version": "0.1.0",

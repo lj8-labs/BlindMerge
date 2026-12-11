@@ -41,9 +41,10 @@ export function encodeValue(value) {
     if (Array.isArray(value))
         return value.map(encodeValue);
     if (value !== null && typeof value === "object") {
+        const record = value;
         const out = {};
-        for (const key of Object.keys(value))
-            setOwn(out, key, encodeValue(value[key]));
+        for (const key of Object.keys(record))
+            setOwn(out, key, encodeValue(record[key]));
         return out;
     }
     return value;
@@ -56,22 +57,23 @@ export function decodeValue(value) {
     if (Array.isArray(value))
         return value.map(decodeValue);
     if (value !== null && typeof value === "object") {
-        if (typeof value[TAG] === "string") {
-            switch (value[TAG]) {
+        const record = value;
+        if (typeof record[TAG] === "string") {
+            switch (record[TAG]) {
                 case "undefined": return undefined;
                 case "NaN": return NaN;
                 case "Infinity": return Infinity;
                 case "-Infinity": return -Infinity;
-                case "bigint": return BigInt(value.value);
-                case "symbol": return Symbol(value.value);
-                case "symbol-for": return Symbol.for(value.value);
+                case "bigint": return BigInt(record.value);
+                case "symbol": return Symbol(record.value);
+                case "symbol-for": return Symbol.for(record.value);
                 case "function": return decodedFunction;
                 default: break;
             }
         }
         const out = {};
-        for (const key of Object.keys(value))
-            setOwn(out, key, decodeValue(value[key]));
+        for (const key of Object.keys(record))
+            setOwn(out, key, decodeValue(record[key]));
         return out;
     }
     return value;
@@ -117,7 +119,8 @@ function displayValue(value, seen) {
             if (Array.isArray(value)) {
                 return "[" + value.map((item) => displayValue(item, seen)).join(",") + "]";
             }
-            const parts = Object.keys(value).map((key) => `${JSON.stringify(key)}:${displayValue(value[key], seen)}`);
+            const record = value;
+            const parts = Object.keys(record).map((key) => `${JSON.stringify(key)}:${displayValue(record[key], seen)}`);
             return "{" + parts.join(",") + "}";
         }
         finally {

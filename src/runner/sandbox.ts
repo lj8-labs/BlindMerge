@@ -18,7 +18,74 @@
 
 import { Worker } from "node:worker_threads";
 import { checkPurity } from "./purity.js";
+import type { SourceKind } from "./purity.js";
 import { argsToJson, resultFromJson, formatValue, formatCall } from "./serialize.js";
+
+// The runner's shapes. A case is one call to make; a row is the
+// judged outcome of one case; a function result is the whole set of
+// rows for one function, with the summary the wall states.
+export interface RunOptions {
+  timeoutMs?: number;
+  memoryLimitMb?: number;
+}
+
+export interface RunnerCase {
+  id?: string | null;
+  assumption?: string;
+  args?: unknown[];
+  expected?: unknown;
+}
+
+export interface RunnerRow {
+  caseId: string | null;
+  assumption: string;
+  input: string;
+  status: "held" | "broke" | "rejected";
+  outcome: string;
+  output: string;
+  value?: unknown;
+  rejectionCode?: string;
+}
+
+export interface RunSummary {
+  inputs: number;
+  assumptionsTested: number;
+  assumptionsHeld: number;
+}
+
+export interface FunctionResult {
+  functionName: string | null;
+  rejected: boolean;
+  rejectionCode: string | null;
+  rejectionReason: string | null;
+  rows: RunnerRow[];
+  summary: RunSummary;
+}
+
+// What the worker posts back (see worker.ts), plus the outcomes the
+// parent itself produces when the worker never answers.
+interface WorkerMessage {
+  threw?: boolean;
+  errorName?: string;
+  errorMessage?: string;
+  resultJson?: string;
+  vmTimeout?: boolean;
+}
+
+type WorkerOutcome =
+  | { kind: "timed-out" }
+  | { kind: "limit-exceeded" }
+  | { kind: "worker-error"; errorMessage: string }
+  | { kind: "message"; message: WorkerMessage };
+
+interface WorkerRequest {
+  source: string;
+  kind: SourceKind;
+  name: string;
+  args: unknown[];
+  timeoutMs: number;
+  memoryLimitMb: number;
+}
 
 export const DEFAULT_LIMITS = Object.freeze({
   timeoutMs: 1000,
@@ -27,7 +94,7 @@ export const DEFAULT_LIMITS = Object.freeze({
 
 const WORKER_URL = new URL("./worker.js", import.meta.url);
 
-function valuesMatch(actual, expected) {
+function valuesMatch(actual: unknown, expected: unknown): boolean {
   if (Object.is(actual, expected)) return true;
   if (typeof actual === "number" && typeof expected === "number") {
     return Number.isNaN(actual) && Number.isNaN(expected);
@@ -35,16 +102,18 @@ function valuesMatch(actual, expected) {
   if (actual === null || expected === null) return false;
   if (typeof actual !== "object" || typeof expected !== "object") return false;
   if (Array.isArray(actual) !== Array.isArray(expected)) return false;
-  const actualKeys = Object.keys(actual);
-  const expectedKeys = Object.keys(expected);
+  const actualRecord = actual as Record<string, unknown>;
+  const expectedRecord = expected as Record<string, unknown>;
+  const actualKeys = Object.keys(actualRecord);
+  const expectedKeys = Object.keys(expectedRecord);
   if (actualKeys.length !== expectedKeys.length) return false;
   return expectedKeys.every(
-    (key) => Object.prototype.hasOwnProperty.call(actual, key) && valuesMatch(actual[key], expected[key]),
+    (key) => Object.prototype.hasOwnProperty.call(actualRecord, key) && valuesMatch(actualRecord[key], expectedRecord[key]),
   );
 }
 
-function runInWorker({ source, kind, name, args, timeoutMs, memoryLimitMb }) {
-  return new Promise((resolve) => {
+function runInWorker({ source, kind, name, args, timeoutMs, memoryLimitMb }: WorkerRequest): Promise<WorkerOutcome> {
+  return new Promise<WorkerOutcome>((resolve) => {
     const worker = new Worker(WORKER_URL, {
       workerData: {
         source,
@@ -60,7 +129,7 @@ function runInWorker({ source, kind, name, args, timeoutMs, memoryLimitMb }) {
     });
 
     let settled = false;
-    const finish = (outcome) => {
+    const finish = (outcome: WorkerOutcome): void => {
       if (settled) return;
       settled = true;
       clearTimeout(deadline);
@@ -75,7 +144,7 @@ function runInWorker({ source, kind, name, args, timeoutMs, memoryLimitMb }) {
     }, timeoutMs + 250);
 
     worker.once("message", (message) => finish({ kind: "message", message }));
-    worker.once("error", (err: any) => {
+    worker.once("error", (err: Error) => {
       const text = err && err.message ? String(err.message) : String(err);
       finish({
         kind: /memory|heap|allocation/i.test(text) ? "limit-exceeded" : "worker-error",
@@ -88,7 +157,7 @@ function runInWorker({ source, kind, name, args, timeoutMs, memoryLimitMb }) {
   });
 }
 
-function rowFromOutcome(testCase, functionName, outcome) {
+function rowFromOutcome(testCase: RunnerCase, functionName: string, outcome: WorkerOutcome): RunnerRow {
   const base = {
     caseId: testCase.id ?? null,
     assumption: testCase.assumption ?? "",
@@ -115,7 +184,7 @@ function rowFromOutcome(testCase, functionName, outcome) {
       output: `threw ${message.errorName}: ${message.errorMessage}`,
     };
   }
-  const value = resultFromJson(message.resultJson);
+  const value = resultFromJson(message.resultJson!);
   const hasExpected = Object.prototype.hasOwnProperty.call(testCase, "expected");
   const held = !hasExpected || valuesMatch(value, testCase.expected);
   return {
@@ -130,9 +199,9 @@ function rowFromOutcome(testCase, functionName, outcome) {
 // Run one call. Never throws for a misbehaving function: every failure
 // mode lands in the returned row. Throws only for a malformed request
 // (no source, args not a list) — a caller bug, not a function result.
-export async function runSingle(source, args, options: any = {}) {
+export async function runSingle(source: string, args: unknown[], options: RunOptions = {}): Promise<RunnerRow> {
   if (!Array.isArray(args)) throw new TypeError("args must be a list of arguments");
-  const limits = { ...DEFAULT_LIMITS, ...options };
+  const limits: { timeoutMs: number; memoryLimitMb: number } = { ...DEFAULT_LIMITS, ...options };
   const screen = checkPurity(source);
   if (!screen.ok) {
     return {
@@ -157,9 +226,9 @@ export async function runSingle(source, args, options: any = {}) {
 }
 
 // Run a whole set of cases against one function, in the order given.
-export async function runCases(source, cases, options: any = {}) {
+export async function runCases(source: string, cases: RunnerCase[], options: RunOptions = {}): Promise<FunctionResult> {
   if (!Array.isArray(cases)) throw new TypeError("cases must be a list");
-  const limits = { ...DEFAULT_LIMITS, ...options };
+  const limits: { timeoutMs: number; memoryLimitMb: number } = { ...DEFAULT_LIMITS, ...options };
   const screen = checkPurity(source);
   if (!screen.ok) {
     return {
@@ -172,7 +241,7 @@ export async function runCases(source, cases, options: any = {}) {
     };
   }
 
-  const rows = [];
+  const rows: RunnerRow[] = [];
   for (const testCase of cases) {
     const outcome = await runInWorker({
       source,
@@ -186,7 +255,7 @@ export async function runCases(source, cases, options: any = {}) {
   }
 
   // An assumption counts as held only when every row testing it held.
-  const byAssumption = new Map();
+  const byAssumption = new Map<string, boolean>();
   for (const row of rows) {
     const key = row.caseId ?? row.assumption;
     const previous = byAssumption.get(key);

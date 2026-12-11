@@ -19,8 +19,32 @@
 
 import { parentPort, workerData } from "node:worker_threads";
 import vm from "node:vm";
+import type { SourceKind } from "./purity.js";
 
-const { source, kind, name, argsJson, timeoutMs } = workerData;
+// What the parent hands this worker (see runInWorker in sandbox.ts):
+// the submitted source, the shape the purity screen found, the
+// function's name, the arguments as serialised JSON text, and the
+// in-realm timeout.
+interface WorkerData {
+  source: string;
+  kind: SourceKind;
+  name: string;
+  argsJson: string;
+  timeoutMs: number;
+}
+
+// The outcome the worker posts back: a result as JSON text, or a
+// throw with the error's name and message. vmTimeout marks an
+// in-realm timeout the parent reports as a timed-out row.
+interface WorkerOutcome {
+  threw: boolean;
+  errorName?: string;
+  errorMessage?: string;
+  resultJson?: string;
+  vmTimeout?: boolean;
+}
+
+const { source, kind, name, argsJson, timeoutMs } = workerData as WorkerData;
 
 // This program is evaluated inside the sandbox realm. It rebuilds the
 // arguments, calls the function, and turns the outcome into JSON text.
@@ -140,13 +164,13 @@ for (const name of [
 }
 `;
 
-function definitionProgram() {
+function definitionProgram(): string {
   if (kind === "declaration") return `${source}\n;__fn = ${name};`;
   if (kind === "bound") return `${source}\n;__fn = ${name};`;
   return `;__fn = (${source});`;
 }
 
-let outcome;
+let outcome: WorkerOutcome;
 try {
   const sandbox = Object.create(null);
   const context = vm.createContext(sandbox, {
@@ -164,12 +188,18 @@ try {
       .runInContext(context, { timeout: timeoutMs }),
   );
 } catch (err) {
+  // A caught value here can be anything the evaluated code or the vm
+  // produced, not necessarily an Error; it is read by duck-typing,
+  // exactly as the outcome fields below state.
+  const failure = err as { name?: unknown; message?: unknown; code?: unknown } | null | undefined;
   outcome = {
     threw: true,
-    errorName: err && err.name ? String(err.name) : "Error",
-    errorMessage: err && err.message ? String(err.message) : String(err),
-    vmTimeout: Boolean(err && err.code === "ERR_SCRIPT_EXECUTION_TIMEOUT"),
+    errorName: failure && failure.name ? String(failure.name) : "Error",
+    errorMessage: failure && failure.message ? String(failure.message) : String(err),
+    vmTimeout: Boolean(failure && failure.code === "ERR_SCRIPT_EXECUTION_TIMEOUT"),
   };
 }
 
-parentPort.postMessage(outcome);
+// This module only ever runs as a worker thread, where parentPort is
+// always present.
+parentPort!.postMessage(outcome);
