@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 
 import {
   buildCodeView,
+  collectConstructs,
   stripComments,
   functionParseError,
   PARSE_ERROR_REASON,
@@ -85,6 +86,54 @@ test("discovery turns away a function whose subtree has an ERROR node", () => {
   assert.equal(functions.length, 1);
   assert.equal(functions[0].eligible, false);
   assert.equal(functions[0].reason, PARSE_ERROR_REASON);
+});
+
+test("collectConstructs lists calls with their callee and argument shapes", () => {
+  const { calls } = collectConstructs(
+    "function f(xs) { return JSON.parse(JSON.stringify(xs)).sort(); }",
+  );
+  const byName = calls.map((call) => call.calleeName);
+  assert.deepEqual(byName, ["parse", "stringify", "sort"]);
+  const parse = calls[0];
+  assert.equal(parse.calleeObject, "JSON");
+  assert.equal(parse.argCalleeObjects[0], "JSON");
+  assert.equal(parse.argCalleeNames[0], "stringify");
+  const sort = calls[2];
+  assert.equal(sort.argCount, 0);
+  assert.equal(sort.calleeObject, "JSON.parse(JSON.stringify(xs))");
+});
+
+test("collectConstructs lists binaries with operand shapes and operator positions", () => {
+  const source = "function f(a, b) { return a / b.length + (a % 4 === 0 ? 1 : 2); }";
+  const { binaries } = collectConstructs(source);
+  const division = binaries.find((binary) => binary.operator === "/");
+  assert.equal(division.rightType, "member_expression");
+  assert.equal(division.rightText, "b.length");
+  assert.equal(source[division.operatorIndex], "/");
+  const comparison = binaries.find((binary) => binary.operator === "===");
+  assert.equal(comparison.leftOperator, "%");
+  assert.equal(comparison.leftRightText, "4");
+  assert.equal(comparison.rightText, "0");
+});
+
+test("collectConstructs does not read literal or comment text as constructs", () => {
+  const { calls, binaries } = collectConstructs(
+    "function f(a) { const s = 'x.sort() and a / b'; /* y.filter(Boolean) */ return a; }",
+  );
+  assert.deepEqual(calls, []);
+  assert.deepEqual(binaries, []);
+});
+
+test("collectConstructs reads a call's parent shape", () => {
+  const { calls } = collectConstructs(
+    "function f(d, xs) { return d.getMonth() + 1 + xs.split(',').length; }",
+  );
+  const month = calls.find((call) => call.calleeName === "getMonth");
+  assert.equal(month.parentOperator, "+");
+  assert.equal(month.parentSide, "left");
+  assert.equal(month.parentSiblingText, "1");
+  const split = calls.find((call) => call.calleeName === "split");
+  assert.equal(split.parentProperty, "length");
 });
 
 test("discovery still classifies a clean function as before", () => {

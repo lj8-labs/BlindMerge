@@ -252,7 +252,13 @@ time, until the main tsconfig itself can carry `strict: true`.
   scanner for the same lexical rules. It also owns the parse-error
   policy: a function whose parse subtree contains an ERROR node is
   turned away with a plain-language reason, never extracted from;
-  discovery and the extractor both apply `functionParseError`.
+  discovery and the extractor both apply `functionParseError`. And
+  it answers tree queries for the extractor: `collectConstructs`
+  lists a source's calls, binary expressions, member reads,
+  assignments and numbers from the parse tree, in source order —
+  most extractor rules now find their constructs there rather than
+  in the view text; the remaining statement- and pattern-shaped
+  families follow in the second half of that port.
 - `walk-local.js` — reads a local directory into the same
   `{ path, source }` shape, for fixtures and the scan corpus.
 - `tools/verify-discovery.js <corpus-dir>` checks discovery against
