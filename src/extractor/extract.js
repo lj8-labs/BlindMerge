@@ -39,13 +39,17 @@
 // comments: the shared tree-sitter front end (src/parser/parse.js)
 // first builds a code view of the source with all
 // of that blanked out (positions are preserved, so a construct found
-// in the view can be quoted from the original source). Most rules
-// now find the construct they fire on in the parse tree itself, via
-// the parser's tree queries (collectConstructs): the calls, binary
-// expressions, member reads, assignments and numbers of the live
-// body, in source order. The rules that still read the view are the
-// statement- and pattern-shaped families, and the guard helpers
-// below; they move to the tree in the second half of this port.
+// in the view can be quoted from the original source). Every rule
+// now finds the construct it fires on in the parse tree itself, via
+// the parser's tree queries (prepareSource in src/parser/parse.js):
+// the calls, binary expressions, member reads, assignments and
+// numbers of the live body, the statement- and pattern-shaped
+// structure (loops, member chains, object literals, subscript
+// reads), and the guard shapes the guard helpers read, all in
+// source order and all from the one parse of the source. Each
+// source is prepared once and the prepared result is passed into
+// the context builder, so a module with N functions is parsed once
+// for its constructs, not once per function.
 //
 // Scope follows the runner's purity screen (src/runner/purity.js),
 // which is reused here unchanged rather than redefined: a function the
@@ -53,7 +57,7 @@
 // explicit "can't test this yet" result with the screen's plain-
 // language reason — never a guessed list of assumptions.
 import { checkPurity, analyseSource } from "../runner/purity.js";
-import { buildCodeView, collectConstructs, functionParseError, PARSE_ERROR_REASON } from "../parser/parse.js";
+import { prepareSource, functionParseError, PARSE_ERROR_REASON } from "../parser/parse.js";
 // ---------------------------------------------------------------------------
 // Code view: the shared tree-sitter view from src/parser/parse.js,
 // imported below. It blanks comments, string contents, template text
@@ -69,49 +73,6 @@ import { buildCodeView, collectConstructs, functionParseError, PARSE_ERROR_REASO
 // ---------------------------------------------------------------------------
 function escapeRegExp(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-// Matching close bracket for the bracket at `open` in the view.
-function matchBracket(view, open) {
-    const openCh = view[open];
-    const closeCh = openCh === "(" ? ")" : openCh === "{" ? "}" : "]";
-    let depth = 0;
-    for (let k = open; k < view.length; k += 1) {
-        if (view[k] === openCh)
-            depth += 1;
-        else if (view[k] === closeCh) {
-            depth -= 1;
-            if (depth === 0)
-                return k;
-        }
-    }
-    return view.length - 1;
-}
-// Split a parameter list on top-level commas; keep plain identifiers
-// only (defaults and patterns still yield their leading identifier).
-function parseParams(text) {
-    const parts = [];
-    let depth = 0;
-    let current = "";
-    for (const ch of text) {
-        if ("([{".includes(ch))
-            depth += 1;
-        if (")]}".includes(ch))
-            depth -= 1;
-        if (ch === "," && depth === 0) {
-            parts.push(current);
-            current = "";
-        }
-        else
-            current += ch;
-    }
-    if (current.trim() !== "")
-        parts.push(current);
-    return parts
-        .map((part) => {
-        const m = part.trim().match(/^(?:\.\.\.)?([A-Za-z_$][\w$]*)/);
-        return m ? m[1] : null;
-    })
-        .filter((name) => name !== null);
 }
 // The doc comment immediately before a position: a block comment that
 // ends within a few blank lines of the start, or the run of line
@@ -143,145 +104,77 @@ function docBefore(source, start) {
     return lines.join("\n");
 }
 // Live view of a function body: statements that can never run are
-// blanked. Two dead shapes are recognised, both at the body's top
-// level: everything after an unconditional return, and everything
-// after two guard returns whose conditions are complements of each
-// other (for example `x === null || x === undefined` followed by
-// `x !== null && x !== undefined` — the complement swaps the
-// comparisons and the connectives together).
-function complementOf(cond) {
-    return cond
-        .replace(/===/g, "\u0001").replace(/!==/g, "\u0002")
-        .replace(/\|\|/g, "\u0003").replace(/&&/g, "\u0004")
-        .replace(/\u0001/g, "!==").replace(/\u0002/g, "===")
-        .replace(/\u0003/g, "&&").replace(/\u0004/g, "||");
+// blanked. The parser works out the body's dead-code edge from its
+// top-level statements (everything after an unconditional return,
+// or after two guard returns whose conditions are complements of
+// each other); this applies that edge to the view, keeping the
+// body's braces and every offset.
+function liveBodyView(prepared, bodyStart, bodyEnd) {
+    const whole = prepared.view.slice(bodyStart, bodyEnd + 1);
+    const dead = prepared.constructs.deadBodies.find((body) => body.startIndex === bodyStart && body.endIndex === bodyEnd + 1);
+    if (!dead || dead.deadFrom < 0)
+        return whole;
+    const chars = whole.split("");
+    for (let k = dead.deadFrom - bodyStart; k < bodyEnd - bodyStart; k += 1) {
+        if (chars[k] !== "\n" && chars[k] !== "\r")
+            chars[k] = " ";
+    }
+    return chars.join("");
 }
-function liveBodyView(view, bodyStart, bodyEnd) {
-    const whole = view.slice(bodyStart, bodyEnd + 1);
-    // Work on the inner content: the body's own braces would otherwise
-    // keep every statement below the top level this scan looks at. The
-    // braces are put back afterwards, so lengths and offsets are kept.
-    const inner = whole.startsWith("{") && whole.endsWith("}")
-        ? whole.slice(1, -1)
-        : whole;
-    const chars = inner.split("");
-    const body = inner;
-    // Top-level statement spans, split on semicolons at depth 0 and on
-    // closing braces that end a block at depth 0.
-    const statements = [];
-    let depth = 0;
-    let stmtStart = 0;
-    for (let k = 0; k < body.length; k += 1) {
-        const ch = body[k];
-        if (ch === "{" || ch === "(" || ch === "[")
-            depth += 1;
-        if (ch === "}" || ch === ")" || ch === "]")
-            depth -= 1;
-        if (depth === 0 && (ch === ";" || ch === "}")) {
-            statements.push([stmtStart, k + 1]);
-            stmtStart = k + 1;
-        }
+// Does the body's text end with an Object.keys(...) call whose
+// arguments hold no nested call or grouping? Only an expression
+// body can end that way (a block body ends with its closing
+// brace), and the call must be the body's last construct: its
+// closing parenthesis is the body's last meaningful character,
+// past an optional semicolon.
+function bodyEndsWithObjectKeysCall(bodyView, calls) {
+    let end = bodyView.length - 1;
+    while (end >= 0 && /\s/.test(bodyView[end]))
+        end -= 1;
+    if (end >= 0 && bodyView[end] === ";") {
+        end -= 1;
+        while (end >= 0 && /\s/.test(bodyView[end]))
+            end -= 1;
     }
-    if (stmtStart < body.length)
-        statements.push([stmtStart, body.length]);
-    let deadFrom = -1;
-    const guardConditions = [];
-    for (const [from, to] of statements) {
-        const text = body.slice(from, to).trim();
-        if (text === "")
-            continue;
-        if (/^return\b/.test(text)) {
-            deadFrom = to;
-            break;
-        }
-        const guard = text.match(/^if\s*\(([\s\S]*)\)\s*return\b/);
-        if (guard) {
-            const cond = guard[1].replace(/\s+/g, "");
-            if (guardConditions.some((seen) => complementOf(seen) === cond)) {
-                deadFrom = to;
-                break;
-            }
-            guardConditions.push(cond);
-            continue;
-        }
-        // Any other statement between guards breaks the exhaustive chain.
-        guardConditions.length = 0;
-    }
-    if (deadFrom >= 0) {
-        for (let k = deadFrom; k < chars.length; k += 1) {
-            if (chars[k] !== "\n" && chars[k] !== "\r")
-                chars[k] = " ";
-        }
-    }
-    const joined = chars.join("");
-    return whole.startsWith("{") && whole.endsWith("}")
-        ? "{" + joined + "}"
-        : joined;
+    if (end < 0 || bodyView[end] !== ")")
+        return false;
+    return calls.some((call) => call.calleeObject === "Object" && call.calleeName === "keys" &&
+        call.endIndex === end + 1 &&
+        call.argTexts.every((text) => !text.includes("(") && !text.includes(")")));
 }
-// Extract the pieces the rules read for one function whose declaration
-// or binding starts at `start` in the original source.
-function functionContext(source, start) {
-    const view = buildCodeView(source);
-    const text = view.slice(start);
-    let name = null;
-    let paramsOpen = -1;
-    const decl = text.match(/^function\s+([A-Za-z_$][\w$]*)\s*\(/);
-    const boundFn = text.match(/^(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?function\s*(?:[A-Za-z_$][\w$]*)?\s*\(/);
-    const boundArrow = text.match(/^(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?\(/);
-    const boundSingle = text.match(/^(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/);
-    if (decl) {
-        name = decl[1];
-        paramsOpen = start + decl[0].length - 1;
-    }
-    else if (boundFn) {
-        name = boundFn[1];
-        paramsOpen = start + boundFn[0].length - 1;
-    }
-    else if (boundArrow) {
-        name = boundArrow[1];
-        paramsOpen = start + boundArrow[0].length - 1;
-    }
-    else if (boundSingle) {
-        name = boundSingle[1];
-        return finishContext(source, view, start, name, [boundSingle[2]], start + boundSingle[0].length);
-    }
-    else if (/^(?:async\s+)?function\s*\(/.test(text) || /^(?:async\s+)?\(/.test(text)) {
-        name = "fn";
-        paramsOpen = start + text.indexOf("(");
-    }
-    else if (/^(?:async\s+)?[A-Za-z_$][\w$]*\s*=>/.test(text)) {
-        const m = text.match(/^(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/);
-        name = "fn";
-        return finishContext(source, view, start, name, [m[1]], start + m[0].length);
-    }
-    else {
+// Extract the pieces the rules read for one function whose
+// declaration or binding starts at `start` in the original source.
+// The function's shape comes from the prepared parse: the shapes
+// the text checks lifted out are the ones recorded there, and the
+// acceptance rules are theirs too (a generator is never lifted; an
+// async declaration is not a shape they read; a scan candidate
+// keyed under a function expression's `function` keyword must be
+// named).
+function functionContext(source, prepared, start) {
+    const shape = prepared.shapes.get(start);
+    if (!shape)
         return null;
-    }
-    const paramsClose = matchBracket(view, paramsOpen);
-    const params = parseParams(view.slice(paramsOpen + 1, paramsClose));
-    return finishContext(source, view, start, name, params, paramsClose + 1);
+    if (shape.isGenerator)
+        return null;
+    if (shape.kind === "declaration" && (shape.isAsync || shape.name === null))
+        return null;
+    if (shape.kind === "bare" && start !== shape.nodeStart && shape.name === null)
+        return null;
+    return finishContext(source, prepared, start, shape.name ?? "fn", shape);
 }
-function finishContext(source, view, start, name, params, afterParams) {
-    // Skip whitespace and a possible arrow, then find the body span.
-    let cursor = afterParams;
-    while (cursor < view.length && /\s/.test(view[cursor]))
-        cursor += 1;
-    if (view.startsWith("=>", cursor)) {
-        cursor += 2;
-        while (cursor < view.length && /\s/.test(view[cursor]))
-            cursor += 1;
-    }
+function finishContext(source, prepared, start, name, shape) {
+    const view = prepared.view;
     let bodyStart;
     let bodyEnd;
     let bodyView;
-    if (view[cursor] === "{") {
-        bodyStart = cursor;
-        bodyEnd = matchBracket(view, cursor);
-        bodyView = liveBodyView(view, bodyStart, bodyEnd);
+    if (!shape.expressionBody) {
+        bodyStart = shape.bodyStart;
+        bodyEnd = shape.bodyEnd;
+        bodyView = liveBodyView(prepared, bodyStart, bodyEnd);
     }
     else {
         // Expression body: runs to the end of the supplied source.
-        bodyStart = cursor;
+        bodyStart = shape.bodyStart;
         bodyEnd = view.length - 1;
         bodyView = view.slice(bodyStart);
     }
@@ -291,13 +184,24 @@ function finishContext(source, view, start, name, params, afterParams) {
     // function's body span and only where the construct is live: the
     // live body view blanks dead statements to spaces, so a construct
     // whose first character is a space there can never run and is
-    // dropped, as the text checks never read it either.
-    const all = collectConstructs(source);
+    // dropped, as the text checks never read it either. The queries
+    // were computed once for the source (prepareSource), not once
+    // per function.
+    const all = prepared.constructs;
     const live = (index) => index >= bodyStart && index <= bodyEnd && bodyView[index - bodyStart] !== " ";
     const rel = (index) => index - bodyStart;
+    const calls = all.calls.filter((call) => live(call.startIndex)).map((call) => ({
+        ...call,
+        startIndex: rel(call.startIndex),
+        endIndex: rel(call.endIndex),
+        calleeNameIndex: rel(call.calleeNameIndex),
+        openParenIndex: rel(call.openParenIndex),
+        argStartIndices: call.argStartIndices.map(rel),
+        argEndIndices: call.argEndIndices.map(rel),
+    }));
     return {
         name,
-        params,
+        params: shape.params,
         doc,
         // Whitespace-normalised: a phrase in a doc comment can wrap
         // across lines, and contract phrases must still match.
@@ -309,16 +213,12 @@ function finishContext(source, view, start, name, params, afterParams) {
         full: fullView,
         rawBody: source.slice(bodyStart, bodyEnd + 1),
         rawFull: source.slice(start, bodyEnd + 1),
-        calls: all.calls.filter((call) => live(call.startIndex)).map((call) => ({
-            ...call,
-            startIndex: rel(call.startIndex),
-            calleeNameIndex: rel(call.calleeNameIndex),
-            openParenIndex: rel(call.openParenIndex),
-            argStartIndices: call.argStartIndices.map(rel),
-        })),
+        calls,
         binaries: all.binaries.filter((binary) => live(binary.startIndex)).map((binary) => ({
             ...binary,
             startIndex: rel(binary.startIndex),
+            endIndex: rel(binary.endIndex),
+            leftEndIndex: rel(binary.leftEndIndex),
             operatorIndex: rel(binary.operatorIndex),
         })),
         members: all.members.filter((member) => live(member.startIndex)).map((member) => ({
@@ -328,17 +228,81 @@ function finishContext(source, view, start, name, params, afterParams) {
         assignments: all.assignments.filter((assignment) => live(assignment.startIndex)).map((assignment) => ({
             ...assignment,
             startIndex: rel(assignment.startIndex),
+            endIndex: rel(assignment.endIndex),
+            rightStartIndex: rel(assignment.rightStartIndex),
+            rightCoreStartIndex: rel(assignment.rightCoreStartIndex),
         })),
         numbers: all.numbers.filter((number) => live(number.startIndex)).map((number) => ({
             ...number,
             startIndex: rel(number.startIndex),
         })),
+        subscripts: all.subscripts.filter((subscript) => live(subscript.startIndex)).map((subscript) => ({
+            ...subscript,
+            startIndex: rel(subscript.startIndex),
+            endIndex: rel(subscript.endIndex),
+        })),
+        chains: all.chains.filter((chain) => live(chain.startIndex)).map((chain) => ({
+            ...chain,
+            startIndex: rel(chain.startIndex),
+            endIndex: rel(chain.endIndex),
+        })),
+        loops: all.loops.filter((loop) => live(loop.startIndex)).map((loop) => ({
+            ...loop,
+            startIndex: rel(loop.startIndex),
+        })),
+        ifs: all.ifs.filter((clause) => live(clause.startIndex)).map((clause) => ({
+            ...clause,
+            startIndex: rel(clause.startIndex),
+        })),
+        objects: all.objects.filter((object) => live(object.startIndex)).map((object) => ({
+            ...object,
+            startIndex: rel(object.startIndex),
+        })),
+        identifiers: all.identifiers.filter((identifier) => live(identifier.startIndex)).map((identifier) => ({
+            ...identifier,
+            startIndex: rel(identifier.startIndex),
+        })),
+        unaries: all.unaries.filter((unary) => live(unary.startIndex)).map((unary) => ({
+            ...unary,
+            startIndex: rel(unary.startIndex),
+            endIndex: rel(unary.endIndex),
+        })),
+        kwGuards: all.kwGuards.filter((guard) => live(guard.startIndex)).map((guard) => ({
+            ...guard,
+            startIndex: rel(guard.startIndex),
+            branchStart: rel(guard.branchStart),
+            branchEnd: rel(guard.branchEnd),
+            elseStart: guard.elseStart === null ? null : rel(guard.elseStart),
+            elseEnd: guard.elseEnd === null ? null : rel(guard.elseEnd),
+        })),
+        atoms: all.atoms.filter((atom) => live(atom.startIndex)).map((atom) => ({
+            ...atom,
+            startIndex: rel(atom.startIndex),
+            endIndex: rel(atom.endIndex),
+        })),
+        ternaries: all.ternaries.filter((ternary) => live(ternary.startIndex)).map((ternary) => ({
+            ...ternary,
+            startIndex: rel(ternary.startIndex),
+            condStart: rel(ternary.condStart),
+            condEnd: rel(ternary.condEnd),
+            questionIndex: rel(ternary.questionIndex),
+            colonIndex: rel(ternary.colonIndex),
+            consStart: rel(ternary.consStart),
+            altStart: rel(ternary.altStart),
+            endIndex: rel(ternary.endIndex),
+        })),
+        emptyBraces: all.emptyBraces.filter((index) => live(index)).map(rel),
+        endsWithObjectKeysCall: bodyEndsWithObjectKeysCall(bodyView, calls),
     };
 }
 // ---------------------------------------------------------------------------
 // Guard helpers. Each answers: does the live body already neutralise
-// this construct for this target? Patterns are plain text shapes over
-// the code view.
+// this construct for this target? The guards themselves are found
+// in the parse tree (the keyword guard shapes, atoms and ternaries
+// of the prepared source); the polarity of a guard is still read
+// from the found condition's own text, and the reach of a chain or
+// ternary branch is still bounded by expressionBoundary over the
+// body view, whose positions the tree constructs share.
 // ---------------------------------------------------------------------------
 // A zero-guard atom for `divisor` inside a condition: returns its
 // polarity — "safe" when the atom being true means the divisor is
@@ -381,59 +345,6 @@ function lengthGuardPolarity(cond, arrayExpr) {
 // optional chain (`?.`) or a nullish coalescing (`??`)?
 function hasTernaryOperator(cond) {
     return cond.replace(/\?\./g, " ").replace(/\?\?/g, " ").includes("?");
-}
-// Split a statement list on top-level semicolons and on closing
-// braces that end a block at the top level.
-function splitTopLevelStatements(text) {
-    const statements = [];
-    let depth = 0;
-    let start = 0;
-    for (let k = 0; k < text.length; k += 1) {
-        const ch = text[k];
-        if ("([{".includes(ch))
-            depth += 1;
-        if (")]}".includes(ch)) {
-            depth -= 1;
-            if (depth === 0 && ch === "}") {
-                statements.push(text.slice(start, k + 1));
-                start = k + 1;
-            }
-        }
-        if (depth === 0 && ch === ";") {
-            statements.push(text.slice(start, k + 1));
-            start = k + 1;
-        }
-    }
-    if (start < text.length)
-        statements.push(text.slice(start));
-    return statements;
-}
-// Does the statement list run a return or throw unconditionally —
-// a statement that is itself a return/throw, or a bare block whose
-// own statements do? A return nested inside an inner if, loop or
-// callback does not count: the branch can fall through past it.
-function statementsExitUnconditionally(statements) {
-    for (const stmt of statements) {
-        const text = stmt.trim();
-        if (text === "" || text === ";")
-            continue;
-        if (/^(?:return|throw)\b/.test(text))
-            return true;
-        if (text.startsWith("{") && text.endsWith("}")) {
-            if (statementsExitUnconditionally(splitTopLevelStatements(text.slice(1, -1))))
-                return true;
-        }
-    }
-    return false;
-}
-// Does a guard clause's branch, spanning [cursor, branchEnd] in the
-// body, exit unconditionally whenever the branch is entered?
-function branchExitsUnconditionally(body, cursor, branchEnd) {
-    const branch = body.slice(cursor, branchEnd + 1);
-    const inner = branch.trim().startsWith("{")
-        ? branch.slice(branch.indexOf("{") + 1, branch.lastIndexOf("}"))
-        : branch;
-    return statementsExitUnconditionally(splitTopLevelStatements(inner));
 }
 // The end of the expression that starts at `from`: the first comma,
 // semicolon or ternary colon at the same nesting level, a closing
@@ -481,30 +392,14 @@ function expressionBoundary(body, from, stopAtOrOr) {
 //     condition is the atom with safe polarity, or inside the `else`
 //     of an `if` whose whole condition is the atom with unsafe
 //     polarity.
-function guardControls(body, constructIndex, polarityOf) {
-    // Keyword conditions: if / while with a parenthesised condition.
-    const kwPattern = /\b(?:if|while)\s*\(/g;
-    let km;
-    while ((km = kwPattern.exec(body)) !== null) {
-        const open = km.index + km[0].length - 1;
-        const close = matchBracket(body, open);
-        const cond = body.slice(open + 1, close);
-        const polarity = polarityOf(cond);
+function guardControls(ctx, constructIndex, polarityOf) {
+    // Keyword conditions: the if / while statements of the body,
+    // with their branch spans and exit shapes read from the tree.
+    for (const guard of ctx.kwGuards) {
+        const polarity = polarityOf(guard.condText);
         if (!polarity)
             continue;
-        let cursor = close + 1;
-        while (cursor < body.length && /\s/.test(body[cursor]))
-            cursor += 1;
-        let branchEnd;
-        if (body[cursor] === "{")
-            branchEnd = matchBracket(body, cursor);
-        else {
-            const semi = body.indexOf(";", cursor);
-            branchEnd = semi === -1 ? body.length - 1 : semi;
-        }
-        const isWhile = body.slice(km.index, km.index + 5) === "while";
-        if (!isWhile && constructIndex > branchEnd &&
-            branchExitsUnconditionally(body, cursor, branchEnd)) {
+        if (!guard.isWhile && constructIndex > guard.branchEnd && guard.branchExits) {
             // Guard clause: falling past it means the condition was false,
             // so it only guards when the condition being true means danger
             // (unsafe polarity) — the polarity dual, such as
@@ -513,47 +408,33 @@ function guardControls(body, constructIndex, polarityOf) {
             // the whole condition or part of an ||-compound of it; an
             // &&-compound can fall through with the atom true, and a
             // ternary condition is decided by its branches, not the atom.
-            if (polarity === "unsafe" && !cond.includes("&&") &&
-                !hasTernaryOperator(cond))
+            if (polarity === "unsafe" && !guard.condText.includes("&&") &&
+                !hasTernaryOperator(guard.condText))
                 return true;
         }
-        const wholeAtom = polarityOf(cond) !== null &&
-            !cond.includes("&&") && !cond.includes("||") &&
-            !hasTernaryOperator(cond);
-        if (constructIndex > cursor && constructIndex <= branchEnd) {
+        const wholeAtom = !guard.condText.includes("&&") && !guard.condText.includes("||") &&
+            !hasTernaryOperator(guard.condText);
+        if (constructIndex > guard.branchStart && constructIndex <= guard.branchEnd) {
             if (wholeAtom && polarity === "safe")
                 return true;
             continue;
         }
         // else branch
-        let elseAt = branchEnd + 1;
-        while (elseAt < body.length && /\s/.test(body[elseAt]))
-            elseAt += 1;
-        if (!isWhile && body.startsWith("else", elseAt) && !/[\w$]/.test(body[elseAt + 4] || "")) {
-            let eCursor = elseAt + 4;
-            while (eCursor < body.length && /\s/.test(body[eCursor]))
-                eCursor += 1;
-            let eEnd;
-            if (body[eCursor] === "{")
-                eEnd = matchBracket(body, eCursor);
-            else {
-                const semi = body.indexOf(";", eCursor);
-                eEnd = semi === -1 ? body.length - 1 : semi;
-            }
+        if (!guard.isWhile && guard.elseStart !== null && guard.elseEnd !== null) {
             if (wholeAtom && polarity === "unsafe" &&
-                constructIndex > eCursor && constructIndex <= eEnd)
+                constructIndex > guard.elseStart && constructIndex <= guard.elseEnd)
                 return true;
         }
     }
-    // Ternaries and short-circuit chains: find guard atoms and read
-    // the operator that follows each one.
-    const atomPattern = /(?:[A-Za-z_$][\w$]*(?:\s*\.\s*length)?\s*(?:===|==|!==|!=|>=|<=|>|<)\s*\d+|0\s*(?:===|==)\s*[A-Za-z_$][\w$]*|!\s*[A-Za-z_$][\w$]*(?:\s*\.\s*length)?\b)/g;
-    let am;
-    while ((am = atomPattern.exec(body)) !== null) {
-        const polarity = polarityOf(am[0]);
+    // Ternaries and short-circuit chains: the guard atoms of the
+    // body, with the operator that follows each one read from the
+    // view at the atom's own end.
+    const body = ctx.body;
+    for (const atom of ctx.atoms) {
+        const polarity = polarityOf(atom.text);
         if (!polarity)
             continue;
-        let after = am.index + am[0].length;
+        let after = atom.endIndex;
         while (after < body.length && /\s/.test(body[after]))
             after += 1;
         const op = body.slice(after, after + 2);
@@ -561,44 +442,19 @@ function guardControls(body, constructIndex, polarityOf) {
         // that is the last operand of an ||-compound does not decide a
         // ternary's then branch, and one in an &&-compound does not
         // decide its else branch or an || chain that follows it.
-        let before = am.index - 1;
+        let before = atom.startIndex - 1;
         while (before >= 0 && /\s/.test(body[before]))
             before -= 1;
         const prevOp = before >= 1 ? body.slice(before - 1, before + 1) : "";
         if (op.startsWith("?") && body[after + 1] !== "?" && body[after + 1] !== ".") {
-            // Ternary: the atom is (part of) the condition. Find the colon
-            // at the same nesting level and the end of the statement.
-            let depth = 0;
-            let qDepth = 0;
-            let colon = -1;
-            let stmtEnd = body.length;
-            for (let k = after + 1; k < body.length; k += 1) {
-                const ch = body[k];
-                if ("([{".includes(ch))
-                    depth += 1;
-                if (")]}".includes(ch)) {
-                    if (depth === 0) {
-                        stmtEnd = k;
-                        break;
-                    }
-                    depth -= 1;
-                }
-                if (depth === 0 && ch === "?")
-                    qDepth += 1;
-                if (depth === 0 && ch === ":") {
-                    if (qDepth === 0) {
-                        colon = k;
-                        break;
-                    }
-                    qDepth -= 1;
-                }
-                if (depth === 0 && ch === ";") {
-                    stmtEnd = k;
-                    break;
-                }
-            }
-            if (colon === -1)
+            // Ternary: the atom is (part of) the condition of the ternary
+            // whose ? follows it. Find that ternary and read the branch
+            // the atom's polarity makes safe.
+            const ternary = ctx.ternaries.find((candidate) => candidate.questionIndex === after &&
+                atom.startIndex >= candidate.condStart && atom.endIndex <= candidate.condEnd);
+            if (!ternary)
                 continue;
+            const colon = ternary.colonIndex;
             if (constructIndex > after && constructIndex < colon &&
                 polarity === "safe" && prevOp !== "||")
                 return true;
@@ -630,20 +486,43 @@ function guardControls(body, constructIndex, polarityOf) {
     }
     return false;
 }
-function hasZeroGuardBefore(body, constructIndex, divisor) {
-    return guardControls(body, constructIndex, (cond) => zeroGuardPolarity(cond, divisor));
+function hasZeroGuardBefore(ctx, constructIndex, divisor) {
+    return guardControls(ctx, constructIndex, (cond) => zeroGuardPolarity(cond, divisor));
 }
-function hasLengthGuardBefore(body, constructIndex, arrayExpr) {
-    return guardControls(body, constructIndex, (cond) => lengthGuardPolarity(cond, arrayExpr));
+function hasLengthGuardBefore(ctx, constructIndex, arrayExpr) {
+    return guardControls(ctx, constructIndex, (cond) => lengthGuardPolarity(cond, arrayExpr));
 }
-function hasLengthGuard(body, arrayExpr) {
-    const a = escapeRegExp(arrayExpr.trim());
-    return new RegExp(`${a}\\s*\\.\\s*length\\s*(?:===|==|!==|!=|>=|<=|>|<)`).test(body) ||
-        new RegExp(`!\\s*${a}\\s*\\.\\s*length`).test(body);
+// Any length comparison on the expression anywhere in the body, or
+// a !expr.length read: presence is enough for the families that
+// ask (they pair it with their own shape), unlike the controlling
+// guards above.
+function hasLengthGuard(ctx, arrayExpr) {
+    const comparisons = new Set(["===", "==", "!==", "!=", ">=", "<=", ">", "<"]);
+    return ctx.binaries.some((binary) => comparisons.has(binary.operator) && binary.leftType === "member_expression" &&
+        binary.leftObjectText === arrayExpr && binary.leftProperty === "length") ||
+        ctx.unaries.some((unary) => unary.operator === "!" && unary.argType === "member_expression" &&
+            unary.argObjectText === arrayExpr && unary.argProperty === "length");
 }
-function hasNullGuard(body, prefix) {
-    const p = escapeRegExp(prefix.trim());
-    return new RegExp(`(?:${p}\\s*(?:===|==)\\s*(?:null|undefined)|${p}\\s*!==\\s*(?:null|undefined)|${p}\\s*!=\\s*(?:null|undefined)|!\\s*${p}\\b|${p}\\s*&&|${p}\\s*\\?\\?)`).test(body);
+// A null guard on `prefix` that completes before `beforeIndex`: a
+// comparison of the prefix against null or undefined, a !prefix
+// read, or the prefix on the left of an && or ??: each read from
+// the tree, with the prefix's own text matching exactly, as the
+// text checks required the literal prefix.
+function hasNullGuardBefore(ctx, beforeIndex, prefix) {
+    for (const binary of ctx.binaries) {
+        if ((binary.leftType !== "member_expression" && binary.leftType !== "identifier") ||
+            binary.leftText !== prefix)
+            continue;
+        if ((binary.operator === "===" || binary.operator === "==" ||
+            binary.operator === "!==" || binary.operator === "!=") &&
+            binary.endIndex <= beforeIndex &&
+            (binary.rightText === "null" || binary.rightText === "undefined"))
+            return true;
+        if ((binary.operator === "&&" || binary.operator === "??") &&
+            binary.leftEndIndex <= beforeIndex)
+            return true;
+    }
+    return ctx.unaries.some((unary) => unary.operator === "!" && unary.endIndex <= beforeIndex && unary.argText === prefix);
 }
 // The string literal that starts at or near `index` in the raw source
 // (used to read split/replace separators the code view has blanked).
@@ -654,9 +533,9 @@ function literalAt(raw, index) {
     return m[2].replace(/\\(.)/g, "$1");
 }
 // ---------------------------------------------------------------------------
-// Tree-construct helpers. The ported rules find the construct they
+// Tree-construct helpers. The rules find the construct they
 // fire on in the parse tree (ctx.calls, ctx.binaries and friends,
-// built by the shared parser's collectConstructs), not in the body
+// built by the shared parser's prepareSource), not in the body
 // text: the grammar decides what is a call, an operand or an
 // operator, so a name that merely appears in the text — inside a
 // longer identifier, or as one side of a different expression —
@@ -732,10 +611,14 @@ const RULES = [
             // Returning Object.keys of a plain object keyed by the values
             // themselves: keys are strings, and integer-like keys are
             // ordered numerically by the engine.
-            if (!/Object\s*\.\s*keys\s*\(/.test(ctx.body))
+            if (!ctx.calls.some((call) => call.calleeObject === "Object" && call.calleeName === "keys"))
                 return [];
-            const keyed = /([A-Za-z_$][\w$]*)\s*\[\s*[A-Za-z_$][\w$]*\s*\]\s*=\s*true/.test(ctx.body) ||
-                /\{\s*\}/.test(ctx.body) && /Object\s*\.\s*keys/.test(ctx.body) && /\[\s*(?:value|item|entry)\s*\]/.test(ctx.body);
+            const keyed = ctx.assignments.some((assignment) => assignment.operator === "=" && assignment.leftType === "subscript_expression" &&
+                assignment.leftIndexType === "identifier" && assignment.rightText === "true") ||
+                ctx.emptyBraces.length > 0 &&
+                    ctx.members.some((member) => member.objectText === "Object" && member.property === "keys") &&
+                    ctx.subscripts.some((subscript) => subscript.indexType === "identifier" &&
+                        (subscript.indexText === "value" || subscript.indexText === "item" || subscript.indexText === "entry"));
             if (!keyed)
                 return [];
             const construct = "values stored as plain-object keys, result read back with Object.keys";
@@ -750,12 +633,23 @@ const RULES = [
         detect(ctx) {
             // Counting into a plain object keyed by the values, then reading
             // a winning key back out of Object.entries / Object.keys.
-            const counts = /([A-Za-z_$][\w$]*)\s*\[\s*[A-Za-z_$][\w$]*\s*\]\s*=\s*\(\s*\1\s*\[\s*[A-Za-z_$][\w$]*\s*\]\s*\|\|\s*0\s*\)\s*\+\s*1/.test(ctx.body);
+            const counts = ctx.assignments.some((assignment) => {
+                if (assignment.operator !== "=" || assignment.leftType !== "subscript_expression" ||
+                    assignment.leftIndexType !== "identifier" || assignment.leftObjectType !== "identifier") {
+                    return false;
+                }
+                const sum = ctx.binaries.find((binary) => binary.startIndex === assignment.rightCoreStartIndex);
+                return sum !== undefined && sum.operator === "+" && sum.rightText === "1" &&
+                    sum.leftCoreOperator === "||" && sum.leftCoreRightText === "0" &&
+                    sum.leftCoreLeftObjectText === assignment.leftObjectText &&
+                    sum.leftCoreLeftIndexType === "identifier";
+            });
             if (!counts)
                 return [];
-            if (!/Object\s*\.\s*(?:entries|keys)\s*\(/.test(ctx.body))
+            if (!ctx.calls.some((call) => call.calleeObject === "Object" &&
+                (call.calleeName === "entries" || call.calleeName === "keys")))
                 return [];
-            if (/Object\s*\.\s*keys\s*\([^)]*\)\s*;?\s*$/.test(ctx.body.trim()))
+            if (ctx.endsWithObjectKeysCall)
                 return [];
             const construct = "counts stored as plain-object keys, winning key read back as the result";
             return [
@@ -882,39 +776,35 @@ const RULES = [
             // chain like user?.address.postcode still throws when address
             // is missing, and user.address?.postcode still throws when
             // user itself is missing.
-            const chainPattern = /([A-Za-z_$][\w$]*(?:\s*(?:\?\.|\.)\s*[A-Za-z_$][\w$]*){2,})/g;
-            let m;
-            while ((m = chainPattern.exec(ctx.body)) !== null) {
-                const chain = m[1].replace(/\s+/g, "");
-                const tokens = chain.split(/(\?\.|\.)/);
-                const parts = tokens.filter((_, i) => i % 2 === 0);
-                const seps = tokens.filter((_, i) => i % 2 === 1);
-                const root = parts[0];
+            for (const chain of ctx.chains) {
+                if (chain.parts.length < 3)
+                    continue;
+                const root = chain.root;
                 if (!ctx.params.includes(root))
                     continue;
                 if (["Math", "JSON", "Object", "Array", "String", "Number"].includes(root))
                     continue;
-                const after = ctx.body.slice(m.index + m[0].length).trimStart();
-                if (after.startsWith("("))
+                if (chain.followedByCall)
                     continue; // a method call, not a plain read
-                if (parts[parts.length - 1] === "length")
+                if (chain.parts[chain.parts.length - 1] === "length")
                     continue;
                 // The last plain-dot link is the deepest read that can throw
                 // on a missing prefix; a fully optional chain cannot throw.
                 let lastPlain = -1;
-                seps.forEach((sep, i) => { if (sep === ".")
+                chain.seps.forEach((sep, i) => { if (sep === ".")
                     lastPlain = i; });
                 if (lastPlain === -1)
                     continue;
-                const prefix = parts.slice(0, lastPlain + 1).join(".");
+                const prefix = chain.parts.slice(0, lastPlain + 1).join(".");
                 // A null guard on that prefix neutralises the read; a guard
                 // on the root alone does not cover a deeper prefix.
-                if (hasNullGuard(ctx.body.slice(0, m.index), prefix))
+                if (hasNullGuardBefore(ctx, chain.startIndex, prefix))
                     continue;
+                const chainText = chain.parts[0] + chain.seps.map((sep, i) => sep + chain.parts[i + 1]).join("");
                 out.push({
                     inputClass: "missing-address",
-                    construct: chain,
-                    assumption: `Assumes ${prefix} is always present, so reading ${chain} never meets a missing link`,
+                    construct: chainText,
+                    assumption: `Assumes ${prefix} is always present, so reading ${chainText} never meets a missing link`,
                     breakingInput: `A value where ${prefix} is missing`,
                 });
                 break;
@@ -947,7 +837,7 @@ const RULES = [
             const lengthRoot = lengthDiv
                 ? lengthDiv.rightText.replace(/\s+/g, "").split(".")[0]
                 : null;
-            if (lengthDiv && lengthRoot && !hasLengthGuardBefore(ctx.body, lengthDiv.operatorIndex, lengthRoot) && !hasZeroGuardBefore(ctx.body, lengthDiv.operatorIndex, `${lengthRoot}.length`)) {
+            if (lengthDiv && lengthRoot && !hasLengthGuardBefore(ctx, lengthDiv.operatorIndex, lengthRoot) && !hasZeroGuardBefore(ctx, lengthDiv.operatorIndex, `${lengthRoot}.length`)) {
                 push({ inputClass: "empty-array", construct: `division by ${lengthRoot}.length`, assumption: `Assumes ${lengthRoot} is never empty, so dividing by its length never divides by zero`, breakingInput: "An empty list" });
                 // A summed total divided by the length can overflow on the
                 // way: the reduce-sum shape is the covered form.
@@ -962,7 +852,7 @@ const RULES = [
             if (paramDiv) {
                 const divisor = paramDiv.rightText;
                 const docPromisesZeroCase = /when[^.]*\bis 0\b|when[^.]*equals 0|if[^.]*\bis 0\b/.test(ctx.docLower);
-                if (docPromisesZeroCase && !hasZeroGuardBefore(ctx.body, paramDiv.operatorIndex, divisor)) {
+                if (docPromisesZeroCase && !hasZeroGuardBefore(ctx, paramDiv.operatorIndex, divisor)) {
                     push({
                         inputClass: divisor === "total" ? "zero-total" : "zero-divisor",
                         construct: `division by the parameter ${divisor}`,
@@ -1162,18 +1052,25 @@ const RULES = [
         ruleId: "modulo-shapes",
         detect(ctx) {
             const out = [];
-            if (/%\s*2\s*(?:===|==)\s*1/.test(ctx.body)) {
+            if (ctx.binaries.some((binary) => (binary.operator === "===" || binary.operator === "==") &&
+                binary.leftCoreOperator === "%" && binary.leftCoreRightText === "2" &&
+                binary.rightText === "1")) {
                 out.push({ inputClass: "negative-modulo", construct: "% 2 === 1", assumption: "Assumes the remainder of an odd number divided by 2 is always 1, whatever the sign", breakingInput: "A negative odd number, such as -3" });
             }
-            if (/%\s*12/.test(ctx.body) && !/\|\|\s*12/.test(ctx.body) && !/%\s*12\s*\)\s*\|\|/.test(ctx.body)) {
-                if (/hours|h12/.test(ctx.body)) {
+            const hasMod12 = ctx.binaries.some((binary) => binary.operator === "%" && binary.rightCoreText === "12");
+            const mod12Guarded = ctx.binaries.some((binary) => (binary.operator === "||" || binary.operator === "|") &&
+                binary.leftCoreOperator === "%" && binary.leftCoreRightText === "12");
+            if (hasMod12 && !mod12Guarded) {
+                if (ctx.identifiers.some((identifier) => identifier.text.includes("hours") || identifier.text.includes("h12"))) {
                     out.push({ inputClass: "midnight-noon-zero-hour", construct: "hours % 12 with no zero-to-12 step", assumption: "Assumes hours % 12 gives the 12-hour clock hour, so midnight and noon render as 12", breakingInput: "Hour 0 (midnight) or hour 12 (noon)" });
-                    if (/zero-padded|padded/.test(ctx.docLower) && !/padStart/.test(ctx.body)) {
+                    if (/zero-padded|padded/.test(ctx.docLower) && !hasMember(ctx, "padStart")) {
                         out.push({ inputClass: "minutes-not-padded", construct: "minutes interpolated with no padStart", assumption: "Assumes minutes always render as two digits, so no padding step is needed", breakingInput: "Single-digit minutes, such as 5" });
                     }
                 }
             }
-            if (/\/\s*3600\s*\)?\s*%\s*24/.test(ctx.body) || /%\s*24/.test(ctx.body) && /3600/.test(ctx.body)) {
+            const hasMod24 = ctx.binaries.some((binary) => binary.operator === "%" && binary.rightCoreText === "24");
+            const hasSecondsPerHour = ctx.numbers.some((number) => number.text === "3600");
+            if (hasMod24 && hasSecondsPerHour) {
                 if (/exceed 24|may exceed|total number of whole hours/.test(ctx.docLower)) {
                     out.push({ inputClass: "hours-wrap-at-24", construct: "whole hours taken % 24", assumption: "Assumes a duration never reaches a full day, so taking the hours % 24 keeps the total", breakingInput: "A duration of a day or more, such as 25 hours" });
                 }
@@ -1224,9 +1121,22 @@ const RULES = [
     {
         ruleId: "binary-search-shape",
         detect(ctx) {
-            if (!/while\s*\([^)]*<=[^)]*\)/.test(ctx.body))
+            // A while loop whose condition text (up to the first closing
+            // parenthesis, as the text check read it) holds a <=, and the
+            // midpoint read Math.floor((lo + hi) / 2) over two identifiers.
+            const hasWhileLe = ctx.loops.some((loop) => {
+                if (loop.kind !== "while" || loop.conditionText === null)
+                    return false;
+                const cut = loop.conditionText.indexOf(")");
+                const head = cut === -1 ? loop.conditionText : loop.conditionText.slice(0, cut);
+                return head.includes("<=");
+            });
+            if (!hasWhileLe)
                 return [];
-            if (!/Math\s*\.\s*floor\s*\(\s*\(\s*[A-Za-z_$][\w$]*\s*\+\s*[A-Za-z_$][\w$]*\s*\)\s*\/\s*2\s*\)/.test(ctx.body))
+            const hasMidpoint = ctx.calls.some((call) => call.calleeObject === "Math" && call.calleeName === "floor" &&
+                call.argOperators[0] === "/" && call.argRightTexts[0] === "2" &&
+                /^\(\s*[A-Za-z_$][\w$]*\s*\+\s*[A-Za-z_$][\w$]*\s*\)$/.test(call.argLeftTexts[0] ?? ""));
+            if (!hasMidpoint)
                 return [];
             if (!/sorted or not|any list/.test(ctx.docLower))
                 return [];
@@ -1238,7 +1148,8 @@ const RULES = [
     {
         ruleId: "shallow-spread-merge",
         detect(ctx) {
-            if (!/\{\s*\.\.\.[A-Za-z_$][\w$]*\s*,\s*\.\.\.[A-Za-z_$][\w$]*\s*\}/.test(ctx.body))
+            if (!ctx.objects.some((object) => object.childCount === 2 && object.spreadTypes.length === 2 &&
+                object.spreadTypes.every((type) => type === "identifier")))
                 return [];
             if (!/nested/.test(ctx.docLower) || !/key by key|merged/.test(ctx.docLower))
                 return [];
@@ -1276,13 +1187,40 @@ const RULES = [
     {
         ruleId: "map-over-first-array-indexing-second",
         detect(ctx) {
-            const m = ctx.body.match(/([A-Za-z_$][\w$]*)\s*\.\s*map\s*\(\s*\(\s*[A-Za-z_$][\w$]*\s*,\s*([A-Za-z_$][\w$]*)\s*\)\s*=>[^)]*?([A-Za-z_$][\w$]*)\s*\[\s*\2\s*\]/);
-            if (!m)
+            // Mapping over one list with a two-parameter arrow callback
+            // that indexes a second list by the callback's index
+            // parameter: the second list is read at positions only the
+            // first list's length guarantees.
+            let second = null;
+            let matched = false;
+            for (const call of ctx.calls) {
+                if (!isMethodCall(call, "map") || call.calleeObjectType !== "identifier")
+                    continue;
+                if (call.argTypes[0] !== "arrow_function")
+                    continue;
+                const callbackParams = call.argCallbackParams[0];
+                if (!callbackParams || callbackParams.length !== 2)
+                    continue;
+                const indexParam = callbackParams[1];
+                const read = ctx.subscripts.find((subscript) => subscript.startIndex >= call.argStartIndices[0] &&
+                    subscript.startIndex < call.argEndIndices[0] &&
+                    subscript.objectType === "identifier" &&
+                    subscript.indexType === "identifier" && subscript.indexText === indexParam);
+                if (!read)
+                    continue;
+                // The first structural match is the one read, as the text
+                // check read its first match: the filters below apply to
+                // it alone.
+                matched = true;
+                if (ctx.params.includes(read.objectText) && read.objectText !== call.calleeObject) {
+                    second = read.objectText;
+                }
+                break;
+            }
+            if (!matched || second === null)
                 return [];
-            const second = m[3];
-            if (!ctx.params.includes(second) || second === m[1])
-                return [];
-            if (/Math\s*\.\s*min/.test(ctx.body) || hasLengthGuard(ctx.body, second))
+            if (ctx.members.some((member) => member.objectText === "Math" && member.property === "min") ||
+                hasLengthGuard(ctx, second))
                 return [];
             if (!/shorter|stops at/.test(ctx.docLower))
                 return [];
@@ -1311,13 +1249,20 @@ const RULES = [
     {
         ruleId: "range-loop-end",
         detect(ctx) {
-            const m = ctx.body.match(/for\s*\(\s*(?:let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*[^;]+;\s*\1\s*<\s*([A-Za-z_$][\w$]*)\s*;/);
-            if (!m || !ctx.params.includes(m[2]))
+            const loop = ctx.loops.find((candidate) => candidate.kind === "for" &&
+                (candidate.declaredKind === "let" || candidate.declaredKind === "var") &&
+                candidate.declaredName !== null && candidate.initValueText !== null &&
+                candidate.conditionOperator === "<" &&
+                candidate.conditionLeftText === candidate.declaredName &&
+                candidate.conditionRightType === "identifier" &&
+                candidate.conditionRightText !== null &&
+                ctx.params.includes(candidate.conditionRightText));
+            if (!loop)
                 return [];
             if (!/including both|including the end|inclusive/.test(ctx.docLower))
                 return [];
             return [
-                { inputClass: "end-excluded", construct: `a loop stopping at ${m[1]} < ${m[2]}`, assumption: `Assumes stopping before ${m[2]} still includes it, so the end point is part of the result`, breakingInput: "A range whose start equals its end, or any range checked for its end point" },
+                { inputClass: "end-excluded", construct: `a loop stopping at ${loop.declaredName} < ${loop.conditionRightText}`, assumption: `Assumes stopping before ${loop.conditionRightText} still includes it, so the end point is part of the result`, breakingInput: "A range whose start equals its end, or any range checked for its end point" },
             ];
         },
     },
@@ -1341,13 +1286,17 @@ const RULES = [
     {
         ruleId: "case-sensitive-email-lookup",
         detect(ctx) {
-            if (!/\.find\s*\(/.test(ctx.body))
+            if (!hasMethodCall(ctx, "find"))
                 return [];
-            if (!/\.email\s*===|===\s*[A-Za-z_$][\w$]*\s*;?\s*\)/.test(ctx.body) && !/email\s*===/.test(ctx.body))
+            const emailCompared = ctx.binaries.some((binary) => binary.operator === "===" &&
+                (binary.leftProperty === "email" || binary.rightProperty === "email" ||
+                    (binary.leftType === "identifier" && binary.leftText === "email") ||
+                    (binary.rightType === "identifier" && binary.rightText === "email")));
+            if (!emailCompared)
                 return [];
             if (!/case-insensitive/.test(ctx.docLower))
                 return [];
-            if (/toLowerCase/.test(ctx.body))
+            if (hasMember(ctx, "toLowerCase"))
                 return [];
             return [
                 { inputClass: "case-sensitive-email", construct: "an email compared with === and no case folding", assumption: "Assumes email addresses always arrive in the case they were stored in, so an exact comparison finds the record", breakingInput: "A lookup address in a different letter case from the stored one" },
@@ -1374,9 +1323,16 @@ const RULES = [
     {
         ruleId: "title-case-shape",
         detect(ctx) {
-            if (!/charAt\s*\(\s*0\s*\)\s*\.\s*toUpperCase\s*\(\s*\)\s*\+/.test(ctx.body))
+            const upperFirst = ctx.calls.some((call) => call.calleeName === "toUpperCase" && call.argCount === 0 &&
+                call.calleeObjectCallName === "charAt" &&
+                call.calleeObjectCallArgCount === 1 && call.calleeObjectCallArgTexts !== null &&
+                call.calleeObjectCallArgTexts[0] === "0" &&
+                call.parentOperator === "+" && call.parentSide === "left");
+            if (!upperFirst)
                 return [];
-            if (/slice\s*\(\s*1\s*\)\s*\.\s*toLowerCase/.test(ctx.body))
+            if (ctx.members.some((member) => member.property === "toLowerCase" && member.objectCallName === "slice" &&
+                member.objectCallArgCount === 1 && member.objectCallArgTexts !== null &&
+                member.objectCallArgTexts[0] === "1"))
                 return [];
             if (!/rest of each word in lowercase|rest .*lowercase/.test(ctx.docLower))
                 return [];
@@ -1408,9 +1364,16 @@ const RULES = [
     {
         ruleId: "prime-loop-start",
         detect(ctx) {
-            if (!/for\s*\(\s*(?:let|var)\s+[A-Za-z_$][\w$]*\s*=\s*2\s*;/.test(ctx.body))
+            if (!ctx.loops.some((loop) => loop.kind === "for" &&
+                (loop.declaredKind === "let" || loop.declaredKind === "var") &&
+                loop.declaratorCount === 1 && loop.initValueText === "2"))
                 return [];
-            if (/if\s*\([^)]*<\s*2/.test(ctx.body))
+            const hasSmallCheck = ctx.ifs.some((clause) => {
+                const cut = clause.conditionText.indexOf(")");
+                const head = cut === -1 ? clause.conditionText : clause.conditionText.slice(0, cut);
+                return /<\s*2/.test(head);
+            });
+            if (hasSmallCheck)
                 return [];
             if (!/0, 1|not prime/.test(ctx.docLower))
                 return [];
@@ -1486,9 +1449,9 @@ export function extractAssumptions(source) {
     }
     // The function itself starts at the first character the code view
     // keeps: any leading whitespace or doc comment is context, not code.
-    const view = buildCodeView(source);
-    const start = view.search(/\S/);
-    const ctx = functionContext(source, start === -1 ? 0 : start);
+    const prepared = prepareSource(source);
+    const start = prepared.view.search(/\S/);
+    const ctx = functionContext(source, prepared, start === -1 ? 0 : start);
     if (!ctx)
         return cantTest(screen.name, { code: "unsupported-shape", reason: "BlindMerge could not lift this function out to test it on its own yet." });
     return {
@@ -1502,14 +1465,24 @@ export function extractAssumptions(source) {
 }
 // Extract every top-level function in a module source, in source
 // order. Non-function top-level statements (exports and the like) are
-// skipped; each function is screened and read on its own.
+// skipped; each function is screened and read on its own. The
+// candidate starts are the parser's: declarations, bindings whose
+// first declarator holds a function, and named function expressions
+// in expression position (a callback argument spanning lines), each
+// still gated on sitting at a line start with no enclosing brace
+// before it, as the text scan required.
 export function extractAll(source) {
-    const view = buildCodeView(source);
+    const prepared = prepareSource(source);
+    const view = prepared.view;
     const results = [];
-    const pattern = /(?:^|\n)\s*(function\s+[A-Za-z_$][\w$]*\s*\(|(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>))/g;
-    let m;
-    while ((m = pattern.exec(view)) !== null) {
-        const start = m.index + m[0].length - m[1].length;
+    for (const start of prepared.candidates) {
+        // Line start only: the candidate must begin a line (whitespace
+        // before it on its line is fine), as the scan's anchor required.
+        let lineStart = start - 1;
+        while (lineStart >= 0 && view[lineStart] !== "\n" && /\s/.test(view[lineStart]))
+            lineStart -= 1;
+        if (lineStart >= 0 && view[lineStart] !== "\n")
+            continue;
         // Top level only: a binding nested inside another function is
         // part of that function, not a separate entry.
         let depth = 0;
@@ -1525,8 +1498,8 @@ export function extractAll(source) {
         if (!shape.ok)
             continue;
         // Slice this function's own source: from its start to the end of
-        // its body, found by brace matching on the view.
-        const ctx = functionContext(source, start);
+        // its body, found by the parse.
+        const ctx = functionContext(source, prepared, start);
         if (!ctx)
             continue;
         const screen = checkPurity(source.slice(start, start + ctx.rawFull.length));
