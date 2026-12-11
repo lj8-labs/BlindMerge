@@ -371,6 +371,59 @@ function clampLow(v) { return Math.max(v, 0); }`);
   assert.deepEqual(classes(result), ["above-range-value"]);
 });
 
+test("statement- and pattern-shaped families: benchmark-shaped fixtures", () => {
+  const fixtures = [
+    [`/** Returns the most frequent value in the list, with its original type preserved. When two values tie, the one that appeared first in the list wins. */
+      function mostFrequent(values) { const counts = {}; for (const value of values) { counts[value] = (counts[value] || 0) + 1; } let best = null; let bestCount = 0; for (const [key, count] of Object.entries(counts)) { if (count > bestCount) { best = key; bestCount = count; } } return best; }`,
+     ["return-type-coerced-to-string", "tie-broken-by-key-order"]],
+    [`/** Returns the index of target in the list, or -1 when it is absent. Works on any list of numbers, sorted or not. */
+      function binarySearch(values, target) { let lo = 0; let hi = values.length - 1; while (lo <= hi) { const mid = Math.floor((lo + hi) / 2); if (values[mid] === target) return mid; if (values[mid] < target) lo = mid + 1; else hi = mid - 1; } return -1; }`,
+     ["assumes-sorted-input"]],
+    [`/** Merges user settings over the defaults. Nested settings objects are merged key by key, so overriding one nested key keeps the other nested defaults. */
+      function mergeSettings(defaults, overrides) { return { ...defaults, ...overrides }; }`,
+     ["shallow-nested-replacement"]],
+    [`/** Returns the integers from start to end, including both end points. */
+      function generateRange(start, end) { const result = []; for (let n = start; n < end; n++) { result.push(n); } return result; }`,
+     ["end-excluded"]],
+    [`/** Pairs up two arrays element by element. Pairing stops at the end of the shorter array. */
+      function zipArrays(a, b) { return a.map((value, index) => [value, b[index]]); }`,
+     ["unequal-length"]],
+    [`/** Finds a user by email address. Email matching is case-insensitive. */
+      function findUserByEmail(users, email) { return users.find((user) => user.email === email); }`,
+     ["case-sensitive-email"]],
+    [`/** Converts text to Title Case: the first letter of each word in uppercase and the rest of each word in lowercase. */
+      function titleCase(text) { return text.split(" ").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" "); }`,
+     ["rest-of-word-not-lowercased"]],
+    [`/** Returns true when n is a prime number. 0, 1 and negative numbers are not prime. */
+      function isPrime(n) { for (let i = 2; i < n; i++) { if (n % i === 0) return false; } return true; }`,
+     ["small-and-negative-inputs"]],
+    [`/** Formats a 24-hour time as 12-hour with AM/PM and zero-padded minutes. */
+      function formatTime12h(hours, minutes) { const suffix = hours < 12 ? "AM" : "PM"; const h12 = hours % 12; return h12 + ":" + minutes + " " + suffix; }`,
+     ["midnight-noon-zero-hour", "minutes-not-padded"]],
+    [`/** Formats a length of time in seconds as "HH:MM:SS". Hours are the total number of whole hours and may exceed 24. */
+      function formatDuration(totalSeconds) { const hours = Math.floor(totalSeconds / 3600) % 24; return String(hours); }`,
+     ["hours-wrap-at-24"]],
+  ];
+  for (const [source, expected] of fixtures) {
+    assert.deepEqual(classes(extractAssumptions(source)), expected, source.slice(0, 80));
+  }
+});
+
+test("a sum built with += and a rounding contract lists the unrounded assumption", () => {
+  const result = extractAssumptions(`/** Returns the total price, rounded to two decimal places. */
+function total(items) { let sum = 0; for (const item of items) sum += item; return sum; }`);
+  assert.deepEqual(classes(result), ["unrounded-float-total"]);
+});
+
+test("a divisor that merely starts with a read constant is not that constant", () => {
+  // The tree reads the operand itself: hours % 120 is not a % 12
+  // read, so the 12-hour family does not fire on it.
+  const result = extractAssumptions(
+    "function shiftLength(hours) { return hours % 120; }",
+  );
+  assert.deepEqual(result.assumptions, []);
+});
+
 test("extractAll finds single-parameter bound arrows", () => {
   const results = extractAll(`const isOdd = n => n % 2 === 1;
 function isEven(n) { return n % 2 === 0; }`);

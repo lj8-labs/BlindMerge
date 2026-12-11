@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import {
   buildCodeView,
   collectConstructs,
+  prepareSource,
   stripComments,
   functionParseError,
   PARSE_ERROR_REASON,
@@ -134,6 +135,60 @@ test("collectConstructs reads a call's parent shape", () => {
   assert.equal(month.parentSiblingText, "1");
   const split = calls.find((call) => call.calleeName === "split");
   assert.equal(split.parentProperty, "length");
+});
+
+test("collectConstructs lists assignments with their operators and operand shapes", () => {
+  const { assignments } = collectConstructs(
+    "function f(counts, value) { counts[value] = (counts[value] || 0) + 1; counts.total += 1; }",
+  );
+  assert.equal(assignments.length, 2);
+  const count = assignments[0];
+  assert.equal(count.operator, "=");
+  assert.equal(count.leftType, "subscript_expression");
+  assert.equal(count.leftObjectText, "counts");
+  assert.equal(count.leftIndexText, "value");
+  assert.equal(assignments[1].operator, "+=");
+});
+
+test("collectConstructs lists subscripts, member chains, loops and object spreads", () => {
+  const source =
+    "function f(user, a, b) { const merged = { ...a, ...b }; " +
+    "for (let i = 0; i < a.length; i++) { b[i] = user.address.city; } return merged; }";
+  const { subscripts, chains, loops, objects } = collectConstructs(source);
+  assert.ok(subscripts.some((subscript) =>
+    subscript.objectText === "b" && subscript.indexText === "i"));
+  const chain = chains.find((candidate) => candidate.parts.length === 3);
+  assert.deepEqual(chain.parts, ["user", "address", "city"]);
+  assert.deepEqual(chain.seps, [".", "."]);
+  assert.equal(chain.followedByCall, false);
+  const loop = loops.find((candidate) => candidate.kind === "for");
+  assert.equal(loop.declaredName, "i");
+  assert.equal(loop.declaredKind, "let");
+  assert.equal(loop.initValueText, "0");
+  assert.equal(loop.conditionOperator, "<");
+  assert.equal(loop.conditionRightText, "a.length");
+  const spread = objects.find((candidate) => candidate.spreadTypes.length === 2);
+  assert.deepEqual(spread.spreadTexts, ["a", "b"]);
+  assert.equal(spread.childCount, 2);
+});
+
+test("prepareSource keys function shapes by start and lists scan candidates in order", () => {
+  const source =
+    "function isOdd(n) { return n % 2 === 1; }\n" +
+    "const isEven = (n) => n % 2 === 0;\n" +
+    "register(\n  function handler(n) { return n % 2 === 1; }\n);\n";
+  const prepared = prepareSource(source);
+  assert.equal(prepared.view, buildCodeView(source));
+  assert.deepEqual(
+    prepared.candidates.map((start) => prepared.shapes.get(start)?.name),
+    ["isOdd", "isEven", "handler"],
+  );
+  const binding = prepared.shapes.get(prepared.candidates[1]);
+  assert.equal(binding.kind, "binding");
+  assert.deepEqual(binding.params, ["n"]);
+  // One parse serves every query: the constructs of the prepared
+  // source are the ones collectConstructs returns for it.
+  assert.deepEqual(prepared.constructs.calls, collectConstructs(source).calls);
 });
 
 test("discovery still classifies a clean function as before", () => {

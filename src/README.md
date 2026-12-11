@@ -255,10 +255,14 @@ time, until the main tsconfig itself can carry `strict: true`.
   discovery and the extractor both apply `functionParseError`. And
   it answers tree queries for the extractor: `collectConstructs`
   lists a source's calls, binary expressions, member reads,
-  assignments and numbers from the parse tree, in source order —
-  most extractor rules now find their constructs there rather than
-  in the view text; the remaining statement- and pattern-shaped
-  families follow in the second half of that port.
+  assignments and numbers from the parse tree, in source order,
+  and `prepareSource` runs the one parse a whole source needs and
+  returns everything the extractor reads from it: those construct
+  lists plus the statement- and pattern-shaped structure (loops,
+  member chains, guard shapes, function shapes, scan candidates).
+  Every extractor rule finds its construct in the tree rather
+  than in the view text, and a module with N functions is parsed
+  once for its constructs, not once per function.
 - `walk-local.js` — reads a local directory into the same
   `{ path, source }` shape, for fixtures and the scan corpus.
 - `tools/verify-discovery.js <corpus-dir>` checks discovery against
