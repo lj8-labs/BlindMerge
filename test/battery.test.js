@@ -136,6 +136,7 @@ test("targeted inputs match the breaking shape each class describes", () => {
 test("the standard battery applies where meaningful and skips where not", () => {
   assert.deepEqual([...STANDARD_KINDS], [
     "empty", "null", "huge", "unicode", "negative", "out-of-order", "boundary",
+    "missing-field",
   ]);
   // Numbers: no empty, unicode or out-of-order form exists.
   const add = generateBattery("function add(a, b) { return a + b; }");
@@ -145,13 +146,18 @@ test("the standard battery applies where meaningful and skips where not", () => 
   const shout = generateBattery("const shout = (word) => word.toUpperCase();");
   const shoutProbes = new Set(shout.cases.map((c) => c.probe).filter(Boolean));
   assert.deepEqual([...shoutProbes].sort(), ["boundary", "empty", "huge", "null", "unicode"]);
-  // Lists: every kind has a meaningful form for a numeric list.
+  // Lists: every kind but missing-field has a meaningful form for
+  // a numeric list; missing-field removes a property the body reads
+  // on an element, which only object elements have.
   const sum = generateBattery(
     "/** Returns the sum of a list of numbers. An empty list sums to 0. */ " +
     "function sumNumbers(numbers) { return numbers.reduce((s, n) => s + n, 0); }",
   );
   const sumProbes = new Set(sum.cases.map((c) => c.probe).filter(Boolean));
-  assert.deepEqual([...sumProbes].sort(), [...STANDARD_KINDS].sort());
+  assert.deepEqual(
+    [...sumProbes].sort(),
+    [...STANDARD_KINDS].filter((kind) => kind !== "missing-field").sort(),
+  );
 });
 
 test("generation is deterministic: repeated runs are identical", () => {
@@ -327,4 +333,203 @@ test("a parameter named undefined is the primary for construct-less builders", (
   const emptyTextSecond = second.cases
     .find((c) => c.kind === "targeted" && c.inputClass === "empty-text");
   assert.deepEqual(emptyTextSecond.args, ["hello world", ""]);
+});
+
+// ---------------------------------------------------------------------------
+// Card 196 (the card 192 fix, part 1): object elements shaped from
+// the properties the body reads on them. The gate zero fixture is
+// the regression case: its body reads price and quantity on each
+// element, and before this change the battery fed it { id: n }
+// elements carrying neither field, so every basket probe computed
+// with undefined fields and returned NaN.
+// ---------------------------------------------------------------------------
+
+const GATE_ZERO_UNGUARDED = `function calculateTotal(items, discountPercent) {
+  let subtotal = 0;
+  for (const item of items) {
+    subtotal += item.price * item.quantity;
+  }
+  const discount = subtotal * (discountPercent / 100);
+  const total = subtotal - discount;
+  return Number(total.toFixed(2));
+}`;
+
+const GATE_ZERO_GUARDED = `function calculateTotalGuarded(items, discountPercent) {
+  if (!Array.isArray(items)) items = [];
+  const lines = items.filter((item) => item.price >= 0 && item.quantity > 0);
+  const rate = Math.min(100, Math.max(0, discountPercent));
+  let subtotal = 0;
+  for (const item of lines) {
+    subtotal += item.price * item.quantity;
+  }
+  const discount = subtotal * (rate / 100);
+  return Number((subtotal - discount).toFixed(2));
+}`;
+
+test("object elements are shaped from the properties the body reads on them", () => {
+  const battery = generateBattery(GATE_ZERO_UNGUARDED);
+  assert.deepEqual(battery.baselineArgs, [
+    [{ price: 1, quantity: 1 }, { price: 1, quantity: 1 }],
+    10,
+  ]);
+  const probe = (kind) => battery.cases.find(
+    (c) => c.kind === "standard" && c.param === "items" && c.probe === kind,
+  );
+  assert.deepEqual(probe("boundary").args[0], [{ price: 1, quantity: 1 }]);
+  assert.deepEqual(probe("out-of-order").args[0], [
+    { price: 1, quantity: 1 },
+    { price: 1, quantity: 1 },
+    { price: 1, quantity: 1 },
+  ]);
+  const huge = probe("huge").args[0];
+  assert.equal(huge.length, 256);
+  assert.deepEqual(huge[255], { price: 1, quantity: 1 });
+  // Two probes vary the element itself: one sets a numeric field
+  // negative, one removes a field the body reads.
+  assert.deepEqual(probe("negative").args[0], [{ price: -1, quantity: 1 }]);
+  assert.deepEqual(probe("missing-field").args[0], [{ quantity: 1 }]);
+});
+
+test("element shapes are read from callbacks, destructuring and index reads too", () => {
+  const byCallback = generateBattery(
+    "function totalPrice(products) { return products.reduce((sum, product) => sum + product.price, 0); }",
+  );
+  assert.deepEqual(byCallback.baselineArgs, [[{ price: 1 }, { price: 1 }]]);
+  const byDestructuring = generateBattery(
+    "function labelOrders(orders) { return orders.map(({ code }) => code); }",
+  );
+  assert.deepEqual(byDestructuring.baselineArgs, [[{ code: "value" }, { code: "value" }]]);
+  const byIndex = generateBattery(
+    "function firstPrice(items) { return items[0].price; }",
+  );
+  assert.deepEqual(byIndex.baselineArgs, [[{ price: 1 }, { price: 1 }]]);
+});
+
+test("elements the body reads no property from keep the fixed shapes", () => {
+  const battery = generateBattery(
+    "function countItems(items) { return items.length; }",
+  );
+  assert.deepEqual(battery.baselineArgs, [[{ id: 1 }, { id: 2 }]]);
+  const probes = Object.fromEntries(
+    battery.cases
+      .filter((c) => c.kind === "standard" && c.param === "items")
+      .map((c) => [c.probe, c.args[0]]),
+  );
+  assert.deepEqual(probes["out-of-order"], [{ id: 3 }, { id: 1 }, { id: 2 }]);
+  assert.deepEqual(probes["boundary"], [{ id: 1 }]);
+  assert.equal(probes["negative"], undefined);
+  assert.equal(probes["missing-field"], undefined);
+});
+
+test("inherited Object.prototype members read on elements are not shaped as fields", async () => {
+  // Regression, from the PR #74 review: toString, valueOf and
+  // hasOwnProperty are members every object inherits, not data
+  // fields. Shaping an element with an own property of one of
+  // those names shadows the inherited member with a string, so the
+  // body's own call throws on an input the battery invented: the
+  // baseline, huge, out-of-order and boundary rows all recorded
+  // broke for a clean function, and through the scan path the
+  // function was not scanned at all. A body that reads only
+  // inherited members on its elements must get the fixed { id: n }
+  // shapes, exactly as before element shaping.
+  const byToString = "function stringifyElements(items) { return items.map((x) => x.toString()); }";
+  const battery = generateBattery(byToString);
+  assert.deepEqual(battery.baselineArgs, [[{ id: 1 }, { id: 2 }]]);
+  const probes = Object.fromEntries(
+    battery.cases
+      .filter((c) => c.kind === "standard" && c.param === "items")
+      .map((c) => [c.probe, c.args[0]]),
+  );
+  assert.deepEqual(probes["out-of-order"], [{ id: 3 }, { id: 1 }, { id: 2 }]);
+  assert.deepEqual(probes["boundary"], [{ id: 1 }]);
+  assert.equal(probes["negative"], undefined);
+  assert.equal(probes["missing-field"], undefined);
+
+  const { result } = await runBattery(byToString);
+  const broke = result.rows.filter((r) => r.status === "broke");
+  assert.deepEqual(
+    broke.map((r) => r.caseId),
+    ["stringifyElements:standard:items:null"],
+  );
+
+  // The same mechanism covers the other inherited members.
+  const byValueOf = generateBattery(
+    "function totalValues(items) { return items.reduce((sum, x) => sum + x.valueOf(), 0); }",
+  );
+  assert.deepEqual(byValueOf.baselineArgs, [[{ id: 1 }, { id: 2 }]]);
+  const byHasOwnProperty = generateBattery(
+    "function countPriced(items) { return items.filter((x) => x.hasOwnProperty('price')).length; }",
+  );
+  assert.deepEqual(byHasOwnProperty.baselineArgs, [[{ id: 1 }, { id: 2 }]]);
+
+  // A body that reads a real field alongside an inherited member
+  // shapes from the real field only, and the member call still
+  // lands on the prototype.
+  const mixed = generateBattery(
+    "function labelPrices(items) { return items.map((x) => x.price + x.toString()); }",
+  );
+  assert.deepEqual(mixed.baselineArgs, [[{ price: 1 }, { price: 1 }]]);
+});
+
+test("the gate zero fixture's probes return real totals instead of NaN", async () => {
+  const { battery, result } = await runBattery(GATE_ZERO_UNGUARDED, {
+    customInputs: [generateBattery(GATE_ZERO_UNGUARDED).baselineArgs],
+  });
+  const row = (id) => result.rows.find((r) => r.caseId === id);
+  // The baseline call itself: two elements at price 1 and quantity
+  // 1, less the 10 percent baseline discount.
+  assert.equal(row("calculateTotal:custom:1").value, 1.8);
+  assert.equal(row("calculateTotal:standard:items:empty").value, 0);
+  assert.equal(row("calculateTotal:standard:items:huge").value, 230.4);
+  assert.equal(row("calculateTotal:standard:items:negative").value, -0.9);
+  assert.equal(row("calculateTotal:standard:items:out-of-order").value, 2.7);
+  assert.equal(row("calculateTotal:standard:items:boundary").value, 0.9);
+  const nullRow = row("calculateTotal:standard:items:null");
+  assert.equal(nullRow.status, "broke");
+  assert.equal(nullRow.outcome, "threw");
+  // The one deliberate exception: the missing-field probe's element
+  // lacks the price field on purpose, so its NaN is the probe's
+  // finding, not a degeneration of an ordinary probe.
+  const missing = row("calculateTotal:standard:items:missing-field");
+  assert.ok(Number.isNaN(missing.value));
+  assert.equal(battery.total, 12);
+});
+
+test("the guarded twin stays all-held, and its totals are real too", async () => {
+  const { battery, result } = await runBattery(GATE_ZERO_GUARDED);
+  assert.deepEqual(battery.baselineArgs, [
+    [{ price: 1, quantity: 1 }, { price: 1, quantity: 1 }],
+    10,
+  ]);
+  assert.ok(result.rows.every((r) => r.status === "held"));
+  const boundary = result.rows.find(
+    (r) => r.caseId === "calculateTotalGuarded:standard:items:boundary",
+  );
+  assert.equal(boundary.value, 0.9);
+});
+
+test("the fixture's hand-verified breaks: only the throw breaks under part 1", async () => {
+  // Card 192's three hand-verified inputs, run as user inputs. The
+  // null basket throws and breaks. The other two return finite but
+  // wrong totals (-50 and -40): catching a wrong finite value needs
+  // per-function expectations, which this card deliberately does
+  // not add (inputs only; the verdict rule is untouched), so both
+  // rows are pinned here as returned values, NOT as breaks. That
+  // class stays a known limit until the separate expectations work
+  // is done.
+  const { result } = await runBattery(GATE_ZERO_UNGUARDED, {
+    customInputs: [
+      [null, 10],
+      [[{ price: 25, quantity: -2 }], 0],
+      [[{ price: 80, quantity: 1 }], 150],
+    ],
+  });
+  const customs = result.rows.filter((r) => r.caseId.includes(":custom:"));
+  assert.equal(customs.length, 3);
+  assert.equal(customs[0].status, "broke");
+  assert.equal(customs[0].outcome, "threw");
+  assert.equal(customs[1].status, "held");
+  assert.equal(customs[1].value, -50);
+  assert.equal(customs[2].status, "held");
+  assert.equal(customs[2].value, -40);
 });
