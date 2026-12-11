@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node --version",
-    "test": "node --test test/runner.test.js test/extractor.test.js test/battery.test.js test/discovery.test.js test/connect.test.js test/scan.test.js test/guard.test.js test/wall.test.js test/pr.test.js test/hosted.test.js test/metrics.test.js test/app-token.test.js test/installation.test.js test/webhook.test.js",
+    "test": "node --test test/runner.test.js test/extractor.test.js test/battery.test.js test/discovery.test.js test/connect.test.js test/scan.test.js test/guard.test.js test/wall.test.js test/pr.test.js test/hosted.test.js test/metrics.test.js test/app-token.test.js test/installation.test.js test/webhook.test.js test/parser.test.js",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "type": "module",
@@ -17,5 +17,9 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "tree-sitter": "^0.25.1",
+    "tree-sitter-javascript": "^0.25.0"
   }
 }

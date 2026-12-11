@@ -1,0 +1,98 @@
+// Tests for the shared tree-sitter front end (src/parser/parse.js):
+// the code view and comment view the engine's three former
+// hand-written scanners now share, and the parse-error turn-away
+// policy (a function whose subtree contains an ERROR node is turned
+// away, never extracted from).
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  buildCodeView,
+  stripComments,
+  functionParseError,
+  PARSE_ERROR_REASON,
+} from "../src/parser/parse.js";
+import { extractAssumptions } from "../src/extractor/extract.js";
+import { discoverInSource } from "../src/discovery/discover.js";
+
+test("code view blanks comments, string contents, template text and regex patterns", () => {
+  const source =
+    "// fetch( in a comment\n" +
+    "function demo(a) { return a + 'fetch(' + `text ${a} more` + /fetch(/g; }\n";
+  const view = buildCodeView(source);
+  assert.equal(view.length, source.length);
+  assert.ok(!view.includes("in a comment"));
+  assert.ok(!view.includes("fetch("));
+  // Code, delimiters and the template interpolation survive.
+  assert.ok(view.includes("function demo(a)"));
+  assert.ok(view.includes("${a}"));
+  assert.ok(view.includes("/      /g"));
+});
+
+test("code view keeps division as code and preserves offsets", () => {
+  const source = "function half(a) { return a / 2; }";
+  const view = buildCodeView(source);
+  assert.equal(view, source);
+  assert.equal(view.indexOf("/ 2"), source.indexOf("/ 2"));
+});
+
+test("comment view replaces each comment with one space and keeps the rest verbatim", () => {
+  const source =
+    "const s = 'not // a comment'; // real\n" +
+    "/* block */ function f(a) { return a; }";
+  const view = stripComments(source);
+  assert.ok(view.includes("'not // a comment'"));
+  assert.ok(!view.includes("real"));
+  assert.ok(!view.includes("block"));
+  assert.ok(view.includes("\n"));
+  assert.ok(view.includes("function f(a) { return a; }"));
+});
+
+test("comment view lets a screened construct split by a comment still read as one", () => {
+  // The purity screen relies on this: function /* note */ *gen is a
+  // generator, and the comment must collapse to whitespace.
+  const view = stripComments("function /* note */ *gen() { yield 1; }");
+  assert.ok(/\bfunction\s+\*/.test(view));
+});
+
+test("functionParseError turns away broken functions and passes clean ones", () => {
+  assert.equal(functionParseError("function add(a, b) { return a / b; }"), null);
+  assert.equal(functionParseError("const f = (a) => a * 2;"), null);
+  assert.equal(
+    functionParseError("function broken(a { return a; }"),
+    PARSE_ERROR_REASON,
+  );
+  assert.equal(
+    functionParseError("function ok(a) { function inner( { return 1; } return a; }"),
+    PARSE_ERROR_REASON,
+  );
+});
+
+test("the extractor turns away a function whose subtree has an ERROR node", () => {
+  const result = extractAssumptions("function broken(a) { return a + ; }");
+  assert.equal(result.testable, false);
+  assert.equal(result.rejectionCode, "parse-error");
+  assert.equal(result.rejectionReason, PARSE_ERROR_REASON);
+  assert.deepEqual(result.assumptions, []);
+});
+
+test("discovery turns away a function whose subtree has an ERROR node", () => {
+  const { functions } = discoverInSource(
+    "broken.js",
+    "export function broken(a) { return a + ; }\n",
+  );
+  assert.equal(functions.length, 1);
+  assert.equal(functions[0].eligible, false);
+  assert.equal(functions[0].reason, PARSE_ERROR_REASON);
+});
+
+test("discovery still classifies a clean function as before", () => {
+  const { functions } = discoverInSource(
+    "clean.js",
+    "export function add(a, b) { return a + b; }\n",
+  );
+  assert.equal(functions.length, 1);
+  assert.equal(functions[0].name, "add");
+  assert.equal(functions[0].eligible, true);
+});

@@ -225,7 +225,22 @@ tsconfig with no per-file exceptions.
   files, with the rest counted as not walked.
 - `codeview.js` — the comment/string/regex-blanking view every
   construct search runs against, so literal text is never read as
-  code.
+  code. The view itself is built by the shared parser (below); this
+  module holds the structural helpers that read the view.
+
+## Parser — `src/parser/`
+
+- `parse.js` — the engine's one tree-sitter front end (JavaScript
+  grammar only for now). It builds the two views the rest of the
+  engine reads: the code view (comments, string contents, template
+  text and regex pattern contents blanked, offsets preserved) that
+  discovery, the extractor and the scan use, and the
+  comment-normalised view the purity screen matches against. Until
+  this module, each of those three carried its own hand-written
+  scanner for the same lexical rules. It also owns the parse-error
+  policy: a function whose parse subtree contains an ERROR node is
+  turned away with a plain-language reason, never extracted from;
+  discovery and the extractor both apply `functionParseError`.
 - `walk-local.js` — reads a local directory into the same
   `{ path, source }` shape, for fixtures and the scan corpus.
 - `tools/verify-discovery.js <corpus-dir>` checks discovery against

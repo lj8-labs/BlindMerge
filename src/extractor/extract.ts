@@ -36,7 +36,8 @@
 // an unconditional return at the top level of the body, or after a pair
 // of complementary guard returns — are not read at all, and neither is
 // text inside string literals, template text, regex literals or
-// comments: a scanner first builds a code view of the source with all
+// comments: the shared tree-sitter front end (src/parser/parse.js)
+// first builds a code view of the source with all
 // of that blanked out, and every construct check runs against the view
 // (positions are preserved, so a construct found in the view can be
 // quoted from the original source).
@@ -48,157 +49,18 @@
 // language reason — never a guessed list of assumptions.
 
 import { checkPurity, analyseSource } from "../runner/purity.js";
+import { buildCodeView, functionParseError, PARSE_ERROR_REASON } from "../parser/parse.js";
 
 // ---------------------------------------------------------------------------
-// Code view: blank out comments, string contents, template text and
-// regex literals while preserving length, newlines and offsets.
-// Template interpolations stay as code. The division-versus-regex call
-// follows the same safe direction as the purity screen's scanner: a
-// slash is read as a regex wherever a regex could start, so literal
-// text is blanked rather than code.
+// Code view: the shared tree-sitter view from src/parser/parse.js,
+// imported below. It blanks comments, string contents, template text
+// and regex pattern contents while preserving length, newlines and
+// offsets, and keeps template interpolations as code. Every
+// construct check runs against the view (positions are preserved, so
+// a construct found in the view can be quoted from the original
+// source). This module used to carry its own hand-written copy of
+// that scanner; the parse now decides what is literal text.
 // ---------------------------------------------------------------------------
-
-const REGEX_PREFIX_KEYWORDS = new Set([
-  "return", "typeof", "instanceof", "in", "of", "new", "delete",
-  "void", "case", "do", "else", "yield", "await", "throw",
-]);
-
-function buildCodeView(source) {
-  const chars = source.split("");
-  const blank = (from, to) => {
-    for (let k = from; k < to; k += 1) {
-      if (chars[k] !== "\n" && chars[k] !== "\r") chars[k] = " ";
-    }
-  };
-  let i = 0;
-  const n = source.length;
-  let lastChar = "";
-  let lastWord = "";
-  const braceStack = [];
-  const parenStack = [];
-  let lastBraceKind = "";
-  let lastParenKind = "";
-
-  const note = (ch) => {
-    if (/[A-Za-z_$]/.test(ch)) { lastWord += ch; lastChar = ch; }
-    else if (/[\w$]/.test(ch)) { lastWord = ""; lastChar = ch; }
-    else if (!/\s/.test(ch)) { lastWord = ""; lastChar = ch; }
-  };
-
-  while (i < n) {
-    const ch = source[i];
-    const next = i + 1 < n ? source[i + 1] : "";
-
-    if (ch === "/" && next === "/") {
-      let j = i;
-      while (j < n && source[j] !== "\n" && source[j] !== "\r" &&
-             source[j] !== " " && source[j] !== " ") j += 1;
-      blank(i, j);
-      i = j;
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      let j = i + 2;
-      while (j < n && !(source[j] === "*" && source[j + 1] === "/")) j += 1;
-      j = Math.min(n, j + 2);
-      blank(i, j);
-      i = j;
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      let j = i + 1;
-      while (j < n) {
-        if (source[j] === "\\") { j += 2; continue; }
-        if (source[j] === ch || source[j] === "\n") { j += 1; break; }
-        j += 1;
-      }
-      blank(i + 1, Math.max(i + 1, j - 1));
-      lastChar = ch; lastWord = "";
-      i = j;
-      continue;
-    }
-    if (ch === "`") {
-      // Template literal: blank the text, keep interpolations as code.
-      let j = i + 1;
-      let segStart = i + 1;
-      while (j < n) {
-        if (source[j] === "\\") { j += 2; continue; }
-        if (source[j] === "`") { blank(segStart, j); j += 1; break; }
-        if (source[j] === "$" && source[j + 1] === "{") {
-          blank(segStart, j);
-          // Copy the interpolation as code, tracking brace depth.
-          let depth = 0;
-          while (j < n) {
-            if (source[j] === "{") depth += 1;
-            else if (source[j] === "}") {
-              depth -= 1;
-              if (depth === 0) { j += 1; break; }
-            }
-            j += 1;
-          }
-          segStart = j;
-          continue;
-        }
-        j += 1;
-      }
-      lastChar = "`"; lastWord = "";
-      i = j;
-      continue;
-    }
-    if (ch === "/") {
-      let afterValue;
-      if (lastChar === "}") afterValue = lastBraceKind === "object";
-      else if (lastChar === ")") afterValue = lastParenKind === "group";
-      else {
-        afterValue = /[\w$]/.test(lastChar) || lastChar === "]" ||
-          lastChar === "'" || lastChar === '"' || lastChar === "`";
-      }
-      const regexHere = !afterValue || REGEX_PREFIX_KEYWORDS.has(lastWord);
-      if (regexHere) {
-        let j = i + 1;
-        let inClass = false;
-        while (j < n) {
-          if (source[j] === "\\") { j += 2; continue; }
-          if (source[j] === "[") inClass = true;
-          else if (source[j] === "]") inClass = false;
-          else if (source[j] === "/" && !inClass) { j += 1; break; }
-          else if (source[j] === "\n") break;
-          j += 1;
-        }
-        blank(i, j);
-        lastChar = "/"; lastWord = "";
-        i = j;
-        continue;
-      }
-      note(ch);
-      i += 1;
-      continue;
-    }
-    if (ch === "(") {
-      parenStack.push(
-        ["if", "for", "while", "switch", "catch", "with"].includes(lastWord)
-          ? "control" : "group",
-      );
-      note(ch); i += 1; continue;
-    }
-    if (ch === ")") {
-      lastParenKind = parenStack.length > 0 ? parenStack.pop() : "";
-      note(ch); i += 1; continue;
-    }
-    if (ch === "{") {
-      braceStack.push("x");
-      note(ch); i += 1; continue;
-    }
-    if (ch === "}") {
-      braceStack.pop();
-      lastBraceKind = "block";
-      note(ch); i += 1; continue;
-    }
-    note(ch);
-    i += 1;
-  }
-  return chars.join("");
-}
 
 // ---------------------------------------------------------------------------
 // Small structural helpers over the code view.
@@ -1381,6 +1243,11 @@ function runRules(ctx) {
 export function extractAssumptions(source) {
   const screen = checkPurity(source);
   if (!screen.ok) return cantTest(screen.name ?? null, screen);
+  // Parse-error policy: a function whose parse subtree contains an
+  // ERROR node is turned away, never extracted from.
+  if (functionParseError(source) !== null) {
+    return cantTest(screen.name, { code: "parse-error", reason: PARSE_ERROR_REASON });
+  }
   // The function itself starts at the first character the code view
   // keeps: any leading whitespace or doc comment is context, not code.
   const view = buildCodeView(source);
@@ -1424,6 +1291,10 @@ export function extractAll(source) {
     const screen = checkPurity(source.slice(start, start + ctx.rawFull.length));
     if (!screen.ok) {
       results.push(cantTest(ctx.name, screen));
+      continue;
+    }
+    if (functionParseError(source.slice(start, start + ctx.rawFull.length)) !== null) {
+      results.push(cantTest(ctx.name, { code: "parse-error", reason: PARSE_ERROR_REASON }));
       continue;
     }
     results.push({
