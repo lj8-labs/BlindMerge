@@ -1,3 +1,4 @@
+// Proof trigger only: retargeted to main after PR #77 merged. No behaviour change.
 function calculateTotal(items, discountPercent) {
   let subtotal = 0;
   for (const item of items) {
