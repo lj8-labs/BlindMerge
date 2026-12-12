@@ -70,12 +70,8 @@
 // value is recorded in the result, so a re-scan at the same SHA
 // reproduces the same result object.
 
-import { discoverInTree } from "../discovery/discover.js";
 import { buildCodeView, braceDepths } from "../discovery/codeview.js";
-import { extractAssumptions } from "../extractor/extract.js";
-import { generateBattery, BATTERY_CAP } from "../battery/generate.js";
-import { runCases } from "../runner/sandbox.js";
-import { suggestForResult } from "../guard/suggest.js";
+import { defaultAdapter } from "../language/adapter.js";
 import { readLocalTree } from "../discovery/walk-local.js";
 import { getConnection, readConnectedTree } from "../connect/connect.js";
 
@@ -645,11 +641,11 @@ export function harnessFailureDetail(result, support) {
 // could not include, or a program that did not parse. A baseline
 // that times out or is stopped by the limits is not a shape
 // failure: the ordinary per-row limit rules judge those cases.
-export async function baselineCallDetail(executionSource, battery, runner, support) {
+export async function baselineCallDetail(executionSource, battery, runner, support, adapter = defaultAdapter) {
   if (!battery || !Array.isArray(battery.baselineArgs)) return null;
   let probe;
   try {
-    probe = await runCases(executionSource, [{ args: battery.baselineArgs }], runner ?? {});
+    probe = await adapter.execute(executionSource, [{ args: battery.baselineArgs }], runner ?? {});
   } catch {
     return null;
   }
@@ -687,13 +683,16 @@ export async function baselineCallDetail(executionSource, battery, runner, suppo
 // tree context buildExecutionSource needs ({ fileMap,
 // functionsByFile }). Options: batteryCap (S3c), runner (the
 // sandbox limits), customInputs (argument lists a user supplied
-// for this function — design §6.7's added inputs).
+// for this function — design §6.7's added inputs), adapter (the
+// language adapter every stage of the run goes through; the
+// default adapter when unnamed).
 //
 // Returns { scanned: entry } in the shape scanTree's scanned list
 // carries, or { notScanned: entry } with one of the S4 reasons —
 // the same accounting a whole scan records for the function.
 export async function scanFunction(fn, context, options: any = {}) {
-  const batteryCap = options.batteryCap ?? BATTERY_CAP;
+  const adapter = options.adapter ?? defaultAdapter;
+  const batteryCap = options.batteryCap ?? adapter.batteryCap;
   const customInputs = options.customInputs ?? [];
   const notScannedEntry = (reason, detail) => ({
     name: fn.name, file: fn.file, line: fn.line, reason, detail,
@@ -701,14 +700,14 @@ export async function scanFunction(fn, context, options: any = {}) {
 
   const { source: executionSource, support } = buildExecutionSource(fn, context);
 
-  const extraction = extractAssumptions(fn.source);
+  const extraction = adapter.extract(fn.source);
   if (!extraction.testable) {
     return {
       notScanned: notScannedEntry(NOT_SCANNED.error,
         extraction.rejectionReason ?? "the extractor could not list assumptions for this function"),
     };
   }
-  const battery = generateBattery(fn.source, { extraction, cap: batteryCap, customInputs });
+  const battery = adapter.values(fn.source, { extraction, cap: batteryCap, customInputs });
   if (!battery.testable || battery.total === 0) {
     return {
       notScanned: notScannedEntry(NOT_SCANNED.error,
@@ -730,14 +729,14 @@ export async function scanFunction(fn, context, options: any = {}) {
   // the function itself cannot accept: every case in that battery
   // inherits the misshapen baseline, so its broke rows would be
   // the battery's failure, not the function's.
-  const baselineDetail = await baselineCallDetail(executionSource, battery, options.runner ?? {}, support);
+  const baselineDetail = await baselineCallDetail(executionSource, battery, options.runner ?? {}, support, adapter);
   if (baselineDetail) {
     return { notScanned: notScannedEntry(NOT_SCANNED.error, baselineDetail) };
   }
 
   let result;
   try {
-    result = await runCases(executionSource, battery.cases, options.runner ?? {});
+    result = await adapter.execute(executionSource, battery.cases, options.runner ?? {});
   } catch (err) {
     return {
       notScanned: notScannedEntry(NOT_SCANNED.error,
@@ -799,7 +798,7 @@ export async function scanFunction(fn, context, options: any = {}) {
   // and the wall omits the block rather than inventing one.
   const guardByCase = new Map();
   try {
-    const suggestions = suggestForResult(fn.source, result, { battery, extraction });
+    const suggestions = adapter.guard(fn.source, result, { battery, extraction });
     for (const suggestion of suggestions.suggestions) {
       guardByCase.set(suggestion.assumptionId, suggestion.guard);
     }
@@ -845,13 +844,16 @@ export async function scanFunction(fn, context, options: any = {}) {
 //   timeLimitMs   — whole-scan limit (S3d)
 //   batteryCap    — per-function battery cap (S3c)
 //   runner        — { timeoutMs, memoryLimitMb } for the sandbox
+//   adapter       — the language adapter the scan runs through;
+//                   the default adapter when unnamed
 //   now           — clock for the time bound only; injectable so
 //                   the bound can be exercised deterministically
 export async function scanTree(files, options: any = {}) {
   const maxFiles = Math.min(options.maxFiles ?? SCAN_LIMITS.maxFiles, SCAN_LIMITS.maxFiles);
   const maxFunctions = Math.min(options.maxFunctions ?? SCAN_LIMITS.maxFunctions, SCAN_LIMITS.maxFunctions);
   const timeLimitMs = options.timeLimitMs ?? SCAN_LIMITS.timeLimitMs;
-  const batteryCap = options.batteryCap ?? BATTERY_CAP;
+  const adapter = options.adapter ?? defaultAdapter;
+  const batteryCap = options.batteryCap ?? adapter.batteryCap;
   const now = options.now ?? Date.now;
   const repo = options.repo ?? null;
   const sha = options.sha ?? null;
@@ -860,7 +862,7 @@ export async function scanTree(files, options: any = {}) {
   const walkedFiles = sorted.slice(0, maxFiles);
   const filesNotWalked = sorted.length - walkedFiles.length;
 
-  const discovery = discoverInTree(walkedFiles, { includeSource: true });
+  const discovery = adapter.discoverInTree(walkedFiles, { includeSource: true });
   const fileMap = new Map(walkedFiles.map((f) => [f.path, f.source]));
   const functionsByFile = new Map();
   for (const fn of discovery.functions) {
@@ -893,7 +895,7 @@ export async function scanTree(files, options: any = {}) {
     }
 
     const outcome = await scanFunction(fn, { fileMap, functionsByFile },
-      { batteryCap, runner: options.runner });
+      { batteryCap, runner: options.runner, adapter });
     if (outcome.notScanned) {
       notScanned.push(outcome.notScanned);
       continue;

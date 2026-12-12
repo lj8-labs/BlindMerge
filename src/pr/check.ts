@@ -36,12 +36,8 @@
 // Everything in the judgement is a deterministic rule. No model
 // call is made anywhere in this path.
 
-import { discoverInTree } from "../discovery/discover.js";
-import { extractAssumptions } from "../extractor/extract.js";
-import { generateBattery, BATTERY_CAP } from "../battery/generate.js";
-import { runCases } from "../runner/sandbox.js";
 import { buildExecutionSource, scanSummaryLine, realmStrippedDetail, harnessFailureDetail, baselineCallDetail } from "../scan/scan.js";
-import { suggestForResult } from "../guard/suggest.js";
+import { defaultAdapter } from "../language/adapter.js";
 
 export const PR_LIMITS = Object.freeze({ maxChangedFunctions: 50 });
 
@@ -77,7 +73,10 @@ function byFileThenLine(a, b) {
 //               each function's execution context the way a scan
 //               does. Only the changed files are strictly needed;
 //               more of the tree gives more context, never less.
-//   options     { maxFunctions, batteryCap, runner }
+//   options     { maxFunctions, batteryCap, runner, adapter } —
+//               the adapter is the language adapter every stage
+//               of the check goes through; the default adapter
+//               when unnamed
 //
 // Output: a PR check result —
 //   outcome / conclusion   "success" | "failure" | "neutral"
@@ -101,7 +100,8 @@ function byFileThenLine(a, b) {
 export async function checkChangedFunctions({ changed, notChanged = [], headFiles = [] }, options: any = {}) {
   const maxFunctions = Math.min(
     options.maxFunctions ?? PR_LIMITS.maxChangedFunctions, PR_LIMITS.maxChangedFunctions);
-  const batteryCap = options.batteryCap ?? BATTERY_CAP;
+  const adapter = options.adapter ?? defaultAdapter;
+  const batteryCap = options.batteryCap ?? adapter.batteryCap;
 
   const ordered = [...changed].sort(byFileThenLine);
   const eligible = ordered.filter((fn) => fn.eligible);
@@ -128,7 +128,7 @@ export async function checkChangedFunctions({ changed, notChanged = [], headFile
 
   // Execution context, built exactly as a repo scan builds it:
   // discovery over the head tree with sources attached.
-  const discovery = discoverInTree(headFiles, { includeSource: true });
+  const discovery = adapter.discoverInTree(headFiles, { includeSource: true });
   const fileMap = new Map(headFiles.map((f) => [f.path, f.source]));
   const functionsByFile = new Map();
   for (const fn of discovery.functions) {
@@ -152,7 +152,7 @@ export async function checkChangedFunctions({ changed, notChanged = [], headFile
       continue;
     }
 
-    const extraction = extractAssumptions(fn.source);
+    const extraction = adapter.extract(fn.source);
     if (!extraction.testable) {
       eligibleErrored = true;
       notChecked.push({
@@ -162,7 +162,7 @@ export async function checkChangedFunctions({ changed, notChanged = [], headFile
       });
       continue;
     }
-    const battery = generateBattery(fn.source, { extraction, cap: batteryCap });
+    const battery = adapter.values(fn.source, { extraction, cap: batteryCap });
     if (!battery.testable || battery.total === 0) {
       eligibleErrored = true;
       notChecked.push({
@@ -190,7 +190,7 @@ export async function checkChangedFunctions({ changed, notChanged = [], headFile
       });
       continue;
     }
-    const baselineDetail = await baselineCallDetail(executionSource, battery, options.runner ?? {}, support);
+    const baselineDetail = await baselineCallDetail(executionSource, battery, options.runner ?? {}, support, adapter);
     if (baselineDetail) {
       eligibleErrored = true;
       notChecked.push({
@@ -202,7 +202,7 @@ export async function checkChangedFunctions({ changed, notChanged = [], headFile
     }
     let result;
     try {
-      result = await runCases(executionSource, battery.cases, options.runner ?? {});
+      result = await adapter.execute(executionSource, battery.cases, options.runner ?? {});
     } catch (err) {
       eligibleErrored = true;
       notChecked.push({
@@ -279,7 +279,7 @@ export async function checkChangedFunctions({ changed, notChanged = [], headFile
     // Guard suggestions for the broke assumptions (M4):
     // text only, attached after the outcome is already decided.
     try {
-      const suggestions = suggestForResult(fn.source, result, { battery, extraction });
+      const suggestions = adapter.guard(fn.source, result, { battery, extraction });
       const guardById = new Map(suggestions.suggestions.map((s) => [s.assumptionId, s.guard]));
       for (const detail of broke) {
         if (guardById.has(detail.assumptionId)) detail.guard = guardById.get(detail.assumptionId);
@@ -385,7 +385,7 @@ export function couldNotRunResult(detail) {
     checked: [],
     notChecked: [],
     reconciliation: { changed: 0, checked: 0, notChecked: 0, ok: true },
-    bounds: { maxChangedFunctions: PR_LIMITS.maxChangedFunctions, batteryCap: BATTERY_CAP },
+    bounds: { maxChangedFunctions: PR_LIMITS.maxChangedFunctions, batteryCap: defaultAdapter.batteryCap },
     couldNotRun: true,
   };
 }
