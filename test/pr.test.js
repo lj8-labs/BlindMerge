@@ -118,6 +118,32 @@ test("a docs-only change changes no functions", async () => {
   assert.equal(info.notChanged.length, 0);
 });
 
+test("a change in a language no adapter is registered for changes no functions", async () => {
+  // The changed-function finder picks each file's language
+  // adapter by extension. No TypeScript adapter is registered
+  // yet, so a .ts change is out of scope, exactly as the direct
+  // classification reported it before the routing; the same
+  // source as .js is found.
+  const source = "function add(a, b) { return a + b; }\n";
+  const tsBase = [{ path: "src/add.ts", source: "" }];
+  const tsHead = [{ path: "src/add.ts", source }];
+  const tsInfo = findChangedFunctions({
+    baseFiles: tsBase, headFiles: tsHead,
+    changedFiles: changedFilesBetween(tsBase, tsHead),
+  });
+  assert.equal(tsInfo.changed.length, 0);
+  assert.deepEqual(tsInfo.filesConsidered, []);
+
+  const jsBase = [{ path: "src/add.js", source: "" }];
+  const jsHead = [{ path: "src/add.js", source }];
+  const jsInfo = findChangedFunctions({
+    baseFiles: jsBase, headFiles: jsHead,
+    changedFiles: changedFilesBetween(jsBase, jsHead),
+  });
+  assert.equal(jsInfo.changed.length, 1);
+  assert.equal(jsInfo.changed[0].name, "add");
+});
+
 // ---------------------------------------------------------------------------
 // The three outcomes (P5–P7) — the §6.1 demonstration set
 // ---------------------------------------------------------------------------

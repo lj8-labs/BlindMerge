@@ -4,9 +4,17 @@
 //
 // The shape follows the universal language support investigation
 // (~/workspace/blindmerge/universal-language-support.md): one
-// engine, one adapter per language, and the scan, wall, PR and
-// hosted layers consume adapters and never name a language. An
-// adapter carries the six stages a language genuinely differs in:
+// engine, one adapter per language, and the layers above the
+// engine consume adapters rather than naming a language. That
+// routing covers the scan layer, the PR check and the PR
+// changed-function finder, which picks its adapter per file by
+// extension. One discovery consumer still calls the engine
+// directly: the wall session's tree walk (src/wall/actions.ts),
+// because a whole-tree walk has no single adapter once a tree
+// can mix languages; its per-language routing is recorded
+// follow-up work on the adapter card, to land with the first
+// language whose walls need it. An adapter carries the six
+// stages a language genuinely differs in:
 //
 //   discover  find the language's functions in a file or a tree
 //             and classify each one eligible or not, with the
@@ -23,8 +31,24 @@
 //             inputs for the extracted assumptions, in the
 //             language's own values). batteryCap is the
 //             per-function bound this stage works to.
+//             Recorded choice: the investigation sketched this
+//             stage as a per-language value table feeding one
+//             shared generator. Generation sits per adapter
+//             here, because generation reads the language's own
+//             body shapes (the array-element reads the battery
+//             builds probes from), not only its values. The
+//             first later language cards may revisit that split
+//             deliberately; it is a choice they meet here, not
+//             one they inherit silently.
 //   execute   run the battery against the function and record
 //             the per-input outcome, in the shared result shape.
+//             The execution source execute receives is assembled
+//             by the scan layer (buildExecutionSource in
+//             src/scan/scan.ts) and is JavaScript-shaped today.
+//             A language that assembles its execution source
+//             differently is expected to grow this interface a
+//             stage for that assembly; the extension is planned
+//             for here, not yet built.
 //   guard     for a result whose assumptions did not all hold,
 //             suggest the language's guard lines for the broke
 //             assumptions, as text only.
@@ -38,7 +62,8 @@
 // interface against their own parsers, rule packs and runners.
 //
 // Adding a language means adding one adapter and registering it
-// in ADAPTERS below. Nothing else in the engine changes.
+// in ADAPTERS below. Nothing else in the engine changes, beyond
+// the wall routing recorded above.
 
 import type { PurityResult } from "../runner/purity.js";
 import type { ExtractionResult } from "../extractor/extract.js";
