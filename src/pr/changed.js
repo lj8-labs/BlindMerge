@@ -15,14 +15,15 @@
 //     and byte-identical definition text in the old and new file.
 //     Anything else is treated as removed + added, and the added
 //     copy is checked.
-//   - Files outside the discovery walk's scope (not JavaScript,
-//     test files, minified, dependency or build output) contribute
-//     no functions; a change confined to them changes nothing here.
+//   - Files outside the walk's scope (a language no adapter is
+//     registered for, test files, minified, dependency or build
+//     output) contribute no functions; a change confined to them
+//     changes nothing here.
 //
 // Deterministic throughout: files are visited in lexicographic
 // path order, functions in source order, and the same base/head
 // pair always yields the same lists in the same order.
-import { discoverInSource, classifyPath } from "../discovery/discover.js";
+import { adapterForFile } from "../language/adapter.js";
 function byPath(a, b) {
     return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 }
@@ -90,17 +91,26 @@ export function findChangedFunctions({ baseFiles, headFiles, changedFiles }) {
     const removedCandidates = [];
     const filesConsidered = [];
     for (const { basePath, headPath } of pairs) {
-        // Out-of-scope paths hold no discoverable functions in v1.
-        const headInScope = classifyPath(headPath).inScope;
-        const baseInScope = classifyPath(basePath).inScope;
+        // Discovery runs through each path's own language adapter,
+        // chosen by extension. A path no registered adapter claims
+        // is out of scope and holds no discoverable functions; a
+        // claimed path's scope within its language is the adapter's
+        // classifyPath (test files, minified output and the like
+        // stay out). The two sides of a rename are classified
+        // separately, so a file that changes language across the PR
+        // is read by each side's own adapter.
+        const headAdapter = adapterForFile(headPath);
+        const baseAdapter = adapterForFile(basePath);
+        const headInScope = headAdapter !== null && headAdapter.classifyPath(headPath).inScope;
+        const baseInScope = baseAdapter !== null && baseAdapter.classifyPath(basePath).inScope;
         if (!headInScope && !baseInScope)
             continue;
         filesConsidered.push(headPath);
         const baseFns = baseInScope && baseMap.has(basePath)
-            ? discoverInSource(basePath, baseMap.get(basePath), { includeSource: true }).functions
+            ? baseAdapter.discoverInSource(basePath, baseMap.get(basePath), { includeSource: true }).functions
             : [];
         const headFns = headInScope && headMap.has(headPath)
-            ? discoverInSource(headPath, headMap.get(headPath), { includeSource: true }).functions
+            ? headAdapter.discoverInSource(headPath, headMap.get(headPath), { includeSource: true }).functions
             : [];
         const baseByName = new Map();
         for (const fn of baseFns) {
