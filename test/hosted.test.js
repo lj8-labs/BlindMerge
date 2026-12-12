@@ -22,6 +22,7 @@ import { deflateRawSync } from "node:zlib";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { generateKeyPairSync } from "node:crypto";
+import { builtinModules } from "node:module";
 
 import {
   scanIdFor, artefactNameFor, resultsRecord, startHostedScan,
@@ -1314,4 +1315,84 @@ test("the deployment ships every module the api functions import", () => {
   const missing = [...seen].filter(isExcluded);
   assert.deepEqual(missing, [],
     `.vercelignore excludes modules the api functions import: ${missing.join(", ")}`);
+});
+
+// ---------------------------------------------------------------------------
+// Every workflow job that runs a hosted tool must install the
+// engine's dependencies before it runs the tool, whenever the
+// tool's import chain reaches a package. The scan workflow's jobs
+// run the hosted tools from a bare checkout of the engine (no
+// node_modules), and the engine imports its runtime dependencies
+// at module load. When the engine gained its first runtime
+// dependencies and no job installed them, every hosted scan and
+// PR check crashed on startup with ERR_MODULE_NOT_FOUND, the
+// record and report steps never ran, and no check run or summary
+// comment was ever posted. This test walks each hosted tool's
+// static import chain, collects the packages it reaches, and
+// fails if the job that runs the tool has no install step
+// (npm ci in engine/) before the step that runs the tool. It
+// also fails if a package on a chain is not declared in the
+// engine's dependencies, since installing would not provide it.
+
+test("the scan workflow installs the engine's dependencies before running tools that import packages", () => {
+  const yml = readFileSync(join(repoRoot, ".github/workflows/blindmerge-scan.yml"), "utf8");
+  const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+  const declared = new Set(Object.keys(pkg.dependencies ?? {}));
+  const builtins = new Set(builtinModules.flatMap((m) => [m, `node:${m}`]));
+  const packageNameOf = (spec) => spec.startsWith("@")
+    ? spec.split("/").slice(0, 2).join("/")
+    : spec.split("/")[0];
+  const packagesOnChain = (entry) => {
+    const seen = new Set();
+    const packages = new Set();
+    const queue = [entry];
+    while (queue.length > 0) {
+      const rel = queue.pop();
+      if (seen.has(rel)) continue;
+      seen.add(rel);
+      const source = readFileSync(join(repoRoot, rel), "utf8");
+      // Match static imports in either quote style and dynamic
+      // import() calls, so a module written in a different style
+      // is still walked instead of being silently missed.
+      for (const match of source.matchAll(/(?:from|import)\s*(?:\(\s*)?["']([^"']+)["']/g)) {
+        const spec = match[1];
+        if (spec.startsWith(".")) {
+          queue.push(join(dirname(rel), spec).split("\\").join("/"));
+        } else if (!builtins.has(spec) && !builtins.has(packageNameOf(spec))) {
+          packages.add(packageNameOf(spec));
+        }
+      }
+    }
+    return packages;
+  };
+  // Split the workflow into its jobs, then each job into its steps.
+  const jobsSection = yml.slice(yml.indexOf("\njobs:"));
+  const jobChunks = jobsSection.split(/\n(?=  [a-z][\w-]*:\n)/).slice(1);
+  const problems = [];
+  for (const chunk of jobChunks) {
+    const jobName = chunk.match(/^  ([\w-]+):/)[1];
+    const steps = chunk.split(/\n(?=      - )/).slice(1);
+    let installSeen = false;
+    for (const step of steps) {
+      if (step.includes("working-directory: engine") && /run:\s*npm (ci|install)\b/.test(step)) {
+        installSeen = true;
+      }
+      // Recognise a tool run under any path prefix (engine/tools/,
+      // ./engine/tools/, or a bare tools/ from an engine working
+      // directory), not only the exact form the workflow uses today.
+      for (const match of step.matchAll(/node\s+(?:\.\/)?(?:[\w.-]+\/)*?tools\/([\w.-]+\.js)/g)) {
+        const tool = `tools/${match[1]}`;
+        const packages = packagesOnChain(tool);
+        for (const name of packages) {
+          if (!declared.has(name)) {
+            problems.push(`${tool} imports ${name}, which package.json does not declare as a dependency`);
+          }
+        }
+        if (packages.size > 0 && !installSeen) {
+          problems.push(`job "${jobName}" runs ${tool}, whose import chain reaches ${[...packages].join(", ")}, but no step installs the engine's dependencies (npm ci in engine/) before it`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(problems, [], problems.join("\n"));
 });

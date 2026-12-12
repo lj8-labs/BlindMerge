@@ -55,6 +55,14 @@
 #             summary comment under the BlindMerge app identity.
 #             The comment's Full results line links to the PR's
 #             wall on the website when one is held.
+#
+# Every job that runs an engine tool from the bare checkout
+# (execute and report) installs the engine's dependencies
+# first (npm ci in engine/): the engine imports its runtime
+# dependencies at module load, so a tool run without them
+# crashes before it can do any work. A test in
+# test/hosted.test.js pins this: a job whose tools import a
+# package must install before it runs them.
 
 name: BlindMerge scan
 
@@ -145,6 +153,9 @@ jobs:
           ref: main
           path: engine
           persist-credentials: false
+      - name: Install the engine's dependencies
+        working-directory: engine
+        run: npm ci
       - name: Download the snapshot
         uses: actions/download-artifact@v4
         with:
@@ -192,6 +203,9 @@ jobs:
           ref: main
           path: engine
           persist-credentials: false
+      - name: Install the engine's dependencies
+        working-directory: engine
+        run: npm ci
       - name: Download the PR check record
         uses: actions/download-artifact@v4
         with:
