@@ -1351,7 +1351,10 @@ test("the scan workflow installs the engine's dependencies before running tools 
       if (seen.has(rel)) continue;
       seen.add(rel);
       const source = readFileSync(join(repoRoot, rel), "utf8");
-      for (const match of source.matchAll(/(?:from|import)\s+"([^"]+)"/g)) {
+      // Match static imports in either quote style and dynamic
+      // import() calls, so a module written in a different style
+      // is still walked instead of being silently missed.
+      for (const match of source.matchAll(/(?:from|import)\s*(?:\(\s*)?["']([^"']+)["']/g)) {
         const spec = match[1];
         if (spec.startsWith(".")) {
           queue.push(join(dirname(rel), spec).split("\\").join("/"));
@@ -1374,7 +1377,10 @@ test("the scan workflow installs the engine's dependencies before running tools 
       if (step.includes("working-directory: engine") && /run:\s*npm (ci|install)\b/.test(step)) {
         installSeen = true;
       }
-      for (const match of step.matchAll(/node engine\/tools\/([\w.-]+\.js)/g)) {
+      // Recognise a tool run under any path prefix (engine/tools/,
+      // ./engine/tools/, or a bare tools/ from an engine working
+      // directory), not only the exact form the workflow uses today.
+      for (const match of step.matchAll(/node\s+(?:\.\/)?(?:[\w.-]+\/)*?tools\/([\w.-]+\.js)/g)) {
         const tool = `tools/${match[1]}`;
         const packages = packagesOnChain(tool);
         for (const name of packages) {
