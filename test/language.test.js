@@ -16,6 +16,7 @@ import {
   adapterForFile, adapterForId, defaultAdapter, registeredAdapters,
 } from "../src/language/adapter.js";
 import { javascriptAdapter } from "../src/language/javascript.js";
+import { typescriptAdapter } from "../src/language/typescript.js";
 import {
   classifyPath, discoverInSource, discoverInTree, IN_SCOPE_EXTENSIONS,
 } from "../src/discovery/discover.js";
@@ -53,10 +54,11 @@ const TREE = [
 // The registry
 // ---------------------------------------------------------------------------
 
-test("the registry holds exactly the JavaScript adapter, and it is the default", () => {
-  assert.deepEqual(registeredAdapters().map((adapter) => adapter.id), ["javascript"]);
+test("the registry holds the JavaScript and TypeScript adapters, and JavaScript is the default", () => {
+  assert.deepEqual(registeredAdapters().map((adapter) => adapter.id), ["javascript", "typescript"]);
   assert.equal(defaultAdapter, javascriptAdapter);
   assert.equal(adapterForId("javascript"), javascriptAdapter);
+  assert.equal(adapterForId("typescript"), typescriptAdapter);
   assert.equal(adapterForId("python"), null);
 });
 
@@ -64,7 +66,7 @@ test("adapterForFile claims the JavaScript extensions and no others", () => {
   for (const path of ["src/a.js", "src/b.mjs", "src/c.cjs", "SRC/D.JS"]) {
     assert.equal(adapterForFile(path), javascriptAdapter, path);
   }
-  for (const path of ["src/a.ts", "src/b.py", "README.md", "src/noext"]) {
+  for (const path of ["src/b.py", "README.md", "src/noext"]) {
     assert.equal(adapterForFile(path), null, path);
   }
   // A minified file is JavaScript by language and out of scope

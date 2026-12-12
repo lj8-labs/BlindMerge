@@ -120,19 +120,30 @@ test("a docs-only change changes no functions", async () => {
 
 test("a change in a language no adapter is registered for changes no functions", async () => {
   // The changed-function finder picks each file's language
-  // adapter by extension. No TypeScript adapter is registered
-  // yet, so a .ts change is out of scope, exactly as the direct
+  // adapter by extension. No Python adapter is registered yet,
+  // so a .py change is out of scope, exactly as the direct
   // classification reported it before the routing; the same
-  // source as .js is found.
+  // source as .js is found, and a .ts change is found through
+  // the TypeScript adapter.
   const source = "function add(a, b) { return a + b; }\n";
+  const pyBase = [{ path: "src/add.py", source: "" }];
+  const pyHead = [{ path: "src/add.py", source }];
+  const pyInfo = findChangedFunctions({
+    baseFiles: pyBase, headFiles: pyHead,
+    changedFiles: changedFilesBetween(pyBase, pyHead),
+  });
+  assert.equal(pyInfo.changed.length, 0);
+  assert.deepEqual(pyInfo.filesConsidered, []);
+
   const tsBase = [{ path: "src/add.ts", source: "" }];
-  const tsHead = [{ path: "src/add.ts", source }];
+  const tsHead = [{ path: "src/add.ts", source: "function add(a: number, b: number): number { return a + b; }\n" }];
   const tsInfo = findChangedFunctions({
     baseFiles: tsBase, headFiles: tsHead,
     changedFiles: changedFilesBetween(tsBase, tsHead),
   });
-  assert.equal(tsInfo.changed.length, 0);
-  assert.deepEqual(tsInfo.filesConsidered, []);
+  assert.equal(tsInfo.changed.length, 1);
+  assert.equal(tsInfo.changed[0].name, "add");
+  assert.deepEqual(tsInfo.filesConsidered, ["src/add.ts"]);
 
   const jsBase = [{ path: "src/add.js", source: "" }];
   const jsHead = [{ path: "src/add.js", source }];
