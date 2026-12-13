@@ -121,6 +121,21 @@ test("stripTypes leaves enums as written, and the JavaScript parse of one fails 
   assert.equal(parseJavaScript(stripped).rootNode.hasError, true);
 });
 
+test("the TypeScript grammar loads and parses under the installed tree-sitter runtime", () => {
+  // tree-sitter-typescript 0.23.2 declares a peer range of
+  // tree-sitter ^0.21.0 while the repo installs tree-sitter 0.25,
+  // and the committed .npmrc resolves that mismatch with legacy
+  // peer resolution. This test is the evidence that route rests
+  // on: the grammar loads into the installed runtime and parses
+  // typed code, interfaces and generics included, with no error
+  // nodes. If a future grammar or runtime change breaks that,
+  // this test fails before the mismatch can be waved through.
+  const source = "interface Box<T> { value: T }\nfunction unbox(box: Box<number>): number { return box.value; }\n";
+  const tree = parseTypeScript(source);
+  assert.equal(tree.rootNode.type, "program");
+  assert.equal(tree.rootNode.hasError, false);
+});
+
 test("the TypeScript parse-error check mirrors the JavaScript one", () => {
   assert.equal(functionParseErrorTypeScript("function add(a: number, b: number): number { return a + b; }"), null);
   assert.equal(functionParseErrorTypeScript("function broken(a: number): number { return a + ; }"), PARSE_ERROR_REASON);
