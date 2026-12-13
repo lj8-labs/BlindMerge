@@ -71,6 +71,7 @@ import type { Battery, GenerateOptions } from "../battery/generate.js";
 import type { FunctionResult, RunOptions, RunnerCase } from "../runner/sandbox.js";
 import type { SuggestOptions, SuggestResult } from "../guard/suggest.js";
 import { javascriptAdapter } from "./javascript.js";
+import { typescriptAdapter } from "./typescript.js";
 
 export interface LanguageAdapter {
   // The adapter's stable name, as used in results and reports
@@ -103,12 +104,15 @@ export interface LanguageAdapter {
 
 // Every registered adapter, in the order adapterForFile tries
 // them. One entry per supported language; today that is
-// JavaScript alone.
-const ADAPTERS: readonly LanguageAdapter[] = [javascriptAdapter];
+// JavaScript and TypeScript. No two adapters claim the same
+// extension, so the order never decides a file's language.
+const ADAPTERS: readonly LanguageAdapter[] = [javascriptAdapter, typescriptAdapter];
 
 // The adapter consumers use when a run names none: the first
-// registered language, JavaScript. Until a second language
-// lands, every scan and PR check runs through it.
+// registered language, JavaScript. A scan or PR check run still
+// runs through one adapter, so a TypeScript tree is tested by
+// naming the TypeScript adapter; the changed-function finder
+// routes per file and needs no naming.
 export const defaultAdapter: LanguageAdapter = javascriptAdapter;
 
 // The registered adapters, in registration order.

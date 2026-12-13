@@ -242,8 +242,22 @@ time, until the main tsconfig itself can carry `strict: true`.
 
 ## Parser — `src/parser/`
 
-- `parse.js` — the engine's one tree-sitter front end (JavaScript
-  grammar only for now). It builds the two views the rest of the
+- `typescript.js` — the TypeScript grammar wired beside the
+  JavaScript one, and the type stripping the TypeScript adapter
+  runs on: `stripTypes` blanks every type-only construct
+  (annotations, interfaces, type aliases, generics, casts,
+  non-null assertions, overload and ambient signatures, type-only
+  imports and exports) to spaces from the TypeScript parse tree,
+  offsets and newlines preserved, so the stripped text is the
+  runtime shape of the source at the source's own positions and
+  the JavaScript engine reads it unchanged. Enums and namespaces
+  are not stripped (they carry runtime meaning a blank cannot
+  reproduce) and `.tsx` files are not claimed; a file using an
+  enum or namespace fails the JavaScript parse after stripping
+  and its functions are turned away under the parse-error policy
+  rather than guessed at.
+- `parse.js` — the engine's tree-sitter front end for JavaScript.
+  It builds the two views the rest of the
   engine reads: the code view (comments, string contents, template
   text and regex pattern contents blanked, offsets preserved) that
   discovery, the extractor and the scan use, and the
