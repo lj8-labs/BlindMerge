@@ -65,13 +65,17 @@
 // in ADAPTERS below. Nothing else in the engine changes, beyond
 // the wall routing recorded above.
 import { javascriptAdapter } from "./javascript.js";
+import { typescriptAdapter } from "./typescript.js";
 // Every registered adapter, in the order adapterForFile tries
 // them. One entry per supported language; today that is
-// JavaScript alone.
-const ADAPTERS = [javascriptAdapter];
+// JavaScript and TypeScript. No two adapters claim the same
+// extension, so the order never decides a file's language.
+const ADAPTERS = [javascriptAdapter, typescriptAdapter];
 // The adapter consumers use when a run names none: the first
-// registered language, JavaScript. Until a second language
-// lands, every scan and PR check runs through it.
+// registered language, JavaScript. A scan or PR check run still
+// runs through one adapter, so a TypeScript tree is tested by
+// naming the TypeScript adapter; the changed-function finder
+// routes per file and needs no naming.
 export const defaultAdapter = javascriptAdapter;
 // The registered adapters, in registration order.
 export function registeredAdapters() {
