@@ -1,0 +1,211 @@
+// Guard templates for Python: for a Python run whose
+// assumptions did not all hold, the suggested guard lines, as
+// text only, in the shared SuggestResult shape
+// src/guard/suggest.ts defines.
+//
+// The JavaScript suggester builds its guards from the
+// extractor's entries and the battery's standard probes. The
+// Python extractor rule pack (card 174) has not landed, so this
+// stage works from what exists: the Python battery's cases,
+// which carry the input class each probe belongs to. For every
+// group of broke rows whose case names a covered input class,
+// the template for that class is offered with the probed
+// parameter's name substituted in. Groups whose class has no
+// template are listed as without a suggestion, with the reason,
+// never silently dropped and never given a guard that does not
+// fit: the no-guard honesty the JavaScript catalogue keeps with
+// its own no-guard classes.
+//
+// The fallback a template returns is the neutral value of the
+// shape the function itself returns: read from the baseline
+// row's returned value where the run has one (an empty list
+// when the function returns a list, an empty dict for a dict,
+// an empty string for a string, 0 for a number, None
+// otherwise), and from the probed parameter's baseline shape
+// where it does not. A developer takes the guard as a starting
+// point and the fallback is the part they are most likely to
+// adjust.
+
+import {
+  generatePythonBattery,
+} from "../battery/python.js";
+import type { Battery, BatteryCase } from "../battery/generate.js";
+import type { FunctionResult, RunnerRow } from "../runner/sandbox.js";
+import type {
+  GuardSuggestion,
+  SuggestResult,
+  Unsuggested,
+} from "./suggest.js";
+
+export interface PythonSuggestOptions {
+  battery?: Battery;
+}
+
+// The fallback literal for a value's shape: the neutral value
+// of that shape, as a Python literal.
+function fallbackFor(value: unknown): string {
+  if (Array.isArray(value)) return "[]";
+  if (typeof value === "string") return '""';
+  if (typeof value === "number") return "0";
+  if (value !== null && typeof value === "object" && !(value instanceof Date)) {
+    return "{}";
+  }
+  return "None";
+}
+
+// The guard template per input class: the parameter name and
+// the fallback are substituted into the line. Each line is a
+// complete Python statement a developer can paste at the top of
+// the function.
+const TEMPLATES: Record<string, (param: string, fallback: string) => string> = {
+  "none-input": (param, fallback) => `if ${param} is None: return ${fallback}`,
+  "empty-list": (param, fallback) => `if not ${param}: return ${fallback}`,
+  "empty-string": (param, fallback) => `if not ${param}: return ${fallback}`,
+  "empty-dict": (param, fallback) => `if not ${param}: return ${fallback}`,
+  // NaN is the one float that is not equal to itself; the check
+  // needs no import.
+  "nan-input": (param, fallback) => `if ${param} != ${param}: return ${fallback}`,
+  "infinite-input": (param, fallback) =>
+    `if ${param} in (float("inf"), float("-inf")): return ${fallback}`,
+  "negative-number": (param, fallback) => `if ${param} < 0: return ${fallback}`,
+  "zero-input": (param, fallback) => `if ${param} == 0: return ${fallback}`,
+};
+
+// The input classes with a Python guard template, sorted.
+export function coveredPythonGuardClasses(): string[] {
+  return Object.keys(TEMPLATES).sort();
+}
+
+function cantSuggest(
+  functionName: string | null,
+  rejectionReason: string | null,
+): SuggestResult {
+  return {
+    functionName,
+    testable: false,
+    status: "not testable",
+    rejectionReason,
+    suggestions: [],
+    withoutSuggestion: [],
+    counts: { broke: 0, suggested: 0, withoutSuggestion: 0 },
+  };
+}
+
+// Suggest Python guards for a completed Python run's broke
+// assumptions. Mirrors suggestForResult's grouping and
+// accounting: rows group by case, a group is broke when any of
+// its rows did not hold, and every broke group lands either in
+// suggestions or in withoutSuggestion.
+export function suggestPythonForResult(
+  source: string,
+  result: FunctionResult,
+  options: PythonSuggestOptions = {},
+): SuggestResult {
+  if (!result || typeof result !== "object" || !Array.isArray(result.rows)) {
+    throw new TypeError("result must be a runner result");
+  }
+  if (result.rejected) return cantSuggest(result.functionName, result.rejectionReason);
+  const battery = options.battery ?? generatePythonBattery(source);
+  if (!battery.testable) {
+    return cantSuggest(battery.functionName, battery.rejectionReason);
+  }
+
+  const caseById = new Map<string, BatteryCase>();
+  for (const testCase of battery.cases) caseById.set(testCase.id, testCase);
+  const baselineByParam = new Map<string, unknown>();
+  // The baseline value per parameter comes from the battery's
+  // baseline argument list, in parameter order; the parameter
+  // names come from the cases' own param fields and the
+  // standard-case ids, in first-seen order.
+  const paramOrder: string[] = [];
+  for (const testCase of battery.cases) {
+    if (testCase.param && !paramOrder.includes(testCase.param)) {
+      paramOrder.push(testCase.param);
+    }
+  }
+  paramOrder.forEach((param, index) => {
+    const argsIndex = battery.baselineArgs.length === paramOrder.length
+      ? index
+      : -1;
+    baselineByParam.set(param, argsIndex >= 0 ? battery.baselineArgs[argsIndex] : undefined);
+  });
+
+  // The fallback shape for this function's guards: what the
+  // baseline call returned, when it returned. Every template in
+  // one result shares it, because every guard is a line in the
+  // same function.
+  const baselineRow = result.rows.find(
+    (row) => row.caseId !== null && row.caseId.endsWith(":standard:baseline"),
+  );
+  const resultFallback = baselineRow && "value" in baselineRow
+    ? fallbackFor(baselineRow.value)
+    : null;
+
+  interface RowGroup { id: string | null; assumption: string; rows: RunnerRow[] }
+  const groups: RowGroup[] = [];
+  const groupByKey = new Map<string, RowGroup>();
+  for (const row of result.rows) {
+    const key = row.caseId ?? row.assumption;
+    let group = groupByKey.get(key);
+    if (!group) {
+      group = { id: row.caseId ?? null, assumption: row.assumption ?? "", rows: [] };
+      groupByKey.set(key, group);
+      groups.push(group);
+    }
+    group.rows.push(row);
+  }
+  const brokeGroups = groups.filter(
+    (group) => group.rows.some((row) => row.status !== "held" && row.outcome !== "could-not-run"),
+  );
+
+  const suggestions: GuardSuggestion[] = [];
+  const withoutSuggestion: Unsuggested[] = [];
+  for (const group of brokeGroups) {
+    const testCase = group.id ? caseById.get(group.id) : undefined;
+    const inputClass = testCase?.inputClass ?? null;
+    const assumption = group.assumption || "";
+    const noGuard = (reason: string) => withoutSuggestion.push({
+      assumptionId: group.id, assumption, inputClass, reason,
+    });
+
+    if (!testCase) {
+      noGuard("no guard offered: this row does not map to a battery case");
+      continue;
+    }
+    if (inputClass === null) {
+      noGuard("no guard offered: this probe gives no guard condition");
+      continue;
+    }
+    const template = TEMPLATES[inputClass];
+    if (!template) {
+      noGuard(`no guard offered: no Python guard template fits the ${inputClass} class yet`);
+      continue;
+    }
+    const param = testCase.param;
+    if (!param) {
+      noGuard("no guard offered: the probed parameter could not be named");
+      continue;
+    }
+    suggestions.push({
+      assumptionId: group.id,
+      assumption,
+      inputClass,
+      kind: testCase.kind,
+      guard: template(param, resultFallback ?? fallbackFor(baselineByParam.get(param))),
+    });
+  }
+
+  return {
+    functionName: result.functionName,
+    testable: true,
+    status: "suggestions listed",
+    rejectionReason: null,
+    suggestions,
+    withoutSuggestion,
+    counts: {
+      broke: brokeGroups.length,
+      suggested: suggestions.length,
+      withoutSuggestion: withoutSuggestion.length,
+    },
+  };
+}
