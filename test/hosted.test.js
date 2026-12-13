@@ -1421,7 +1421,7 @@ test("the scan workflow sets up the compiled toolchains in the execute job befor
     "java-version: '17'",
     "actions/setup-dotnet@v4",
     "dotnet-version: '8.0.x'",
-    "gcc g++ clang",
+    "gcc-13 g++-13 clang",
   ]) {
     assert.ok(execute.includes(needle), `the execute job must set up: ${needle}`);
   }

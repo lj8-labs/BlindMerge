@@ -71,7 +71,11 @@
 # run scanned code inside that job, so the toolchains have
 # to be on its PATH before the run starts. The versions
 # match the ones the locked benchmark corpora were recorded
-# with, and the job runs under TZ=Europe/London, the zone
+# with: the C and C++ compilers are installed as the
+# versioned gcc-13 and g++-13 packages, so a runner image
+# change cannot silently move them to a newer compiler than
+# the corpora were recorded with. The job runs under
+# TZ=Europe/London, the zone
 # every locked corpus was recorded in, so date-sensitive
 # ground truth reproduces. The fetch and report jobs run no
 # scanned code, so they carry no toolchain setup. A test in
@@ -182,10 +186,10 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Install the C and C++ toolchains (gcc, g++, clang)
+      - name: Install the C and C++ toolchains (gcc-13, g++-13, clang)
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc g++ clang
+          sudo apt-get install -y gcc-13 g++-13 clang
       - name: Download the snapshot
         uses: actions/download-artifact@v4
         with:
