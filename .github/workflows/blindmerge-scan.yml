@@ -63,6 +63,19 @@
 # crashes before it can do any work. A test in
 # test/hosted.test.js pins this: a job whose tools import a
 # package must install before it runs them.
+#
+# The execute job also sets up the compiled language
+# toolchains before it runs a scan or a check: a JDK
+# (Temurin 17) for Java, the .NET 8 SDK for C#, and gcc, g++
+# and clang for C and C++. The compiled runners compile and
+# run scanned code inside that job, so the toolchains have
+# to be on its PATH before the run starts. The versions
+# match the ones the locked benchmark corpora were recorded
+# with, and the job runs under TZ=Europe/London, the zone
+# every locked corpus was recorded in, so date-sensitive
+# ground truth reproduces. The fetch and report jobs run no
+# scanned code, so they carry no toolchain setup. A test in
+# test/hosted.test.js pins this too.
 
 name: BlindMerge scan
 
@@ -146,6 +159,10 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    env:
+      # The locked benchmark corpora were recorded under this
+      # zone; date-sensitive ground truth only reproduces in it.
+      TZ: Europe/London
     steps:
       - name: Check out the engine from main (credentials not persisted)
         uses: actions/checkout@v4
@@ -156,6 +173,19 @@ jobs:
       - name: Install the engine's dependencies
         working-directory: engine
         run: npm ci
+      - name: Set up the JDK for the Java runner
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up the .NET SDK for the C# runner
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Install the C and C++ toolchains (gcc, g++, clang)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ clang
       - name: Download the snapshot
         uses: actions/download-artifact@v4
         with:

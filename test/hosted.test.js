@@ -1396,3 +1396,45 @@ test("the scan workflow installs the engine's dependencies before running tools 
   }
   assert.deepEqual(problems, [], problems.join("\n"));
 });
+
+// ---------------------------------------------------------------------------
+// The compiled language runners (Java, C#, C and C++) compile and
+// run scanned code inside the execute job, so that job has to set
+// their toolchains up before the scan or the PR check runs: a JDK
+// for Java, the .NET SDK for C#, and gcc, g++ and clang for C and
+// C++. The versions match the ones the locked benchmark corpora
+// were recorded with (Temurin 17 for Java, the .NET 8 SDK for C#),
+// and the job runs under TZ=Europe/London, the zone every locked
+// corpus was recorded in, so date-sensitive ground truth
+// reproduces. The fetch and report jobs run no scanned code, so
+// they carry no toolchain setup.
+
+test("the scan workflow sets up the compiled toolchains in the execute job before it runs a scan or check", () => {
+  const yml = readFileSync(join(repoRoot, ".github/workflows/blindmerge-scan.yml"), "utf8");
+  const jobsSection = yml.slice(yml.indexOf("\njobs:"));
+  const jobChunks = jobsSection.split(/\n(?=  [a-z][\w-]*:\n)/).slice(1);
+  const jobs = new Map(jobChunks.map((chunk) => [chunk.match(/^  ([\w-]+):/)[1], chunk]));
+  const execute = jobs.get("execute");
+  assert.ok(execute, "the workflow must have an execute job");
+  for (const needle of [
+    "actions/setup-java@v4",
+    "java-version: '17'",
+    "actions/setup-dotnet@v4",
+    "dotnet-version: '8.0.x'",
+    "gcc g++ clang",
+  ]) {
+    assert.ok(execute.includes(needle), `the execute job must set up: ${needle}`);
+  }
+  const setupAt = execute.indexOf("actions/setup-java@v4");
+  assert.ok(setupAt > -1 && setupAt < execute.indexOf("tools/run-hosted-scan.js"),
+    "the toolchains must be set up before the scan runs");
+  assert.ok(setupAt < execute.indexOf("tools/run-hosted-pr-check.js"),
+    "the toolchains must be set up before the PR check runs");
+  assert.ok(execute.includes("TZ: Europe/London"),
+    "the execute job must run under TZ: Europe/London, the zone the locked corpora were recorded in");
+  for (const jobName of ["fetch", "report"]) {
+    const job = jobs.get(jobName);
+    assert.ok(job && !job.includes("setup-java") && !job.includes("setup-dotnet"),
+      `the ${jobName} job runs no scanned code and must not set up compiled toolchains`);
+  }
+});
