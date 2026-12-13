@@ -1396,3 +1396,42 @@ test("the scan workflow installs the engine's dependencies before running tools 
   }
   assert.deepEqual(problems, [], problems.join("\n"));
 });
+
+// ---------------------------------------------------------------------------
+// Every hosted install path (Vercel's install, and the scan
+// workflow's npm ci steps in the engine checkout) runs npm with
+// its default settings plus the committed .npmrc, so the .npmrc
+// is part of the hosted contract. It sets legacy peer resolution,
+// deliberately: tree-sitter-typescript 0.23.2, the latest
+// published release, declares a peer range of tree-sitter
+// ^0.21.0 while the repo runs tree-sitter 0.25, so a strict
+// npm ci fails with ERESOLVE and no hosted path can install at
+// all. The grammar itself runs under the 0.25 runtime
+// (test/typescript.test.js parses with it), so legacy resolution
+// is the recorded route, not an accident of one machine's npm
+// config. This test pins both halves: the .npmrc setting must be
+// present, and the peer mismatch recorded in the lockfile must
+// still be the one that makes it necessary. If a future
+// tree-sitter-typescript release widens its peer range to cover
+// the installed tree-sitter, this test fails, and the .npmrc
+// should be removed in the same change.
+
+test("the committed .npmrc sets legacy peer resolution, and the lockfile still records the peer mismatch that needs it", () => {
+  const npmrc = readFileSync(join(repoRoot, ".npmrc"), "utf8");
+  assert.match(npmrc, /^legacy-peer-deps\s*=\s*true\s*$/m);
+  const lock = JSON.parse(readFileSync(join(repoRoot, "package-lock.json"), "utf8"));
+  const runtime = lock.packages["node_modules/tree-sitter"].version;
+  const peerRange = lock.packages["node_modules/tree-sitter-typescript"].peerDependencies["tree-sitter"];
+  const satisfiesCaret = (version, range) => {
+    const m = range.match(/^\^(\d+)\.(\d+)\.(\d+)$/);
+    assert.ok(m, `peer range ${range} is not the caret shape this test knows how to read`);
+    const base = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const v = version.split(".").map(Number);
+    const cmp = (x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+    if (cmp(v, base) < 0) return false;
+    const upper = base[0] > 0 ? [base[0] + 1, 0, 0] : base[1] > 0 ? [0, base[1] + 1, 0] : [0, 0, base[2] + 1];
+    return cmp(v, upper) < 0;
+  };
+  assert.equal(satisfiesCaret(runtime, peerRange), false,
+    `tree-sitter ${runtime} now satisfies tree-sitter-typescript's peer range ${peerRange}; the .npmrc legacy peer setting is no longer needed and should be removed`);
+});
