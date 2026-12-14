@@ -205,15 +205,37 @@ interface CSharpSourceShape {
   unit: string;
 }
 
+// The using directives a generated bare-method unit carries.
+// The execution source this layer receives is per-function text
+// (discovery's slices, joined by the scan layer's
+// buildExecutionSource): it has no compilation-unit context of
+// its own, so the source file's own using directives are not in
+// the text and cannot be carried through at this layer. The
+// generated unit therefore gets the standard floor an ordinary
+// C# file carries, so a method naming Math, DateTime, List<T>
+// or LINQ compiles the way it would in its own file; the card
+// 183 gate measured nine corpus functions failing to compile
+// through the scan path before this floor existed. The
+// whole-file path in analyseCSharpSource is untouched: a source
+// with its own type declarations keeps its own usings exactly
+// as written.
+const CSHARP_BARE_METHOD_USINGS = [
+  "using System;",
+  "using System.Collections.Generic;",
+  "using System.Globalization;",
+  "using System.Linq;",
+].join("\n");
+
 // Read the compilation unit's shape from its text: its
 // namespace, its declared types, and the file name the target
 // file carries in the generated project. A source with no type
 // declaration is a bare method (or several) and is wrapped in a
-// generated class. This is a light textual read, not a parse:
-// the discovery card owns the real parse tree. A type named
-// only inside a comment would be listed as a candidate and then
-// simply not preferred at search time, which costs nothing (the
-// harness searches every type in the assembly regardless).
+// generated class under the standard using directives above.
+// This is a light textual read, not a parse: the discovery card
+// owns the real parse tree. A type named only inside a comment
+// would be listed as a candidate and then simply not preferred
+// at search time, which costs nothing (the harness searches
+// every type in the assembly regardless).
 export function analyseCSharpSource(source: string): CSharpSourceShape {
   const namespaceMatch = /^\s*namespace\s+([\w.]+)\s*[;{]/m.exec(source);
   const namespaceName = namespaceMatch ? namespaceMatch[1] ?? null : null;
@@ -226,7 +248,7 @@ export function analyseCSharpSource(source: string): CSharpSourceShape {
     if (name !== undefined) types.push({ name, isPublic: Boolean(match[1]) });
   }
   if (types.length === 0) {
-    const unit = `public class BlindMergeTarget {\n${source}\n}\n`;
+    const unit = `${CSHARP_BARE_METHOD_USINGS}\n\npublic class BlindMergeTarget {\n${source}\n}\n`;
     return {
       namespaceName,
       fileName: "BlindMergeTarget.cs",

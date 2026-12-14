@@ -28,6 +28,7 @@ import {
   CSHARP_EXTENSIONS,
   screenCSharp,
 } from "../src/language/csharp.js";
+import { extractCSharpAssumptions } from "../src/extractor/extract-csharp.js";
 import { adapterForFile, registeredAdapters } from "../src/language/adapter.js";
 
 // ---------------------------------------------------------------------------
@@ -766,6 +767,53 @@ test("discoverCSharpInSource classifies the locked corpus's methods by their rec
     assert.equal(fn.exported, true, fn.name);
     assert.equal(fn.kind, "declaration", fn.name);
   }
+});
+
+test("discoverCSharpInSource slices carry the XML doc comment, so contract-driven claims fire", () => {
+  // The card 183 gate defect: the per-function slice used to
+  // start at the method declaration and drop the preceding XML
+  // doc comment, so the extractor's contract-driven rules could
+  // never fire on a discovered function. These four corpus
+  // claims are the ones the gate found missing through the
+  // adapter; each must now fire from the discovery slice alone.
+  const found = discoverCSharpInSource("src/BenchmarkFunctions.cs", CORPUS_SOURCE, {
+    includeSource: true,
+  });
+  const contractClaims = [
+    ["IsAllDigits", "non-ascii-digits"],
+    ["CalculateAge", "birthday-boundary"],
+    ["UniqueInOrder", "sorted-not-first-appearance"],
+    ["LengthWithoutSpaces", "non-space-whitespace"],
+  ];
+  for (const [name, inputClass] of contractClaims) {
+    const fn = found.functions.find((candidate) => candidate.name === name);
+    assert.ok(fn.source.startsWith("///"), `${name} slice starts with its doc comment`);
+    const result = extractCSharpAssumptions(fn.source);
+    assert.equal(result.testable, true, name);
+    assert.ok(
+      result.assumptions.some((assumption) => assumption.inputClass === inputClass),
+      `${name}/${inputClass} fires from the discovery slice`,
+    );
+  }
+});
+
+test("discoverCSharpInSource does not pull unrelated preceding text into a slice", () => {
+  const source = `public class M {
+    /// <summary>Doc for A.</summary>
+    public static int A() { return 1; }
+    // a plain comment, not a doc comment
+    public static int B() { return 2; }
+    /// <summary>Doc for C, attached to the field below.</summary>
+    private static int helper = 3;
+    public static int C() { return helper; }
+  }`;
+  const found = discoverCSharpInSource("src/App/M.cs", source, { includeSource: true });
+  const a = found.functions.find((fn) => fn.name === "A");
+  assert.ok(a.source.startsWith("///"), a.source);
+  const b = found.functions.find((fn) => fn.name === "B");
+  assert.ok(!b.source.startsWith("//"), b.source);
+  const c = found.functions.find((fn) => fn.name === "C");
+  assert.ok(!c.source.includes("Doc for C"), c.source);
 });
 
 test("discoverCSharpInSource classifies input-mutating shapes as ineligible", () => {

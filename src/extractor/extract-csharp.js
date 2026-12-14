@@ -29,11 +29,13 @@
 //     extractAllCSharp attaches it to the method's slice; a
 //     single-method source that carries its doc comment gets it
 //     read the same way. Discovery's own slices
-//     (src/discovery/csharp.js) cut the method declaration
-//     alone, so a method handed over without its doc comment
-//     simply has no contract text: the contract-driven families
-//     below then stay silent, exactly as a Python function with
-//     no docstring keeps its contract-driven families silent.
+//     (src/discovery/csharp.js) include the doc comment the
+//     same way, so a discovered method's contract reaches these
+//     rules intact; a method handed over without its doc
+//     comment simply has no contract text: the contract-driven
+//     families below then stay silent, exactly as a Python
+//     function with no docstring keeps its contract-driven
+//     families silent.
 //     The XML tags (<summary> and friends) are markup, not
 //     contract text, and are stripped before the rules read it.
 //   - The purity screen is the C# screen
