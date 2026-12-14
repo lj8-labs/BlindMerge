@@ -1,7 +1,7 @@
-// The Python language adapter's discovery, purity screen and
-// extractor stages, in the shape src/language/adapter.js defines.
+// The Python language adapter's stages, in the shape
+// src/language/adapter.js defines.
 //
-// This pack lands the three stages that exist for Python today:
+// Every stage that exists for Python today is exported here:
 //
 //   - classify / discover: src/discovery/python.js, finding
 //     Python functions in a file or a repo tree and classifying
@@ -12,20 +12,25 @@
 //     extractor over the Python parse tree (the extractor rule
 //     pack, card 174), returning the shared ExtractionResult
 //     shape.
+//   - values: src/battery/python.js, the standard battery in
+//     Python's values, through the battery value mapping.
+//   - execute: src/runner/python-sandbox.js over the runner shim
+//     (src/runner/python-shim.py), one Python subprocess per
+//     function on the shared wire protocol.
+//   - guard: src/guard/python.js, the Python guard templates.
 //
 // The Python adapter object itself is deliberately NOT assembled
 // or registered in src/language/adapter.js yet, and this header
 // records why, so the gap is a decision rather than an omission:
 // registering an adapter makes adapterForFile route .py files to
 // it (the PR changed-function finder already reads through the
-// registry), and the adapter contract includes values and execute
-// stages that do not exist for Python until the runner shim
-// (card 170) lands. A half-registered adapter would claim Python
-// files for stages that are not there. When that card lands, the
-// adapter is assembled here from these bindings plus its own and
-// added to the registry in the same change, the way the
-// TypeScript pack (src/language/typescript.js) registered its
-// adapter once every stage it delegates to existed.
+// registry). Every stage the adapter contract needs now exists,
+// so assembling the adapter here and adding it to the registry
+// is the one remaining integration step, to land as its own
+// change rather than inside the merge of the two packs that
+// built the stages, the way the TypeScript pack
+// (src/language/typescript.js) registered its adapter once every
+// stage it delegates to existed.
 
 export {
   PYTHON_EXTENSIONS,
@@ -38,3 +43,15 @@ export {
   extractPythonAssumptions as extractPython,
   extractAllPython,
 } from "../extractor/extract-python.js";
+export {
+  runPythonCases as executePython,
+  runPythonSingle,
+} from "../runner/python-sandbox.js";
+export {
+  generatePythonBattery as valuesPython,
+  runPythonBattery,
+} from "../battery/python.js";
+export {
+  suggestPythonForResult as guardPython,
+  coveredPythonGuardClasses,
+} from "../guard/python.js";
