@@ -219,12 +219,11 @@ interface CSharpSourceShape {
 // whole-file path in analyseCSharpSource is untouched: a source
 // with its own type declarations keeps its own usings exactly
 // as written.
-const CSHARP_BARE_METHOD_USINGS = [
-  "using System;",
-  "using System.Collections.Generic;",
-  "using System.Globalization;",
-  "using System.Linq;",
-].join("\n");
+// One literal rather than a joined list, so the scan layer can
+// carry the binding into an execution context exactly as
+// written (a computed value cannot be included as a literal).
+const CSHARP_BARE_METHOD_USINGS =
+  "using System;\nusing System.Collections.Generic;\nusing System.Globalization;\nusing System.Linq;";
 
 // Read the compilation unit's shape from its text: its
 // namespace, its declared types, and the file name the target
