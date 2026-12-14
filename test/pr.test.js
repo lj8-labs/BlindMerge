@@ -120,14 +120,16 @@ test("a docs-only change changes no functions", async () => {
 
 test("a change in a language no adapter is registered for changes no functions", async () => {
   // The changed-function finder picks each file's language
-  // adapter by extension. No Python adapter is registered yet,
-  // so a .py change is out of scope, exactly as the direct
+  // adapter by extension. No Java adapter is registered yet,
+  // so a .java change is out of scope, exactly as the direct
   // classification reported it before the routing; the same
   // source as .js is found, and a .ts change is found through
-  // the TypeScript adapter.
+  // the TypeScript adapter. (This example used Python until
+  // card 203 registered the Python adapter; a .py change is
+  // now found through that adapter.)
   const source = "function add(a, b) { return a + b; }\n";
-  const pyBase = [{ path: "src/add.py", source: "" }];
-  const pyHead = [{ path: "src/add.py", source }];
+  const pyBase = [{ path: "src/Add.java", source: "" }];
+  const pyHead = [{ path: "src/Add.java", source }];
   const pyInfo = findChangedFunctions({
     baseFiles: pyBase, headFiles: pyHead,
     changedFiles: changedFilesBetween(pyBase, pyHead),

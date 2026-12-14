@@ -17,6 +17,13 @@ import {
 } from "../src/language/adapter.js";
 import { javascriptAdapter } from "../src/language/javascript.js";
 import { typescriptAdapter } from "../src/language/typescript.js";
+import { pythonAdapter } from "../src/language/python.js";
+import { classifyPythonPath, discoverPythonInSource } from "../src/discovery/python.js";
+import { checkPythonPurity } from "../src/runner/purity-python.js";
+import { extractPythonAssumptions } from "../src/extractor/extract-python.js";
+import { generatePythonBattery } from "../src/battery/python.js";
+import { runPythonCases } from "../src/runner/python-sandbox.js";
+import { suggestPythonForResult } from "../src/guard/python.js";
 import {
   classifyPath, discoverInSource, discoverInTree, IN_SCOPE_EXTENSIONS,
 } from "../src/discovery/discover.js";
@@ -54,21 +61,22 @@ const TREE = [
 // The registry
 // ---------------------------------------------------------------------------
 
-test("the registry holds the JavaScript and TypeScript adapters, and JavaScript is the default", () => {
-  assert.deepEqual(registeredAdapters().map((adapter) => adapter.id), ["javascript", "typescript"]);
+test("the registry holds the JavaScript, TypeScript and Python adapters, and JavaScript is the default", () => {
+  assert.deepEqual(registeredAdapters().map((adapter) => adapter.id), ["javascript", "typescript", "python"]);
   assert.equal(defaultAdapter, javascriptAdapter);
   assert.equal(adapterForId("javascript"), javascriptAdapter);
   assert.equal(adapterForId("typescript"), typescriptAdapter);
-  assert.equal(adapterForId("python"), null);
+  assert.equal(adapterForId("python"), pythonAdapter);
 });
 
 test("adapterForFile claims the JavaScript extensions and no others", () => {
   for (const path of ["src/a.js", "src/b.mjs", "src/c.cjs", "SRC/D.JS"]) {
     assert.equal(adapterForFile(path), javascriptAdapter, path);
   }
-  for (const path of ["src/b.py", "README.md", "src/noext"]) {
+  for (const path of ["README.md", "src/noext"]) {
     assert.equal(adapterForFile(path), null, path);
   }
+  assert.equal(adapterForFile("src/b.py"), pythonAdapter);
   // A minified file is JavaScript by language and out of scope
   // by classification: the two answers are different questions.
   assert.equal(adapterForFile("dist/a.min.js"), javascriptAdapter);
@@ -181,4 +189,77 @@ test("a PR check through the default routing equals one naming the JavaScript ad
   const routed = await checkChangedFunctions(input, { runner: FAST, adapter: javascriptAdapter });
   assert.deepEqual(routed, direct);
   assert.equal(direct.outcome, "failure");
+});
+
+// ---------------------------------------------------------------------------
+// The Python adapter: equivalence with the direct Python modules
+// ---------------------------------------------------------------------------
+
+const PYTHON_SOURCE = "def add(a, b):\n    return a + b\n";
+const PYTHON_TREE = [
+  { path: "src/math.py", source: "def add(a, b):\n    return a + b\n\ndef stamp():\n    import time\n    return time.time()\n" },
+  { path: "notes.md", source: "# notes\n" },
+  { path: "tests/test_math.py", source: "def test_add():\n    pass\n" },
+];
+
+test("python adapter path classification matches the direct classifier, in adapter shape", () => {
+  assert.deepEqual(pythonAdapter.extensions, [".py"]);
+  for (const path of ["src/a.py", "tests/test_a.py", "src/a.js", ".venv/lib/a.py", "docs/readme.md"]) {
+    const category = classifyPythonPath(path);
+    assert.deepEqual(
+      pythonAdapter.classifyPath(path),
+      { inScope: category === null, category },
+      path);
+  }
+});
+
+test("python adapter discovery matches direct discovery, per file and per tree", () => {
+  for (const file of PYTHON_TREE) {
+    if (pythonAdapter.classifyPath(file.path).inScope) {
+      assert.deepEqual(
+        pythonAdapter.discoverInSource(file.path, file.source, { includeSource: true }),
+        discoverPythonInSource(file.path, file.source, { includeSource: true }),
+        file.path);
+    }
+  }
+  const viaAdapter = pythonAdapter.discoverInTree(PYTHON_TREE, { includeSource: true });
+  assert.equal(viaAdapter.reconciliation.ok, true);
+  assert.equal(viaAdapter.filesScanned, 1);
+  assert.equal(viaAdapter.functions.length, 2);
+  assert.equal(viaAdapter.eligible.length, 1);
+  assert.equal(viaAdapter.ineligible.length, 1);
+  assert.deepEqual(
+    viaAdapter.functions,
+    PYTHON_TREE.filter((f) => pythonAdapter.classifyPath(f.path).inScope)
+      .flatMap((f) => discoverPythonInSource(f.path, f.source, { includeSource: true }).functions));
+});
+
+test("python adapter screen, extract and values match the direct modules, and the cap is the battery's", () => {
+  assert.equal(pythonAdapter.batteryCap, BATTERY_CAP);
+  assert.deepEqual(pythonAdapter.screen(PYTHON_SOURCE), checkPythonPurity(PYTHON_SOURCE));
+  assert.deepEqual(pythonAdapter.extract(PYTHON_SOURCE), extractPythonAssumptions(PYTHON_SOURCE));
+  assert.deepEqual(pythonAdapter.values(PYTHON_SOURCE), generatePythonBattery(PYTHON_SOURCE));
+  assert.deepEqual(pythonAdapter.values(PYTHON_SOURCE, { cap: 5 }), generatePythonBattery(PYTHON_SOURCE, { cap: 5 }));
+});
+
+test("python adapter execute and guard match the direct runner and suggester", async () => {
+  const battery = generatePythonBattery(PYTHON_SOURCE);
+  const direct = await runPythonCases(PYTHON_SOURCE, battery.cases, { timeoutMs: 5000 });
+  const viaAdapter = await pythonAdapter.execute(PYTHON_SOURCE, battery.cases, { timeoutMs: 5000 });
+  assert.deepEqual(viaAdapter, direct);
+  assert.deepEqual(
+    pythonAdapter.guard(PYTHON_SOURCE, direct, { battery }),
+    suggestPythonForResult(PYTHON_SOURCE, direct, { battery }));
+});
+
+test("a Python change is found through the changed-function finder", () => {
+  const base = [{ path: "src/add.py", source: "" }];
+  const head = [{ path: "src/add.py", source: PYTHON_SOURCE }];
+  const info = findChangedFunctions({
+    baseFiles: base, headFiles: head,
+    changedFiles: changedFilesBetween(base, head),
+  });
+  assert.equal(info.changed.length, 1);
+  assert.equal(info.changed[0].name, "add");
+  assert.deepEqual(info.filesConsidered, ["src/add.py"]);
 });

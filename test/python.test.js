@@ -26,9 +26,10 @@ import {
 } from "../src/discovery/python.js";
 import {
   PYTHON_EXTENSIONS,
+  pythonAdapter,
   screenPython,
 } from "../src/language/python.js";
-import { adapterForFile, registeredAdapters } from "../src/language/adapter.js";
+import { adapterForFile, adapterForId, registeredAdapters } from "../src/language/adapter.js";
 
 // ---------------------------------------------------------------------------
 // Parser: comments, parse errors
@@ -334,15 +335,15 @@ test("discoverPythonInTree accounts for every file and function", () => {
 // Language stage surface
 // ---------------------------------------------------------------------------
 
-test("the Python stages are exported in adapter shape, and no adapter is registered yet", () => {
+test("the Python stages are exported in adapter shape, and the adapter is registered", () => {
   assert.deepEqual(PYTHON_EXTENSIONS, [".py"]);
   assert.equal(screenPython, checkPythonPurity);
-  // Registration waits for the extractor and runner stages
-  // (cards 174 and 170): adapterForFile must not claim .py files
-  // for stages that do not exist yet.
-  assert.equal(adapterForFile("src/app.py"), null);
+  // Registration landed as its own change (card 203) once every
+  // stage existed: adapterForFile claims .py files for Python.
+  assert.equal(adapterForFile("src/app.py"), pythonAdapter);
+  assert.equal(adapterForId("python"), pythonAdapter);
   assert.deepEqual(
     registeredAdapters().map((adapter) => adapter.id),
-    ["javascript", "typescript"],
+    ["javascript", "typescript", "python"],
   );
 });
