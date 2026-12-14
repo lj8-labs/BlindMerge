@@ -17,15 +17,17 @@
 // records why, so the gap is a decision rather than an omission:
 // registering an adapter makes adapterForFile route .cs files
 // to it (the PR changed-function finder already reads through
-// the registry), and the adapter contract includes values and
-// execute stages that do not exist for C# until the C# harness
-// lands (the harness follows the Java harness pattern, and its
-// gate environment needs a .NET SDK 8 provisioned, which the
-// scan workflow's toolchain setup already provides). A
-// half-registered adapter would claim C# files for stages that
-// are not there. When those cards land, the adapter is
-// assembled here from these bindings plus theirs and added to
-// the registry in the same change, the way the TypeScript pack
+// the registry), and the adapter contract includes a values
+// stage that does not exist for C# yet. The execute stage's
+// engine now exists (src/runner/csharp.js, the C# harness,
+// following the Java harness pattern, with its gate environment
+// needing a .NET SDK 8 provisioned, which the scan workflow's
+// toolchain setup already provides), but it is not bound as an
+// adapter stage here: a half-registered adapter would claim C#
+// files for stages that are not there. When the remaining
+// stages land, the adapter is assembled here from these
+// bindings plus theirs and added to the registry in the same
+// change, the way the TypeScript pack
 // (src/language/typescript.js) registered its adapter once
 // every stage it delegates to existed.
 
