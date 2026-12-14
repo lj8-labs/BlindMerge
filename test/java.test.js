@@ -527,7 +527,7 @@ test("the Java stages are exported in adapter shape, and no adapter is registere
   assert.equal(adapterForFile("src/main/java/app/App.java"), null);
   assert.deepEqual(
     registeredAdapters().map((adapter) => adapter.id),
-    ["javascript", "typescript", "python"],
+    ["javascript", "typescript", "python", "csharp"],
   );
 });
 

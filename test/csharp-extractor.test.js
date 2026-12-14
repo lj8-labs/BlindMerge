@@ -24,7 +24,7 @@ import {
   extractAllCSharp,
 } from "../src/extractor/extract-csharp.js";
 import { toHarnessClaims } from "../src/extractor/extract.js";
-import { extractCSharp } from "../src/language/csharp.js";
+import { extractCSharp, csharpAdapter } from "../src/language/csharp.js";
 import { adapterForFile } from "../src/language/adapter.js";
 
 function classes(source) {
@@ -68,13 +68,13 @@ test("extractAllCSharp reads every method in a compilation unit, in source order
   assert.deepEqual(results[1].assumptions, []);
 });
 
-test("the language module exposes the extract stage, and no C# adapter is registered yet", () => {
+test("the language module exposes the extract stage, and the C# adapter is registered", () => {
   const viaModule = extractCSharp("public static bool Leap(int year) { return year % 4 == 0; }");
   assert.equal(viaModule.testable, true);
   assert.equal(viaModule.assumptions[0].inputClass, "century-rule");
-  // Registration waits for the values and execute stages: the
-  // C# harness is its own card, so .cs files stay unclaimed.
-  assert.equal(adapterForFile("example.cs"), null);
+  // Registration landed as its own change (card 205) once every
+  // stage existed: .cs files route to the C# adapter.
+  assert.equal(adapterForFile("example.cs"), csharpAdapter);
 });
 
 test("assumptions carry the shared shape the battery consumes", () => {

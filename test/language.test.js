@@ -24,6 +24,13 @@ import { extractPythonAssumptions } from "../src/extractor/extract-python.js";
 import { generatePythonBattery } from "../src/battery/python.js";
 import { runPythonCases } from "../src/runner/python-sandbox.js";
 import { suggestPythonForResult } from "../src/guard/python.js";
+import { csharpAdapter } from "../src/language/csharp.js";
+import { classifyCSharpPath, discoverCSharpInSource } from "../src/discovery/csharp.js";
+import { checkCSharpPurity } from "../src/runner/purity-csharp.js";
+import { extractCSharpAssumptions } from "../src/extractor/extract-csharp.js";
+import { generateCSharpBattery } from "../src/battery/csharp.js";
+import { findCSharpToolchain, runCSharpCases } from "../src/runner/csharp.js";
+import { suggestCSharpForResult } from "../src/guard/csharp.js";
 import {
   classifyPath, discoverInSource, discoverInTree, IN_SCOPE_EXTENSIONS,
 } from "../src/discovery/discover.js";
@@ -61,12 +68,13 @@ const TREE = [
 // The registry
 // ---------------------------------------------------------------------------
 
-test("the registry holds the JavaScript, TypeScript and Python adapters, and JavaScript is the default", () => {
-  assert.deepEqual(registeredAdapters().map((adapter) => adapter.id), ["javascript", "typescript", "python"]);
+test("the registry holds the JavaScript, TypeScript, Python and C# adapters, and JavaScript is the default", () => {
+  assert.deepEqual(registeredAdapters().map((adapter) => adapter.id), ["javascript", "typescript", "python", "csharp"]);
   assert.equal(defaultAdapter, javascriptAdapter);
   assert.equal(adapterForId("javascript"), javascriptAdapter);
   assert.equal(adapterForId("typescript"), typescriptAdapter);
   assert.equal(adapterForId("python"), pythonAdapter);
+  assert.equal(adapterForId("csharp"), csharpAdapter);
 });
 
 test("adapterForFile claims the JavaScript extensions and no others", () => {
@@ -262,4 +270,134 @@ test("a Python change is found through the changed-function finder", () => {
   assert.equal(info.changed.length, 1);
   assert.equal(info.changed[0].name, "add");
   assert.deepEqual(info.filesConsidered, ["src/add.py"]);
+});
+
+// ---------------------------------------------------------------------------
+// The C# adapter: equivalence with the direct C# modules
+// ---------------------------------------------------------------------------
+
+const CSHARP_METHOD = "public static int Add(int a, int b) { return a + b; }";
+const CSHARP_DIVIDE = "public static int Divide(int a, int b) { return a / b; }";
+const CSHARP_TREE = [
+  { path: "src/Math.cs", source: "public class Math {\n  public static int Add(int a, int b) { return a + b; }\n  public static int Stamp() { return Environment.TickCount; }\n}\n" },
+  { path: "notes.md", source: "# notes\n" },
+  { path: "tests/TestMath.cs", source: "public class TestMath {\n  public static int Add(int a, int b) { return a + b; }\n}\n" },
+];
+
+const csharpToolchain = await findCSharpToolchain();
+const noCSharpSdk = csharpToolchain ? false : "no .NET SDK (dotnet) found on this machine";
+
+test("csharp adapter path classification matches the direct classifier, in adapter shape", () => {
+  assert.deepEqual(csharpAdapter.extensions, [".cs"]);
+  for (const path of ["src/a.cs", "tests/TestA.cs", "src/a.py", "vendor/lib/a.cs", "docs/readme.md"]) {
+    const category = classifyCSharpPath(path);
+    assert.deepEqual(
+      csharpAdapter.classifyPath(path),
+      { inScope: category === null, category },
+      path);
+  }
+});
+
+test("csharp adapter discovery matches direct discovery, per file and per tree", () => {
+  for (const file of CSHARP_TREE) {
+    if (csharpAdapter.classifyPath(file.path).inScope) {
+      assert.deepEqual(
+        csharpAdapter.discoverInSource(file.path, file.source, { includeSource: true }),
+        discoverCSharpInSource(file.path, file.source, { includeSource: true }),
+        file.path);
+    }
+  }
+  const viaAdapter = csharpAdapter.discoverInTree(CSHARP_TREE, { includeSource: true });
+  assert.equal(viaAdapter.reconciliation.ok, true);
+  assert.equal(viaAdapter.filesScanned, 1);
+  assert.equal(viaAdapter.functions.length, 2);
+  assert.equal(viaAdapter.eligible.length, 1);
+  assert.equal(viaAdapter.ineligible.length, 1);
+  assert.deepEqual(
+    viaAdapter.functions,
+    CSHARP_TREE.filter((f) => csharpAdapter.classifyPath(f.path).inScope)
+      .flatMap((f) => discoverCSharpInSource(f.path, f.source, { includeSource: true }).functions));
+});
+
+test("csharp adapter screen, extract and values match the direct modules, and the cap is the battery's", () => {
+  assert.equal(csharpAdapter.batteryCap, BATTERY_CAP);
+  assert.deepEqual(csharpAdapter.screen(CSHARP_METHOD), checkCSharpPurity(CSHARP_METHOD));
+  assert.deepEqual(csharpAdapter.extract(CSHARP_METHOD), extractCSharpAssumptions(CSHARP_METHOD));
+  assert.deepEqual(csharpAdapter.values(CSHARP_METHOD), generateCSharpBattery(CSHARP_METHOD));
+  assert.deepEqual(csharpAdapter.values(CSHARP_METHOD, { cap: 5 }), generateCSharpBattery(CSHARP_METHOD, { cap: 5 }));
+});
+
+test("the C# battery is generated from the declared parameter types", () => {
+  const battery = generateCSharpBattery(
+    "public static string Greet(string name, int count = 3, List<int> scores, DateTime when) { return name; }",
+  );
+  assert.equal(battery.testable, true);
+  assert.equal(battery.functionName, "Greet");
+  // The literal default is the baseline for count; the other
+  // baselines come from the declared types.
+  assert.deepEqual(battery.baselineArgs, ["Ada Lovelace", 3, [1, 2, 3], "2026-01-15T00:00:00.000Z"]);
+  const byId = new Map(battery.cases.map((entry) => [entry.id, entry]));
+  assert.equal(byId.get("Greet:standard:name:empty").inputClass, "empty-string");
+  assert.deepEqual(byId.get("Greet:standard:count:huge").args, ["Ada Lovelace", 2147483647, [1, 2, 3], "2026-01-15T00:00:00.000Z"]);
+  assert.equal(byId.get("Greet:standard:scores:empty").inputClass, "empty-list");
+  assert.deepEqual(byId.get("Greet:standard:when:null").args, ["Ada Lovelace", 3, [1, 2, 3], null]);
+  // No probe is generated that the declared type cannot be
+  // stressed with: an int parameter gets no NaN probe.
+  assert.equal(byId.has("Greet:standard:count:nan"), false);
+  assert.equal(battery.counts.targeted, 0);
+});
+
+test("csharp adapter execute and guard match the direct runner and suggester", { skip: noCSharpSdk }, async () => {
+  const battery = generateCSharpBattery(CSHARP_DIVIDE);
+  const direct = await runCSharpCases(CSHARP_DIVIDE, "Divide", battery.cases, { timeoutMs: 10000 });
+  const viaAdapter = await csharpAdapter.execute(CSHARP_DIVIDE, battery.cases, { timeoutMs: 10000 });
+  assert.deepEqual(viaAdapter, direct);
+  assert.deepEqual(
+    csharpAdapter.guard(CSHARP_DIVIDE, direct, { battery }),
+    suggestCSharpForResult(CSHARP_DIVIDE, direct, { battery }));
+  // The divide-by-zero row broke, and the guard stage offers the
+  // zero guard for it in C# syntax.
+  const suggestions = suggestCSharpForResult(CSHARP_DIVIDE, direct, { battery });
+  assert.deepEqual(
+    suggestions.suggestions.map((entry) => entry.guard),
+    ["if (b == 0) return 0;"]);
+});
+
+test("a C# change is found through the changed-function finder", () => {
+  const source = "public class Calc {\n  public static int Add(int a, int b) { return a + b; }\n}\n";
+  const base = [{ path: "src/Calc.cs", source: "" }];
+  const head = [{ path: "src/Calc.cs", source }];
+  const info = findChangedFunctions({
+    baseFiles: base, headFiles: head,
+    changedFiles: changedFilesBetween(base, head),
+  });
+  assert.equal(info.changed.length, 1);
+  assert.equal(info.changed[0].name, "Add");
+  assert.deepEqual(info.filesConsidered, ["src/Calc.cs"]);
+});
+
+test("an end-to-end scan of a small C# tree runs through the registered adapter", { skip: noCSharpSdk }, async () => {
+  const tree = [
+    { path: "src/Math.cs", source: "public class Math {\n  public static int Divide(int a, int b) { return a / b; }\n  public static int Stamp() { return Environment.TickCount; }\n}\n" },
+    { path: "notes.md", source: "# notes\n" },
+    { path: "tests/TestMath.cs", source: "public class TestMath {\n  public static int Add(int a, int b) { return a + b; }\n}\n" },
+  ];
+  const result = await scanTree(tree, {
+    repo: "example/demo", sha: "abc123", adapter: csharpAdapter, runner: { timeoutMs: 10000 },
+  });
+  assert.equal(result.state, "complete");
+  assert.equal(result.files.scanned, 1);
+  assert.equal(result.files.skipped.length, 2);
+  assert.equal(result.counts.discovered, 2);
+  assert.equal(result.counts.eligible, 1);
+  assert.equal(result.counts.scanned, 1);
+  assert.equal(result.scanned[0].name, "Divide");
+  // Nine battery inputs; the two null probes could not run
+  // against int parameters, and divide-by-zero broke.
+  assert.equal(result.totals.inputs, 9);
+  assert.equal(result.totals.assumptionsTested, 7);
+  assert.equal(result.totals.assumptionsBroke, 1);
+  const zeroRow = result.scanned[0].rows.find((row) => row.caseId === "Divide:standard:b:zero");
+  assert.equal(zeroRow.status, "broke");
+  assert.equal(zeroRow.guard, "if (b == 0) return 0;");
 });
