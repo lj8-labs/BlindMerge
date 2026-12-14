@@ -47,6 +47,25 @@ test("analyseCSharpSource wraps a bare method in a generated class", () => {
   assert.match(shape.unit, /Twice/);
 });
 
+test("analyseCSharpSource gives a bare method the standard using directives", () => {
+  // The card 183 gate defect: the generated unit carried no
+  // using directives, so a bare method naming Math, DateTime,
+  // List<T> or LINQ failed to compile whenever the pipeline fed
+  // it per-function source. The unit now opens with the
+  // standard floor an ordinary C# file carries.
+  const shape = analyseCSharpSource("public static int Twice(int n) { return n * 2; }");
+  assert.ok(
+    shape.unit.startsWith(
+      "using System;\nusing System.Collections.Generic;\nusing System.Globalization;\nusing System.Linq;\n",
+    ),
+    shape.unit,
+  );
+  // A whole-file source keeps its own text exactly: its own
+  // usings are its own business.
+  const whole = "using System;\n\npublic class W {\n  public static int F() { return 1; }\n}\n";
+  assert.equal(analyseCSharpSource(whole).unit, whole);
+});
+
 // ----------------------------------------------------------------
 // Toolchain absence
 // ----------------------------------------------------------------
@@ -122,6 +141,37 @@ test("a pure C# method executes against supplied inputs", { skip: noSdk }, async
   assert.deepEqual(result.rows.map((r) => r.status), ["held", "broke"]);
   assert.equal(result.rows[1].outcome, "unexpected-output");
   assert.deepEqual(result.summary, { inputs: 2, assumptionsTested: 2, assumptionsHeld: 1 });
+});
+
+test("a bare method naming Math, DateTime, List and LINQ executes in the generated unit", { skip: noSdk }, async () => {
+  // Per-function source is what the scan pipeline feeds the
+  // runner: no compilation unit, no usings of its own. Before
+  // the generated unit carried the standard using floor, every
+  // one of these failed to compile through that path (the card
+  // 183 gate counted nine corpus functions unscanned for it).
+  const rounded = await runCSharpSingle(
+    "public static double RoundPrice(double price) { return Math.Round(price, 2); }",
+    "RoundPrice",
+    [2.567],
+  );
+  assert.equal(rounded.status, "held");
+  assert.equal(rounded.value, 2.57);
+
+  const recent = await runCSharpSingle(
+    "public static int CountRecent(List<DateTime> dates) { return dates.Count(d => d >= new DateTime(2026, 1, 1)); }",
+    "CountRecent",
+    [["2020-06-01", "2026-06-01", "2027-01-01"]],
+  );
+  assert.equal(recent.status, "held");
+  assert.equal(recent.value, 2);
+
+  const parsed = await runCSharpSingle(
+    "public static double ParsePrice(string text) { return double.Parse(text, CultureInfo.InvariantCulture) * 2; }",
+    "ParsePrice",
+    ["1.5"],
+  );
+  assert.equal(parsed.status, "held");
+  assert.equal(parsed.value, 3);
 });
 
 test("strings, exceptions and NaN cross the boundary faithfully", { skip: noSdk }, async () => {

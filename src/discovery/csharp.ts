@@ -31,7 +31,8 @@
 //     counted as an anonymous callback, as discover.js counts
 //     them; a bound lambda is neither a candidate nor counted.
 //   - A candidate's own source needs no rebuilding, as in Java:
-//     the method declaration's text, sliced from the tree, is
+//     the method declaration's text, sliced from the tree with
+//     the XML doc comment standing immediately before it, is
 //     the unit the screen reads, parsed inside a synthetic class
 //     body because a method has no parse outside one
 //     (src/parser/csharp.js).
@@ -421,10 +422,29 @@ function countAnonymousCallbacks(root: Parser.SyntaxNode): number {
 }
 
 // The method's own source: the slice of the file the candidate
-// was found in, from its modifiers to the end of its body. No
-// rebuilding is needed (see the header).
+// was found in, from its XML doc comment (when one stands
+// immediately before it) through its modifiers to the end of
+// its body. The doc comment rides along because the extractor's
+// contract-driven rules read it, exactly as extractAllCSharp
+// slices (src/extractor/extract-csharp.js); without it those
+// rules can never fire on a discovered function, which is what
+// the card 183 gate measured before this fix. Only the run of
+// /// comment lines immediately preceding the declaration is
+// included: any other comment, and any code, stops the walk, so
+// no unrelated preceding text is pulled in. No other rebuilding
+// is needed (see the header).
 function extractorSourceFor(source: string, candidate: CSharpCandidate): string {
-  return source.slice(candidate.topNode.startIndex, candidate.topNode.endIndex);
+  let start = candidate.topNode.startIndex;
+  let previous = candidate.topNode.previousNamedSibling;
+  while (
+    previous !== null &&
+    previous.type === "comment" &&
+    previous.text.startsWith("///")
+  ) {
+    start = previous.startIndex;
+    previous = previous.previousNamedSibling;
+  }
+  return source.slice(start, candidate.topNode.endIndex);
 }
 
 function isExported(candidate: CSharpCandidate): boolean {
