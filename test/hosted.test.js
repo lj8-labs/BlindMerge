@@ -1353,8 +1353,17 @@ test("the scan workflow installs the engine's dependencies before running tools 
       const source = readFileSync(join(repoRoot, rel), "utf8");
       // Match static imports in either quote style and dynamic
       // import() calls, so a module written in a different style
-      // is still walked instead of being silently missed.
-      for (const match of source.matchAll(/(?:from|import)\s*(?:\(\s*)?["']([^"']+)["']/g)) {
+      // is still walked instead of being silently missed. The
+      // keyword must be followed by whitespace or an opening
+      // parenthesis: a string literal that merely ends in the
+      // word import (the Python discovery module's
+      // "aliased_import" node type, or its "import" binding
+      // kind) is not an import statement, and reading it as one
+      // invents a package from the code after it. That misread
+      // stayed invisible until card 203 put the Python modules
+      // on the hosted tools' import chain through the adapter
+      // registry.
+      for (const match of source.matchAll(/(?:from|import)(?:\s+|\s*\(\s*)["']([^"']+)["']/g)) {
         const spec = match[1];
         if (spec.startsWith(".")) {
           queue.push(join(dirname(rel), spec).split("\\").join("/"));

@@ -24,7 +24,7 @@ import {
   extractAllPython,
 } from "../src/extractor/extract-python.js";
 import { toHarnessClaims } from "../src/extractor/extract.js";
-import { extractPython } from "../src/language/python.js";
+import { extractPython, pythonAdapter } from "../src/language/python.js";
 import { adapterForFile } from "../src/language/adapter.js";
 
 function classes(source) {
@@ -73,13 +73,13 @@ test("extractAllPython reads every top-level def in a module, in source order", 
   assert.deepEqual(results[1].assumptions, []);
 });
 
-test("the language module exposes the extract stage, and no Python adapter is registered yet", () => {
+test("the language module exposes the extract stage, and the Python adapter is registered", () => {
   const viaModule = extractPython("def f(year):\n    return year % 4 == 0\n");
   assert.equal(viaModule.testable, true);
   assert.equal(viaModule.assumptions[0].inputClass, "century-rule");
-  // Registration waits for the runner shim card: the values and
-  // execute stages do not exist yet, so .py files stay unclaimed.
-  assert.equal(adapterForFile("example.py"), null);
+  // Registration landed as its own change (card 203) once every
+  // stage existed: .py files route to the Python adapter.
+  assert.equal(adapterForFile("example.py"), pythonAdapter);
 });
 
 test("assumptions carry the shared shape the battery consumes", () => {
