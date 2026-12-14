@@ -23,9 +23,15 @@
 // from the probed parameter's baseline shape where it does not.
 // A developer takes the guard as a starting point and the
 // fallback is the part they are most likely to adjust. The
-// collection templates use the members the common shapes
-// carry: Length for an array, Count for a dictionary.
-import { generateCSharpBattery, } from "../battery/csharp.js";
+// collection templates use the member the declared shape
+// carries: Count for a dictionary, and for the empty-list
+// template the member the probed parameter's own declared
+// shape records (Length for an array, Count for a List<T> and
+// the other named collection types). A collection shape that
+// carries neither member (IEnumerable<T>) is listed as
+// without a suggestion rather than offered a line naming a
+// member the type does not have.
+import { generateCSharpBattery, readCSharpFunctionShape, } from "../battery/csharp.js";
 // The fallback literal for a value's shape: the neutral value
 // of that shape, as a C# literal.
 function fallbackFor(value) {
@@ -42,10 +48,11 @@ function fallbackFor(value) {
 // The guard template per input class: the parameter name and
 // the fallback are substituted into the line. Each line is a
 // complete C# statement a developer can paste at the top of
-// the method.
+// the method. The empty-list class is not here: its line
+// names the count member of the probed parameter's declared
+// shape, so suggestCSharpForResult builds it itself.
 const TEMPLATES = {
     "none-input": (param, fallback) => `if (${param} == null) return ${fallback};`,
-    "empty-list": (param, fallback) => `if (${param}.Length == 0) return ${fallback};`,
     "empty-string": (param, fallback) => `if (string.IsNullOrEmpty(${param})) return ${fallback};`,
     "empty-dict": (param, fallback) => `if (${param}.Count == 0) return ${fallback};`,
     // double.IsNaN takes a double; a float parameter converts to
@@ -55,9 +62,11 @@ const TEMPLATES = {
     "negative-number": (param, fallback) => `if (${param} < 0) return ${fallback};`,
     "zero-input": (param, fallback) => `if (${param} == 0) return ${fallback};`,
 };
-// The input classes with a C# guard template, sorted.
+// The input classes with a C# guard template, sorted. The
+// empty-list class is covered by the shape-dependent line
+// suggestCSharpForResult builds, not by a TEMPLATES entry.
 export function coveredCSharpGuardClasses() {
-    return Object.keys(TEMPLATES).sort();
+    return [...Object.keys(TEMPLATES), "empty-list"].sort();
 }
 function cantSuggest(functionName, rejectionReason) {
     return {
@@ -85,6 +94,29 @@ export function suggestCSharpForResult(source, result, options = {}) {
     if (!battery.testable) {
         return cantSuggest(battery.functionName, battery.rejectionReason);
     }
+    // The count member of one parameter's declared shape, read
+    // from the source the way the battery reads it, with a
+    // nullable wrapper unwrapped (a List<int>? is guarded the
+    // way a List<int> is). Null when the shape carries neither
+    // member or cannot be read. The shapes are read lazily,
+    // once, the first time an empty-list group needs one.
+    let shapeByParam = null;
+    const collectionCountMember = (param) => {
+        if (shapeByParam === null) {
+            shapeByParam = new Map();
+            const fnShape = readCSharpFunctionShape(source);
+            if (fnShape !== null) {
+                for (const entry of fnShape.params)
+                    shapeByParam.set(entry.name, entry.shape);
+            }
+        }
+        let shape = shapeByParam.get(param);
+        while (shape !== undefined && shape.kind === "nullable")
+            shape = shape.inner;
+        if (shape === undefined || shape.kind !== "collection")
+            return null;
+        return shape.countMember ?? null;
+    };
     const caseById = new Map();
     for (const testCase of battery.cases)
         caseById.set(testCase.id, testCase);
@@ -143,14 +175,35 @@ export function suggestCSharpForResult(source, result, options = {}) {
             noGuard("no guard offered: this probe gives no guard condition");
             continue;
         }
-        const template = TEMPLATES[inputClass];
-        if (!template) {
-            noGuard(`no guard offered: no C# guard template fits the ${inputClass} class yet`);
-            continue;
-        }
         const param = testCase.param;
         if (!param) {
             noGuard("no guard offered: the probed parameter could not be named");
+            continue;
+        }
+        const fallback = resultFallback ?? fallbackFor(baselineByParam.get(param));
+        if (inputClass === "empty-list") {
+            // The one line whose text depends on the probed
+            // parameter's declared shape: an array is tested through
+            // Length, a named collection through Count, and a shape
+            // with neither member (IEnumerable<T>) is offered no
+            // guard rather than a line that does not compile.
+            const member = collectionCountMember(param);
+            if (member === null) {
+                noGuard("no guard offered: the probed parameter's declared shape has no Length or Count member to test for empty");
+                continue;
+            }
+            suggestions.push({
+                assumptionId: group.id,
+                assumption,
+                inputClass,
+                kind: testCase.kind,
+                guard: `if (${param}.${member} == 0) return ${fallback};`,
+            });
+            continue;
+        }
+        const template = TEMPLATES[inputClass];
+        if (!template) {
+            noGuard(`no guard offered: no C# guard template fits the ${inputClass} class yet`);
             continue;
         }
         suggestions.push({
@@ -158,7 +211,7 @@ export function suggestCSharpForResult(source, result, options = {}) {
             assumption,
             inputClass,
             kind: testCase.kind,
-            guard: template(param, resultFallback ?? fallbackFor(baselineByParam.get(param))),
+            guard: template(param, fallback),
         });
     }
     return {

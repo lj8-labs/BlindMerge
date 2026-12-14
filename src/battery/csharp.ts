@@ -74,6 +74,13 @@ interface CSharpTypeShape {
   // object's key is then "a"; a numeric key type gets "1", which
   // the harness reads back as the key value).
   keyIsText?: boolean;
+  // For a collection, the member that reads how many elements
+  // it holds: "Length" for an array, "Count" for the named
+  // collection types. Absent where the shape carries neither:
+  // IEnumerable<T> has no such member (only LINQ's Count()
+  // method reaches it), and the guard stage must not offer a
+  // line naming a member the type does not have.
+  countMember?: "Length" | "Count";
 }
 
 export interface CSharpParam {
@@ -184,6 +191,7 @@ function classifyType(node: Parser.SyntaxNode): CSharpTypeShape {
       const element = node.childForFieldName("type");
       return {
         kind: "collection",
+        countMember: "Length",
         inner: element !== null ? classifyType(element) : { kind: "unknown" },
       };
     }
@@ -196,7 +204,13 @@ function classifyType(node: Parser.SyntaxNode): CSharpTypeShape {
         return { kind: "nullable", inner: classifyType(args[0]!) };
       }
       if (COLLECTION_NAMES.has(name) && args.length === 1) {
-        return { kind: "collection", inner: classifyType(args[0]!) };
+        // Every named collection shape carries a Count property
+        // except IEnumerable<T>, which has no count member at
+        // all (LINQ's Count() is a method, not a member), so it
+        // records none.
+        return name === "IEnumerable"
+          ? { kind: "collection", inner: classifyType(args[0]!) }
+          : { kind: "collection", countMember: "Count", inner: classifyType(args[0]!) };
       }
       if (DICTIONARY_NAMES.has(name) && args.length === 2) {
         const keyShape = classifyType(args[0]!);

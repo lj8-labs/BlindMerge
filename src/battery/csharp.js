@@ -140,6 +140,7 @@ function classifyType(node) {
             const element = node.childForFieldName("type");
             return {
                 kind: "collection",
+                countMember: "Length",
                 inner: element !== null ? classifyType(element) : { kind: "unknown" },
             };
         }
@@ -152,7 +153,13 @@ function classifyType(node) {
                 return { kind: "nullable", inner: classifyType(args[0]) };
             }
             if (COLLECTION_NAMES.has(name) && args.length === 1) {
-                return { kind: "collection", inner: classifyType(args[0]) };
+                // Every named collection shape carries a Count property
+                // except IEnumerable<T>, which has no count member at
+                // all (LINQ's Count() is a method, not a member), so it
+                // records none.
+                return name === "IEnumerable"
+                    ? { kind: "collection", inner: classifyType(args[0]) }
+                    : { kind: "collection", countMember: "Count", inner: classifyType(args[0]) };
             }
             if (DICTIONARY_NAMES.has(name) && args.length === 2) {
                 const keyShape = classifyType(args[0]);

@@ -363,6 +363,55 @@ test("csharp adapter execute and guard match the direct runner and suggester", {
     ["if (b == 0) return 0;"]);
 });
 
+test("the C# empty-list guard names the count member the declared shape carries", () => {
+  // A fabricated broke empty probe per declared shape: the
+  // suggester reads the shape from the source, so no SDK run
+  // is needed to pin which member the offered line names.
+  const suggestFor = (source, functionName, param) => {
+    const battery = generateCSharpBattery(source);
+    const result = {
+      functionName,
+      rows: [
+        { caseId: `${functionName}:standard:baseline`, assumption: "", status: "held", value: 0 },
+        { caseId: `${functionName}:standard:${param}:empty`, assumption: "Standard battery probe", status: "broke" },
+      ],
+    };
+    return suggestCSharpForResult(source, result, { battery });
+  };
+  // An array carries Length.
+  const fromArray = suggestFor(
+    "public static int Total(int[] numbers) { return numbers[0]; }", "Total", "numbers");
+  assert.deepEqual(
+    fromArray.suggestions.map((entry) => entry.guard),
+    ["if (numbers.Length == 0) return 0;"]);
+  // A List<T> carries Count; the Length line would not compile
+  // against it.
+  const fromList = suggestFor(
+    "public static int First(List<int> numbers) { return numbers[0]; }", "First", "numbers");
+  assert.deepEqual(
+    fromList.suggestions.map((entry) => entry.guard),
+    ["if (numbers.Count == 0) return 0;"]);
+  // A nullable-wrapped list is guarded the way the list itself
+  // is.
+  const fromNullableList = suggestFor(
+    "public static int First(List<int>? numbers) { return numbers[0]; }", "First", "numbers");
+  assert.deepEqual(
+    fromNullableList.suggestions.map((entry) => entry.guard),
+    ["if (numbers.Count == 0) return 0;"]);
+  // IEnumerable<T> carries neither member (only LINQ's Count()
+  // method reaches it), so it is offered no guard rather than
+  // a line naming a member the type does not have.
+  const fromEnumerable = suggestFor(
+    "public static int Total(IEnumerable<int> numbers) { int total = 0; foreach (int n in numbers) { total += n; } return total; }",
+    "Total", "numbers");
+  assert.deepEqual(fromEnumerable.suggestions, []);
+  assert.equal(fromEnumerable.withoutSuggestion.length, 1);
+  assert.match(fromEnumerable.withoutSuggestion[0].reason, /no guard offered/);
+  assert.equal(
+    fromEnumerable.counts.broke,
+    fromEnumerable.counts.suggested + fromEnumerable.counts.withoutSuggestion);
+});
+
 test("a C# change is found through the changed-function finder", () => {
   const source = "public class Calc {\n  public static int Add(int a, int b) { return a + b; }\n}\n";
   const base = [{ path: "src/Calc.cs", source: "" }];
