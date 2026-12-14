@@ -72,6 +72,7 @@ import type { FunctionResult, RunOptions, RunnerCase } from "../runner/sandbox.j
 import type { SuggestOptions, SuggestResult } from "../guard/suggest.js";
 import { javascriptAdapter } from "./javascript.js";
 import { typescriptAdapter } from "./typescript.js";
+import { pythonAdapter } from "./python.js";
 
 export interface LanguageAdapter {
   // The adapter's stable name, as used in results and reports
@@ -104,9 +105,9 @@ export interface LanguageAdapter {
 
 // Every registered adapter, in the order adapterForFile tries
 // them. One entry per supported language; today that is
-// JavaScript and TypeScript. No two adapters claim the same
-// extension, so the order never decides a file's language.
-const ADAPTERS: readonly LanguageAdapter[] = [javascriptAdapter, typescriptAdapter];
+// JavaScript, TypeScript and Python. No two adapters claim the
+// same extension, so the order never decides a file's language.
+const ADAPTERS: readonly LanguageAdapter[] = [javascriptAdapter, typescriptAdapter, pythonAdapter];
 
 // The adapter consumers use when a run names none: the first
 // registered language, JavaScript. A scan or PR check run still

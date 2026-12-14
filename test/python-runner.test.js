@@ -40,6 +40,7 @@ import {
 import {
   executePython,
   guardPython,
+  pythonAdapter,
   valuesPython,
 } from "../src/language/python.js";
 import { adapterForFile } from "../src/language/adapter.js";
@@ -351,14 +352,14 @@ test("the covered guard classes are the templated ones", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Language module: stages present, adapter still unregistered
+// Language module: stages present, adapter registered
 // ---------------------------------------------------------------------------
 
-test("the Python stages are exported from the language module, unregistered", () => {
+test("the Python stages are exported from the language module, registered", () => {
   assert.equal(executePython, runPythonCases);
   assert.equal(valuesPython, generatePythonBattery);
   assert.equal(guardPython, suggestPythonForResult);
-  // Registration waits on the extractor (card 174): a .py file
-  // still routes nowhere, deliberately.
-  assert.equal(adapterForFile("mod.py"), null);
+  // Registration landed as its own change (card 203) once every
+  // stage existed: a .py file routes to the Python adapter.
+  assert.equal(adapterForFile("mod.py"), pythonAdapter);
 });

@@ -66,11 +66,12 @@
 // the wall routing recorded above.
 import { javascriptAdapter } from "./javascript.js";
 import { typescriptAdapter } from "./typescript.js";
+import { pythonAdapter } from "./python.js";
 // Every registered adapter, in the order adapterForFile tries
 // them. One entry per supported language; today that is
-// JavaScript and TypeScript. No two adapters claim the same
-// extension, so the order never decides a file's language.
-const ADAPTERS = [javascriptAdapter, typescriptAdapter];
+// JavaScript, TypeScript and Python. No two adapters claim the
+// same extension, so the order never decides a file's language.
+const ADAPTERS = [javascriptAdapter, typescriptAdapter, pythonAdapter];
 // The adapter consumers use when a run names none: the first
 // registered language, JavaScript. A scan or PR check run still
 // runs through one adapter, so a TypeScript tree is tested by
