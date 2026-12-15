@@ -133,10 +133,29 @@ export function findJavaToolchain(options = {}) {
 function qualify(packageName, name) {
     return packageName ? `${packageName}.${name}` : name;
 }
+// The import declarations a generated bare-method unit
+// carries. The execution source this layer receives is
+// per-function text (discovery's slices, joined by the scan
+// layer's buildExecutionSource): it has no compilation-unit
+// context of its own, so the source file's own import
+// declarations are not in the text and cannot be carried
+// through at this layer. The generated unit therefore gets
+// the standard floor an ordinary Java file carries, so a
+// method naming Calendar, Date, List or LocalDate compiles
+// the way it would in its own file; the card 182 gate
+// measured four corpus functions failing to compile through
+// the adapter before this floor existed. The whole-file path
+// in analyseJavaSource is untouched: a source with its own
+// type declarations keeps its own imports exactly as written.
+// One literal rather than a joined list, so the scan layer
+// can carry the binding into an execution context exactly as
+// written (a computed value cannot be included as a literal).
+const JAVA_BARE_METHOD_IMPORTS = "import java.util.*;\nimport java.time.*;";
 // Read the compilation unit's shape from its text: its package,
 // its declared types, and the file name javac needs. A source
 // with no type declaration is a bare method (or several) and is
-// wrapped in a generated class. This is a light textual read, not
+// wrapped in a generated class under the standard import
+// declarations above. This is a light textual read, not
 // a parse: the discovery card owns the real parse tree. A type
 // named only inside a comment would be listed as a candidate and
 // then simply not found at load time, which costs nothing.
@@ -152,7 +171,7 @@ export function analyseJavaSource(source) {
             types.push({ name, isPublic: Boolean(match[1]) });
     }
     if (types.length === 0) {
-        const unit = `${packageName ? `package ${packageName};\n` : ""}public class BlindMergeTarget {\n${source}\n}\n`;
+        const unit = `${packageName ? `package ${packageName};\n` : ""}${JAVA_BARE_METHOD_IMPORTS}\n\npublic class BlindMergeTarget {\n${source}\n}\n`;
         return {
             packageName,
             fileName: "BlindMergeTarget.java",

@@ -28,6 +28,7 @@ import {
   screenJava,
 } from "../src/language/java.js";
 import { adapterForFile, adapterForId, registeredAdapters } from "../src/language/adapter.js";
+import { extractJavaAssumptions } from "../src/extractor/extract-java.js";
 import {
   analyseJavaSource as analyseHarnessSource,
   findJavaToolchain,
@@ -343,6 +344,98 @@ test("discoverJavaInSource classifies the locked corpus's methods by their recor
   assert.equal(addOneMonth.eligible, true);
 });
 
+test("discoverJavaInSource slices carry the Javadoc, so contract-driven claims fire", () => {
+  // The card 182 gate defect: the per-function slice used to
+  // start at the method declaration and drop the preceding
+  // Javadoc, so the extractor's contract-driven rules could
+  // never fire on a discovered function. These four corpus
+  // claims are the ones the gate found missing through the
+  // adapter; each must now fire from the discovery slice alone.
+  const source = `import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.TreeSet;
+
+public class BenchmarkFunctions {
+    /**
+     * Returns true when every character of the string is an ASCII
+     * digit (0 to 9). The empty string returns false.
+     */
+    public static boolean isAllDigits(String text) {
+        if (text.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            if (!Character.isDigit(text.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Returns a person's age in whole years on the given date. */
+    public static int calculateAge(java.time.LocalDate dateOfBirth,
+                                   java.time.LocalDate today) {
+        return today.getYear() - dateOfBirth.getYear();
+    }
+
+    /**
+     * Returns the unique values from an array, in the order they
+     * first appear.
+     */
+    public static List<String> uniqueInOrder(String[] values) {
+        return new ArrayList<>(new TreeSet<>(Arrays.asList(values)));
+    }
+
+    /**
+     * Returns the number of characters in the text, not counting
+     * any whitespace characters.
+     */
+    public static int lengthWithoutSpaces(String text) {
+        return text.replace(" ", "").length();
+    }
+}
+`;
+  const found = discoverJavaInSource("src/main/java/BenchmarkFunctions.java", source, {
+    includeSource: true,
+  });
+  const contractClaims = [
+    ["isAllDigits", "non-ascii-digits"],
+    ["calculateAge", "birthday-boundary"],
+    ["uniqueInOrder", "sorted-not-first-appearance"],
+    ["lengthWithoutSpaces", "non-space-whitespace"],
+  ];
+  for (const [name, inputClass] of contractClaims) {
+    const fn = found.functions.find((candidate) => candidate.name === name);
+    assert.ok(fn.source.startsWith("/**"), `${name} slice starts with its Javadoc`);
+    const result = extractJavaAssumptions(fn.source);
+    assert.equal(result.testable, true, name);
+    assert.ok(
+      result.assumptions.some((assumption) => assumption.inputClass === inputClass),
+      `${name}/${inputClass} fires from the discovery slice`,
+    );
+  }
+});
+
+test("discoverJavaInSource does not pull unrelated preceding text into a slice", () => {
+  const source = `public class M {
+    /** Doc for A. */
+    public static int a() { return 1; }
+    // a plain comment, not a Javadoc
+    public static int b() { return 2; }
+    /** Doc for C, attached to the field below. */
+    private static int helper = 3;
+    public static int c() { return helper; }
+  }`;
+  const found = discoverJavaInSource("src/main/java/app/M.java", source, { includeSource: true });
+  const a = found.functions.find((fn) => fn.name === "a");
+  assert.ok(a.source.startsWith("/**"), a.source);
+  const b = found.functions.find((fn) => fn.name === "b");
+  assert.ok(!b.source.startsWith("//"), b.source);
+  const c = found.functions.find((fn) => fn.name === "c");
+  assert.ok(!c.source.includes("Doc for C"), c.source);
+});
+
 test("discoverJavaInSource classifies input-mutating shapes as ineligible", () => {
   const wrap = (body) =>
     "public class M {\n    " + body + "\n}\n";
@@ -555,6 +648,23 @@ test("analyseJavaSource wraps a bare method in a generated class", () => {
   assert.deepEqual(shape.classNames, ["BlindMergeTarget"]);
   assert.match(shape.unit, /public class BlindMergeTarget \{/);
   assert.match(shape.unit, /twice/);
+});
+
+test("analyseJavaSource gives a bare method the standard import declarations", () => {
+  // The card 182 gate defect: the generated unit carried no
+  // import declarations, so a bare method naming Calendar,
+  // Date, List or LocalDate failed to compile whenever the
+  // pipeline fed it per-function source. The unit now opens
+  // with the standard floor an ordinary Java file carries.
+  const shape = analyseHarnessSource("public static int twice(int n) { return n * 2; }");
+  assert.ok(
+    shape.unit.startsWith("import java.util.*;\nimport java.time.*;\n"),
+    shape.unit,
+  );
+  // A whole-file source keeps its own text exactly: its own
+  // imports are its own business.
+  const whole = "import java.util.List;\n\npublic class W {\n  public static int f() { return 1; }\n}\n";
+  assert.equal(analyseHarnessSource(whole).unit, whole);
 });
 
 // ----------------------------------------------------------------

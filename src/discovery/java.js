@@ -321,10 +321,31 @@ function countAnonymousLambdas(root) {
     return count;
 }
 // The method's own source: the slice of the file the candidate
-// was found in, from its modifiers to the end of its body. No
-// rebuilding is needed (see the header).
+// was found in, from its Javadoc comment (when one stands
+// immediately before it) through its modifiers to the end of
+// its body. The Javadoc rides along because the extractor's
+// contract-driven rules read it, exactly as extractAllJava
+// slices (src/extractor/extract-java.js); without it those
+// rules can never fire on a discovered function, which is what
+// the card 182 gate measured before this fix. Only the Javadoc
+// standing immediately before the declaration is included: the
+// walk crosses line comments, as the extractor's own doc read
+// does (separator lines of // comments can sit between a
+// Javadoc and its method), and stops at anything else, so no
+// unrelated preceding text is pulled in. No other rebuilding
+// is needed (see the header).
 function extractorSourceFor(source, candidate) {
-    return source.slice(candidate.topNode.startIndex, candidate.topNode.endIndex);
+    let start = candidate.topNode.startIndex;
+    let previous = candidate.topNode.previousNamedSibling;
+    while (previous !== null && previous.type === "line_comment") {
+        previous = previous.previousNamedSibling;
+    }
+    if (previous !== null &&
+        previous.type === "block_comment" &&
+        previous.text.startsWith("/**")) {
+        start = previous.startIndex;
+    }
+    return source.slice(start, candidate.topNode.endIndex);
 }
 function isExported(candidate) {
     if (candidate.classChain.length === 0)
