@@ -26,10 +26,11 @@ import {
 } from "../src/discovery/csharp.js";
 import {
   CSHARP_EXTENSIONS,
+  csharpAdapter,
   screenCSharp,
 } from "../src/language/csharp.js";
 import { extractCSharpAssumptions } from "../src/extractor/extract-csharp.js";
-import { adapterForFile, registeredAdapters } from "../src/language/adapter.js";
+import { adapterForFile, adapterForId, registeredAdapters } from "../src/language/adapter.js";
 
 // ---------------------------------------------------------------------------
 // Parser: grammar loading, comments, parse errors
@@ -1003,15 +1004,18 @@ test("discoverCSharpInTree accounts for every file and function", () => {
 // Language stage surface
 // ---------------------------------------------------------------------------
 
-test("the C# stages are exported in adapter shape, and no adapter is registered yet", () => {
+test("the C# stages are exported in adapter shape, and the adapter is registered", () => {
   assert.deepEqual(CSHARP_EXTENSIONS, [".cs"]);
   assert.equal(screenCSharp, checkCSharpPurity);
-  // Registration waits for the extractor and harness stages:
-  // adapterForFile must not claim .cs files for stages that do
-  // not exist yet.
-  assert.equal(adapterForFile("src/App/Program.cs"), null);
+  // Registration landed as its own change (card 205) once every
+  // stage existed: adapterForFile claims .cs files for C#. (This
+  // test pinned the pre-registration state long after it landed;
+  // card 204 records the correction, folded into the card 207
+  // change that registered Java and moved the set again.)
+  assert.equal(adapterForFile("src/App/Program.cs"), csharpAdapter);
+  assert.equal(adapterForId("csharp"), csharpAdapter);
   assert.deepEqual(
     registeredAdapters().map((adapter) => adapter.id),
-    ["javascript", "typescript"],
+    ["javascript", "typescript", "python", "csharp", "java"],
   );
 });

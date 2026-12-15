@@ -24,9 +24,10 @@ import {
 } from "../src/discovery/java.js";
 import {
   JAVA_EXTENSIONS,
+  javaAdapter,
   screenJava,
 } from "../src/language/java.js";
-import { adapterForFile, registeredAdapters } from "../src/language/adapter.js";
+import { adapterForFile, adapterForId, registeredAdapters } from "../src/language/adapter.js";
 import {
   analyseJavaSource as analyseHarnessSource,
   findJavaToolchain,
@@ -518,16 +519,16 @@ test("discoverJavaInTree accounts for every file and function", () => {
 // Language stage surface
 // ---------------------------------------------------------------------------
 
-test("the Java stages are exported in adapter shape, and no adapter is registered yet", () => {
+test("the Java stages are exported in adapter shape, and the adapter is registered", () => {
   assert.deepEqual(JAVA_EXTENSIONS, [".java"]);
   assert.equal(screenJava, checkJavaPurity);
-  // Registration waits for the extractor and harness stages
-  // (cards 167 and 169): adapterForFile must not claim .java
-  // files for stages that do not exist yet.
-  assert.equal(adapterForFile("src/main/java/app/App.java"), null);
+  // Registration landed as its own change (card 207) once every
+  // stage existed: adapterForFile claims .java files for Java.
+  assert.equal(adapterForFile("src/main/java/app/App.java"), javaAdapter);
+  assert.equal(adapterForId("java"), javaAdapter);
   assert.deepEqual(
     registeredAdapters().map((adapter) => adapter.id),
-    ["javascript", "typescript", "python", "csharp"],
+    ["javascript", "typescript", "python", "csharp", "java"],
   );
 });
 

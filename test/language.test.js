@@ -25,6 +25,7 @@ import { generatePythonBattery } from "../src/battery/python.js";
 import { runPythonCases } from "../src/runner/python-sandbox.js";
 import { suggestPythonForResult } from "../src/guard/python.js";
 import { csharpAdapter } from "../src/language/csharp.js";
+import { javaAdapter } from "../src/language/java.js";
 import { classifyCSharpPath, discoverCSharpInSource } from "../src/discovery/csharp.js";
 import { checkCSharpPurity } from "../src/runner/purity-csharp.js";
 import { extractCSharpAssumptions } from "../src/extractor/extract-csharp.js";
@@ -68,13 +69,14 @@ const TREE = [
 // The registry
 // ---------------------------------------------------------------------------
 
-test("the registry holds the JavaScript, TypeScript, Python and C# adapters, and JavaScript is the default", () => {
-  assert.deepEqual(registeredAdapters().map((adapter) => adapter.id), ["javascript", "typescript", "python", "csharp"]);
+test("the registry holds the JavaScript, TypeScript, Python, C# and Java adapters, and JavaScript is the default", () => {
+  assert.deepEqual(registeredAdapters().map((adapter) => adapter.id), ["javascript", "typescript", "python", "csharp", "java"]);
   assert.equal(defaultAdapter, javascriptAdapter);
   assert.equal(adapterForId("javascript"), javascriptAdapter);
   assert.equal(adapterForId("typescript"), typescriptAdapter);
   assert.equal(adapterForId("python"), pythonAdapter);
   assert.equal(adapterForId("csharp"), csharpAdapter);
+  assert.equal(adapterForId("java"), javaAdapter);
 });
 
 test("adapterForFile claims the JavaScript extensions and no others", () => {
