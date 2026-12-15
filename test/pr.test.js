@@ -120,22 +120,23 @@ test("a docs-only change changes no functions", async () => {
 
 test("a change in a language no adapter is registered for changes no functions", async () => {
   // The changed-function finder picks each file's language
-  // adapter by extension. No Java adapter is registered yet,
-  // so a .java change is out of scope, exactly as the direct
+  // adapter by extension. No C adapter is registered yet,
+  // so a .c change is out of scope, exactly as the direct
   // classification reported it before the routing; the same
   // source as .js is found, and a .ts change is found through
   // the TypeScript adapter. (This example used Python until
-  // card 203 registered the Python adapter; a .py change is
+  // card 203 registered the Python adapter, then Java until
+  // card 207 registered the Java adapter; a .java change is
   // now found through that adapter.)
   const source = "function add(a, b) { return a + b; }\n";
-  const pyBase = [{ path: "src/Add.java", source: "" }];
-  const pyHead = [{ path: "src/Add.java", source }];
-  const pyInfo = findChangedFunctions({
-    baseFiles: pyBase, headFiles: pyHead,
-    changedFiles: changedFilesBetween(pyBase, pyHead),
+  const cBase = [{ path: "src/Add.c", source: "" }];
+  const cHead = [{ path: "src/Add.c", source }];
+  const cInfo = findChangedFunctions({
+    baseFiles: cBase, headFiles: cHead,
+    changedFiles: changedFilesBetween(cBase, cHead),
   });
-  assert.equal(pyInfo.changed.length, 0);
-  assert.deepEqual(pyInfo.filesConsidered, []);
+  assert.equal(cInfo.changed.length, 0);
+  assert.deepEqual(cInfo.filesConsidered, []);
 
   const tsBase = [{ path: "src/add.ts", source: "" }];
   const tsHead = [{ path: "src/add.ts", source: "function add(a: number, b: number): number { return a + b; }\n" }];

@@ -344,6 +344,6 @@ test("the Python stages are exported in adapter shape, and the adapter is regist
   assert.equal(adapterForId("python"), pythonAdapter);
   assert.deepEqual(
     registeredAdapters().map((adapter) => adapter.id),
-    ["javascript", "typescript", "python", "csharp"],
+    ["javascript", "typescript", "python", "csharp", "java"],
   );
 });

@@ -24,7 +24,7 @@ import {
   extractAllJava,
 } from "../src/extractor/extract-java.js";
 import { toHarnessClaims } from "../src/extractor/extract.js";
-import { extractJava } from "../src/language/java.js";
+import { extractJava, javaAdapter } from "../src/language/java.js";
 import { adapterForFile } from "../src/language/adapter.js";
 
 function classes(source) {
@@ -68,14 +68,14 @@ test("extractAllJava reads every method in a compilation unit, in source order",
   assert.deepEqual(results[1].assumptions, []);
 });
 
-test("the language module exposes the extract stage, and no Java adapter is registered yet", () => {
+test("the language module exposes the extract stage, and the Java adapter is registered", () => {
   const viaModule = extractJava("public static boolean leap(int year) { return year % 4 == 0; }");
   assert.equal(viaModule.testable, true);
   assert.equal(viaModule.assumptions[0].inputClass, "century-rule");
-  // Registration waits for the values and execute stages to be
-  // wired: the harness exists but is not bound as the adapter's
-  // execute stage, so .java files stay unclaimed.
-  assert.equal(adapterForFile("example.java"), null);
+  // Registration landed with card 207, once the values and
+  // execute stages were wired: adapterForFile claims .java
+  // files for the Java adapter.
+  assert.equal(adapterForFile("example.java"), javaAdapter);
 });
 
 test("assumptions carry the shared shape the battery consumes", () => {
